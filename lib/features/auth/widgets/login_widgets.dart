@@ -43,80 +43,75 @@ class _BrandPanel extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(38, 38, 34, 30),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const _LargeMark(),
-                  const SizedBox(height: 44),
-                  const Text(
-                    'NORTHEASTERN UNIVERSITY',
-                    style: TextStyle(
-                      color: Color(0x99FFFFFF),
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 2.1,
-                    ),
-                  ),
-                  const SizedBox(height: 13),
-                  const Text(
-                    '自强不息\n知行合一',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 34,
-                      height: 1.45,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    '一个为东北大学学生做的\n开源校园客户端。',
-                    style: TextStyle(
-                      color: Color(0xB3FFFFFF),
-                      fontSize: 12,
-                      height: 1.8,
-                    ),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final inset = (constraints.maxWidth * 0.12).clamp(38.0, 76.0);
+                final mottoSize = (constraints.maxWidth * 0.10).clamp(
+                  40.0,
+                  54.0,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: inset,
+                            vertical: 24,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'NORTHEASTERN UNIVERSITY',
+                                style: TextStyle(
+                                  color: Color(0xBFFFFFFF),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 2.0,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                '自强不息\n知行合一',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: mottoSize,
+                                  height: 1.24,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.4,
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              const Text(
+                                '一个为东北大学学生做的\n开源校园客户端。',
+                                style: TextStyle(
+                                  color: Color(0xCCFFFFFF),
+                                  fontSize: 15,
+                                  height: 1.65,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _BrandPoint(
-                          icon: Icons.calendar_month_outlined,
-                          title: '课表',
-                          description: '一周安排，打开就看',
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(inset, 0, inset, 28),
+                      child: const Text(
+                        '非官方 · 开源 · AGPL-3.0',
+                        style: TextStyle(
+                          color: Color(0x80FFFFFF),
+                          fontSize: 9,
+                          letterSpacing: 0.6,
                         ),
-                        SizedBox(height: 12),
-                        _BrandPoint(
-                          icon: Icons.lock_outline_rounded,
-                          title: '一号通',
-                          description: '学校账号，直接登录',
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    '非官方 · 开源 · AGPL-3.0',
-                    style: TextStyle(
-                      color: Color(0x80FFFFFF),
-                      fontSize: 9,
-                      letterSpacing: 0.6,
-                    ),
-                  ),
-                ],
-              ),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -126,11 +121,9 @@ class _BrandPanel extends StatelessWidget {
 }
 
 class _MobileHero extends StatelessWidget {
-  const _MobileHero({this.compact = false});
+  const _MobileHero({required this.showMotto});
 
-  /// 紧凑版：高度由父级 SizedBox 限定（约 150），内部字号/内边距同步收紧，
-  /// 让登录卡片能在一屏内完整显示。
-  final bool compact;
+  final bool showMotto;
 
   @override
   Widget build(BuildContext context) {
@@ -147,52 +140,54 @@ class _MobileHero extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.hardEdge,
         children: [
-          Positioned(
+          const Positioned(
             right: -120,
-            top: compact ? 4 : 36,
-            child: _Ring(size: compact ? 210 : 300, opacity: 0.16),
+            top: 4,
+            child: _Ring(size: 210, opacity: 0.16),
           ),
-          Positioned(
+          const Positioned(
             right: -60,
-            top: compact ? 44 : 92,
-            child: _Ring(size: compact ? 140 : 200, opacity: 0.1),
+            top: 44,
+            child: _Ring(size: 140, opacity: 0.1),
           ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              compact ? 20 : 24,
-              compact ? 16 : 54,
-              compact ? 20 : 24,
-              0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _LargeMark(size: compact ? 30 : 42),
-                SizedBox(height: compact ? 10 : 22),
-                Text(
-                  'NORTHEASTERN UNIVERSITY',
-                  style: TextStyle(
-                    color: const Color(0x99FFFFFF),
-                    fontSize: compact ? 7 : 8,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: compact ? 1.4 : 1.8,
-                  ),
+          if (showMotto)
+            const Align(
+              alignment: Alignment(-1, -0.32),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'NORTHEASTERN UNIVERSITY',
+                      style: TextStyle(
+                        color: Color(0xB3FFFFFF),
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                    SizedBox(height: 9),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '自强不息　知行合一',
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                SizedBox(height: compact ? 5 : 8),
-                Text(
-                  '自强不息\n知行合一',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: compact ? 18 : 28,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -254,61 +249,6 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-class _MiniMark extends StatelessWidget {
-  const _MiniMark();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.campusBlue, AppColors.campusBlueDeep],
-        ),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      alignment: Alignment.center,
-      child: const Text(
-        'N',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 14,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-  }
-}
-
-class _LargeMark extends StatelessWidget {
-  const _LargeMark({this.size = 46});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(size * 0.28),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        'N',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: size * 0.43,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-  }
-}
-
 class _Ring extends StatelessWidget {
   const _Ring({required this.size, required this.opacity});
 
@@ -324,54 +264,6 @@ class _Ring extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white.withValues(alpha: opacity)),
       ),
-    );
-  }
-}
-
-class _BrandPoint extends StatelessWidget {
-  const _BrandPoint({
-    required this.icon,
-    required this.title,
-    required this.description,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, color: Colors.white, size: 16),
-        ),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              description,
-              style: const TextStyle(color: Color(0x99FFFFFF), fontSize: 9),
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

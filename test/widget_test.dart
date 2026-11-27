@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/app/app.dart';
@@ -90,10 +91,50 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('登录你的校园'), findsOneWidget);
-    expect(find.text('东北大学 · 一号通'), findsOneWidget);
+    expect(find.text('登录你的校园账号'), findsOneWidget);
+    expect(find.text('NEU·Better·Pro'), findsOneWidget);
     expect(find.text('使用学校网页登录（验证码 / 二次验证）'), findsOneWidget);
   });
+
+  testWidgets('Android lifts the sign-in card above the keyboard', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 700);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionStoreProvider.overrideWithValue(_TestSessionStore()),
+          credentialStoreProvider.overrideWithValue(_TestCredentialStore()),
+        ],
+        child: const NeuBetterApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('自强不息　知行合一'), findsOneWidget);
+    final brand = find.text('NEU·Better·Pro');
+    final password = find.byType(TextFormField).last;
+    final brandTop = tester.getTopLeft(brand).dy;
+    final fieldHeight = tester.getRect(password).height;
+
+    await tester.showKeyboard(password);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(brand).dy, lessThan(brandTop));
+    expect(tester.getRect(password).height, closeTo(fieldHeight, 0.01));
+    expect(password.hitTestable(), findsOneWidget);
+
+    final submit = find.widgetWithText(FilledButton, '登录');
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    expect(submit.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('login page prefills saved credentials', (tester) async {
     await tester.pumpWidget(
@@ -186,7 +227,7 @@ void main() {
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
 
-    expect(find.text('登录你的校园'), findsOneWidget);
+    expect(find.text('登录你的校园账号'), findsOneWidget);
   });
 
   test('AuthSession survives a JSON round trip', () {

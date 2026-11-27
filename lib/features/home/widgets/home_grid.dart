@@ -32,6 +32,89 @@ class _HomeMasthead extends StatelessWidget {
     return '${now.month}月${now.day}日 周${weekdays[now.weekday - 1]}';
   }
 
+  Widget _buildTitle(String greeting, String date) {
+    final greetingStyle = TextStyle(
+      fontSize: 30,
+      height: 1.15,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.6,
+      color: AppColors.ink,
+    );
+    final dateStyle = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+      color: AppColors.muted,
+    );
+    final labels = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          greeting,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: greetingStyle,
+        ),
+        const SizedBox(height: 6),
+        Text(date, style: dateStyle),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final defaultStyle = DefaultTextStyle.of(context).style;
+        final bold = MediaQuery.boldTextOf(context);
+        final direction = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        final locale = Localizations.maybeLocaleOf(context);
+        double widthOf(String label, TextStyle style) {
+          final textStyle = defaultStyle.merge(style);
+          return TextPainter.computeWidth(
+            text: TextSpan(
+              text: label,
+              style: bold
+                  ? textStyle.copyWith(fontWeight: FontWeight.bold)
+                  : textStyle,
+            ),
+            textDirection: direction,
+            textScaler: scaler,
+            locale: locale,
+          );
+        }
+
+        final greetingWidth = widthOf(greeting, greetingStyle);
+        final dateWidth = widthOf(date, dateStyle);
+        final textWidth = greetingWidth > dateWidth ? greetingWidth : dateWidth;
+        const gap = 10.0;
+        const endInset = 8.0;
+        final available = constraints.maxWidth - textWidth - gap - endInset;
+        if (available < 52) return labels;
+
+        final wide = constraints.maxWidth >= 560;
+        return Stack(
+          children: [
+            SizedBox(width: double.infinity, child: labels),
+            PositionedDirectional(
+              end: endInset,
+              top: 0,
+              bottom: 0,
+              width: available.clamp(52.0, wide ? 176.0 : 94.0),
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: CustomPaint(
+                    painter: _CampusLinework(
+                      AppColors.campusBlue.withValues(
+                        alpha: wide ? 0.34 : 0.22,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -42,34 +125,7 @@ class _HomeMasthead extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$_greeting，$who',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 30,
-                  height: 1.15,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.6,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                meta.join(' · '),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
+        Expanded(child: _buildTitle('$_greeting，$who', meta.join(' · '))),
         if (designMode)
           TextButton(
             onPressed: onDone,
@@ -85,6 +141,50 @@ class _HomeMasthead extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 从应用图标提炼出的三座山峰和两道水波。
+class _CampusLinework extends CustomPainter {
+  const _CampusLinework(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    const width = 180.0;
+    const height = 80.0;
+    final scale = (size.width / width).clamp(0.0, size.height / height);
+    canvas.save();
+    canvas.translate(size.width - width * scale, size.height - height * scale);
+    canvas.scale(scale);
+
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final outline = Path()
+      ..moveTo(4, 54)
+      ..lineTo(43, 24)
+      ..lineTo(59, 34)
+      ..lineTo(91, 7)
+      ..lineTo(116, 31)
+      ..lineTo(130, 20)
+      ..lineTo(176, 54)
+      ..moveTo(3, 62)
+      ..cubicTo(36, 48, 56, 72, 91, 62)
+      ..cubicTo(123, 51, 145, 71, 177, 59)
+      ..moveTo(20, 73)
+      ..cubicTo(43, 63, 65, 79, 95, 72)
+      ..cubicTo(120, 65, 137, 76, 160, 68);
+    canvas.drawPath(outline, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_CampusLinework oldDelegate) => oldDelegate.color != color;
 }
 
 // ─────────────────────────── 卡片网格 ───────────────────────────

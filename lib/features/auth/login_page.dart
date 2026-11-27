@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,6 +92,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final authState = ref.watch(authControllerProvider);
     final busy = authState is AuthBusy;
     final message = authState is AuthUnauthenticated ? authState.message : null;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -141,66 +141,58 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 );
               }
 
-              // 窄屏/手机：固定成一屏，不出现滚动条。深色 hero 加高，
-              // 登录卡片上沿叠压到 hero 底部一点，形成层次。
-              final heroHeight = math
-                  .min(210.0, constraints.maxHeight * 0.20)
-                  .clamp(158.0, 210.0);
-              final cardWidth = math.min(460.0, constraints.maxWidth - 24);
-              return Column(
-                children: [
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          top: 0,
-                          height: heroHeight,
-                          child: const _MobileHero(compact: true),
-                        ),
-                        Positioned.fill(
-                          child: Column(
-                            children: [
-                              SizedBox(height: heroHeight - 16),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: SizedBox(
-                                      width: cardWidth,
-                                      child: _buildCard(
-                                        context,
-                                        compact: true,
-                                        busy: busy,
-                                        message: message,
-                                      ),
-                                    ),
-                                  ),
+              final heroHeight = keyboardVisible
+                  ? 72.0
+                  : (constraints.maxHeight * 0.25).clamp(184.0, 232.0);
+              final cardTop = keyboardVisible ? 12.0 : heroHeight - 16;
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: heroHeight,
+                        child: _MobileHero(showMotto: !keyboardVisible),
+                      ),
+                      Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(12, cardTop, 12, 0),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 460,
+                                ),
+                                child: _buildCard(
+                                  context,
+                                  compact: true,
+                                  busy: busy,
+                                  message: message,
                                 ),
                               ),
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 2,
-                                  bottom: 14,
-                                ),
-                                child: Text(
-                                  '非官方 · 开源 · AGPL-3.0',
-                                  style: TextStyle(
-                                    color: AppColors.faint,
-                                    fontSize: 10,
-                                    letterSpacing: 0.4,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                            child: Text(
+                              '非官方 · 开源 · AGPL-3.0',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppColors.faint,
+                                fontSize: 10,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
+                ),
               );
             },
           ),
@@ -247,20 +239,27 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           children: [
             Row(
               children: [
-                const _MiniMark(),
+                Image.asset(
+                  'assets/app_icon.png',
+                  width: 28,
+                  height: 28,
+                  excludeFromSemantics: true,
+                ),
                 const SizedBox(width: 10),
-                Text(
-                  '东北大学 · 一号通',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: AppColors.campusBlue,
-                    letterSpacing: 0.8,
+                Flexible(
+                  child: Text(
+                    'NEU·Better·Pro',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: AppColors.campusBlue,
+                      letterSpacing: 0.8,
+                    ),
                   ),
                 ),
               ],
             ),
             SizedBox(height: compact ? 20 : 26),
             Text(
-              '登录你的校园',
+              '登录你的校园账号',
               style: Theme.of(context).textTheme.headlineSmall
                   ?.copyWith(fontSize: compact ? 25 : 28),
             ),
