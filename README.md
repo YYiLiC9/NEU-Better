@@ -2,7 +2,7 @@
 
 > 东北大学**非官方**开源校园客户端 —— 一个用 Flutter 编写的本地优先校园工具，Windows 桌面与 Android 手机共用同一套代码。
 
-当前版本：**0.4.0**　·　最新发布：[GitHub Releases](https://github.com/YYiLiC9/NEU-Better/releases)
+当前版本：**0.4.3**　·　最新发布：[GitHub Releases](https://github.com/YYiLiC9/NEU-Better/releases)
 
 ## 简介
 
