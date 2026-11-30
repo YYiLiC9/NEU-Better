@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -60,6 +61,7 @@ import 'home_card_layout.dart';
 import 'home_layout_store.dart';
 import '../../core/update/update_service.dart';
 import 'widgets/campus_network_card.dart';
+import 'widgets/home_card_surface.dart';
 import 'widgets/news_card.dart';
 import 'widgets/plugin_card.dart';
 
@@ -149,9 +151,6 @@ class _HomePageState extends ConsumerState<HomePage>
 
   /// 安卓「设计模式」：长按进入后可拖动/删除/改尺寸；桌面无此状态。
   bool _designMode = false;
-
-  /// 桌面卡片固定像素单元尺寸（不随窗口缩放）。
-  static const double _desktopHomeUnit = 88;
 
   final _statusPrefs = ValueNotifier<DormPrefs?>(null);
 
@@ -575,15 +574,30 @@ class _HomePageState extends ConsumerState<HomePage>
     unawaited(_saveHomeLayout());
   }
 
-  void _reorder(List<String> order) {
+  void _reorder(List<String> order, String movedId) {
     final byId = <String, HomeCardLayout>{
       for (final card in _homeCards) card.id: card,
     };
     final next = <HomeCardLayout>[
       for (final id in order)
-        if (byId[id] != null) byId[id]!,
+        if (byId[id] != null)
+          id == movedId ? byId[id]!.withoutPosition() : byId[id]!,
     ];
     setState(() => _homeCards = next);
+    unawaited(_saveHomeLayout());
+  }
+
+  void _placeCard(String id, int row, int col) {
+    final index = _homeCards.indexWhere((card) => card.id == id);
+    if (index < 0 || row < 0 || col < 0) return;
+    final next = _homeCards[index].withPosition(row, col);
+    if (next == _homeCards[index]) return;
+    setState(() {
+      _homeCards = <HomeCardLayout>[
+        for (var i = 0; i < _homeCards.length; i++)
+          i == index ? next : _homeCards[i],
+      ];
+    });
     unawaited(_saveHomeLayout());
   }
 
@@ -1016,25 +1030,39 @@ class _HomePageState extends ConsumerState<HomePage>
     });
     final atHomeRoot =
         ref.watch(homeSection) == _HomeSection.overview && !_designMode;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: AppColors.canvas,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: AppColors.surface,
+      systemNavigationBarIconBrightness: isDark
+          ? Brightness.light
+          : Brightness.dark,
+      systemNavigationBarDividerColor: Colors.transparent,
+    );
     return PopScope(
       canPop: atHomeRoot,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         _handleSystemBack();
       },
-      child: Scaffold(
-        backgroundColor: AppColors.canvas,
-        body: SafeArea(
-          child: isWide
-              ? Column(
-                  children: [
-                    Expanded(child: _buildDesktop(context)),
-                    _buildStatusBar(context),
-                  ],
-                )
-              : _buildMobile(context),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child: Scaffold(
+          backgroundColor: AppColors.canvas,
+          body: SafeArea(
+            child: isWide
+                ? Column(
+                    children: [
+                      Expanded(child: _buildDesktop(context)),
+                      _buildStatusBar(context),
+                    ],
+                  )
+                : _buildMobile(context),
+          ),
+          bottomNavigationBar: isWide ? null : _buildMobileNav(context),
         ),
-        bottomNavigationBar: isWide ? null : _buildMobileNav(context),
       ),
     );
   }
@@ -1089,38 +1117,59 @@ class _HomePageState extends ConsumerState<HomePage>
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.line)),
+        border: Border(top: BorderSide(color: AppColors.lineSoft)),
       ),
       padding: EdgeInsets.only(bottom: bottomInset),
       child: SizedBox(
-        height: 62,
+        height: 64,
         child: Row(
           children: [
             for (var i = 0; i < items.length; i++)
               Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _selectTab(i),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        _tab == i ? items[i].$2 : items[i].$1,
-                        size: 22,
-                        color: _tab == i ? AppColors.ink : AppColors.muted,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        items[i].$3,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: _tab == i
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: _tab == i ? AppColors.ink : AppColors.muted,
+                child: Semantics(
+                  button: true,
+                  selected: _tab == i,
+                  label: items[i].$3,
+                  child: InkWell(
+                    onTap: () => _selectTab(i),
+                    borderRadius: BorderRadius.circular(AppRadii.small),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOutCubic,
+                          width: 38,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: _tab == i
+                                ? AppColors.blueWash
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(
+                            _tab == i ? items[i].$2 : items[i].$1,
+                            size: 21,
+                            color: _tab == i
+                                ? AppColors.campusBlue
+                                : AppColors.muted,
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          items[i].$3,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: _tab == i
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: _tab == i
+                                ? AppColors.campusBlue
+                                : AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1203,7 +1252,7 @@ class _HomePageState extends ConsumerState<HomePage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          width: 224,
+          width: 232,
           decoration: BoxDecoration(
             color: AppColors.surface,
             border: Border(right: BorderSide(color: AppColors.line)),
@@ -1212,9 +1261,10 @@ class _HomePageState extends ConsumerState<HomePage>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Padding(
-                padding: EdgeInsets.fromLTRB(22, 20, 8, 20),
+                padding: EdgeInsets.fromLTRB(22, 20, 10, 16),
                 child: SizedBox(height: 48, child: _Brand()),
               ),
+              const _SidebarCaption('校园'),
               _NavItem(
                 icon: Icons.home_outlined,
                 label: '首页',
@@ -1227,7 +1277,9 @@ class _HomePageState extends ConsumerState<HomePage>
                 active: _displayedPluginId == null && _tab == 1,
                 onTap: () => _selectTab(1),
               ),
-              if (_visibleSidebarIds.isNotEmpty)
+              if (_visibleSidebarIds.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const _SidebarCaption('我的插件'),
                 Listener(
                   onPointerDown: (_) => _startSidebarHint(),
                   onPointerUp: (_) => _cancelSidebarHint(),
@@ -1270,6 +1322,7 @@ class _HomePageState extends ConsumerState<HomePage>
                     ),
                   ),
                 ),
+              ],
               if (showEcode)
                 _NavItem(
                   icon: Icons.qr_code_2_outlined,
@@ -1279,7 +1332,7 @@ class _HomePageState extends ConsumerState<HomePage>
                 ),
               const Spacer(),
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 child: _AccountTile(
                   session: widget.session,
                   onLogout: _logout,
@@ -1416,43 +1469,59 @@ class _HomePageState extends ConsumerState<HomePage>
     return SingleChildScrollView(
       key: const PageStorageKey('home-overview-scroll'),
       padding: EdgeInsets.fromLTRB(
-        isWide ? 36 : 20,
-        isWide ? 28 : 16,
-        isWide ? 36 : 20,
-        28,
+        isWide ? 48 : 18,
+        isWide ? 32 : 16,
+        isWide ? 48 : 18,
+        32,
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 2600),
+          constraints: const BoxConstraints(maxWidth: homeGridMaxContentWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _HomeMasthead(
-                accountLabel: widget.session.accountLabel,
-                week: week,
-                designMode: _designMode,
-                onAdd: () => _showHomeSection(_HomeSection.gallery),
-                onDone: _exitDesign,
+              Container(
+                padding: EdgeInsets.fromLTRB(
+                  isWide ? 24 : 18,
+                  isWide ? 22 : 18,
+                  isWide ? 20 : 14,
+                  isWide ? 22 : 18,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.blueWash,
+                  borderRadius: BorderRadius.circular(AppRadii.card),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: _HomeMasthead(
+                  accountLabel: widget.session.accountLabel,
+                  week: week,
+                  designMode: _designMode,
+                  onAdd: () => _showHomeSection(_HomeSection.gallery),
+                  onDone: _exitDesign,
+                ),
               ),
               const SizedBox(height: 20),
               AnimatedOpacity(
                 opacity: _layoutLoaded ? 1 : 0,
                 duration: const Duration(milliseconds: 120),
-                child: _HomeGrid(
-                  cards: cards,
-                  unit: _desktopHomeUnit,
-                  wideBreakpoint: _wideLayoutMinWidth,
-                  columns: 4,
-                  designMode: _designMode,
-                  buildCard: _buildHomeCard,
-                  onReorder: _reorder,
-                  onResize: _setSize,
-                  onDelete: _deleteCard,
-                  onRequestEnterDesign: _enterDesign,
-                  onExitDesign: _exitDesign,
-                ),
+                child: _layoutLoaded
+                    ? _HomeGrid(
+                        cards: cards,
+                        unit: homeGridUnit,
+                        wideBreakpoint: _wideLayoutMinWidth,
+                        columns: homeGridMinColumns,
+                        designMode: _designMode,
+                        buildCard: _buildHomeCard,
+                        onReorder: _reorder,
+                        onPlace: _placeCard,
+                        onResize: _setSize,
+                        onDelete: _deleteCard,
+                        onRequestEnterDesign: _enterDesign,
+                        onExitDesign: _exitDesign,
+                      )
+                    : const SizedBox.shrink(),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 28),
             ],
           ),
         ),

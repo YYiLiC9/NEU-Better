@@ -15,7 +15,7 @@ NEU Better 在不改变学校既有系统的前提下，把分散的校园入口
 
 ### 登录与账号
 - 统一身份认证（`pass.neu.edu.cn`）原生 HTTP 登录：`lt/execution` 表单 + RSA 加密。
-- 遇到验证码 / 设备二次验证时，可用 WebView 网页登录兜底并回传 Cookie。
+- 仅支持账号密码登录；需要设备二次验证的账号会给出明确提示。
 - 会话 Cookie 加密保存（Windows DPAPI / Android Keystore），重启自动恢复。
 - 可选在本机保存账号密码，下次打开自动登录 / 预填。
 
@@ -97,7 +97,7 @@ lib/
     storage/      Windows DPAPI 文件、按账号数据目录
     update/       自动更新（GitHub Release，断点续传）
   features/
-    auth/         登录页、WebView 登录、登录状态机
+    auth/         登录页、登录状态机
     home/         主界面（桌面侧栏 / 手机底部导航 / 首页卡片与插件库）
     timetable/    课表（周/日视图、同步、增改删、备注、小部件推送）
     dorm/         寝室用电与网费余额

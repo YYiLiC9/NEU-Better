@@ -11,15 +11,15 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 12, color: AppColors.faint),
+        Icon(icon, size: 13, color: AppColors.muted),
         const SizedBox(width: 6),
         Text(
           label,
           style: TextStyle(
-            color: AppColors.faint,
-            fontSize: 10.5,
+            color: AppColors.muted,
+            fontSize: 11,
             fontWeight: FontWeight.w700,
-            letterSpacing: 1.2,
+            letterSpacing: 1.0,
           ),
         ),
       ],
@@ -89,12 +89,12 @@ class _ThemeOption extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected
                 ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
-                : AppColors.canvas,
-            borderRadius: BorderRadius.circular(13),
+                : AppColors.surface,
+            borderRadius: BorderRadius.circular(AppRadii.small),
             border: Border.all(
               // 边框宽度保持不变，只让颜色参与动画：宽度变化会引起相邻文字
               // 重排抖动（外观切换时下方文字“颤抖”的原因）。
-              color: selected ? accent : AppColors.line,
+              color: selected ? accent : AppColors.lineSoft,
               width: 1.4,
             ),
           ),
@@ -125,14 +125,14 @@ class _ThemeOption extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: selected ? AppColors.ink : AppColors.muted,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 3),
               Text(
                 hint,
-                style: TextStyle(color: AppColors.faint, fontSize: 9.5),
+                style: TextStyle(color: AppColors.muted, fontSize: 11),
               ),
             ],
           ),
@@ -166,14 +166,14 @@ class _SwitchRow extends StatelessWidget {
             title,
             style: TextStyle(
               color: AppColors.ink,
-              fontSize: 12.5,
+              fontSize: 13.5,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
         const SizedBox(width: 8),
         Transform.scale(
-          scale: 0.8,
+          scale: 0.86,
           child: Switch.adaptive(
             value: value,
             onChanged: onChanged,
@@ -215,11 +215,15 @@ class _WeekStartSelector extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
                     color: value == options[index].$1
-                        ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
-                        : AppColors.canvas,
-                    borderRadius: BorderRadius.circular(11),
+                        ? accent.withValues(
+                            alpha: AppColors.isDark ? 0.18 : 0.08,
+                          )
+                        : AppColors.surface,
+                    borderRadius: BorderRadius.circular(AppRadii.control),
                     border: Border.all(
-                      color: value == options[index].$1 ? accent : AppColors.line,
+                      color: value == options[index].$1
+                          ? accent
+                          : AppColors.lineSoft,
                       width: 1.4,
                     ),
                   ),
@@ -229,7 +233,7 @@ class _WeekStartSelector extends StatelessWidget {
                       color: value == options[index].$1
                           ? AppColors.ink
                           : AppColors.muted,
-                      fontSize: 12.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -316,9 +320,7 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.surface,
         title: const Text('清除课表修改'),
-        content: const Text(
-          '将删除全部本地新增 / 修改 / 删除记录，官方课表不受影响；课程备注会保留。',
-        ),
+        content: const Text('将删除全部本地新增 / 修改 / 删除记录，官方课表不受影响；课程备注会保留。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -373,10 +375,10 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
         const _SectionLabel(icon: Icons.edit_note_rounded, label: '课表修改'),
         const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
           decoration: BoxDecoration(
-            color: AppColors.canvas,
-            borderRadius: BorderRadius.circular(13),
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(AppRadii.card),
             border: Border.all(color: AppColors.line),
           ),
           child: Column(
@@ -386,14 +388,14 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
                 summary,
                 style: TextStyle(
                   color: AppColors.ink,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 '长按（手机）/ 右键（电脑）课表格子可新增课程；点开课程可编辑或删除。',
-                style: TextStyle(color: AppColors.faint, fontSize: 10),
+                style: TextStyle(color: AppColors.muted, fontSize: 11),
               ),
               const SizedBox(height: 4),
               Row(
@@ -408,7 +410,7 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
                       label: Text('清除孤立修改 ($_orphans)'),
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.muted,
-                        textStyle: const TextStyle(fontSize: 11.5),
+                        textStyle: const TextStyle(fontSize: 12),
                       ),
                     ),
                   const Spacer(),
@@ -417,7 +419,7 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.campusBlue,
                       disabledForegroundColor: AppColors.faint,
-                      textStyle: const TextStyle(fontSize: 11.5),
+                      textStyle: const TextStyle(fontSize: 12),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -452,7 +454,7 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.danger,
                       disabledForegroundColor: AppColors.faint,
-                      textStyle: const TextStyle(fontSize: 11.5),
+                      textStyle: const TextStyle(fontSize: 12),
                     ),
                   ),
                 ],
@@ -522,41 +524,58 @@ class _OverlayDetailsDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final children = <Widget>[];
     if (overlay.added.isNotEmpty) {
-      children.add(_group('新增课程', overlay.added.map((s) => _item(
-            Icons.add_circle_outline_rounded,
-            AppColors.campusBlue,
-            s.name,
-            _sessionLine(s),
-          ))));
+      children.add(
+        _group(
+          '新增课程',
+          overlay.added.map(
+            (s) => _item(
+              Icons.add_circle_outline_rounded,
+              AppColors.campusBlue,
+              s.name,
+              _sessionLine(s),
+            ),
+          ),
+        ),
+      );
     }
     if (overlay.modified.isNotEmpty) {
-      children.add(_group('修改课程', overlay.modified.map((m) {
-        final (name, day, start, end) = _parseKey(m.targetKey);
-        final scope = m.scope == 'all'
-            ? '所有周'
-            : (m.week == null ? '仅本周' : '仅第${m.week}周');
-        return _item(
-          Icons.edit_outlined,
-          const Color(0xFFB26A00),
-          name,
-          '原：${_dayName(day)} 第$start–$end节（$scope）\n'
+      children.add(
+        _group(
+          '修改课程',
+          overlay.modified.map((m) {
+            final (name, day, start, end) = _parseKey(m.targetKey);
+            final scope = m.scope == 'all'
+                ? '所有周'
+                : (m.week == null ? '仅本周' : '仅第${m.week}周');
+            return _item(
+              Icons.edit_outlined,
+              const Color(0xFFB26A00),
+              name,
+              '原：${_dayName(day)} 第$start–$end节（$scope）\n'
               '现：${_sessionLine(m.replacement)}',
-        );
-      })));
+            );
+          }),
+        ),
+      );
     }
     if (overlay.deleted.isNotEmpty) {
-      children.add(_group('删除课程', overlay.deleted.map((d) {
-        final (name, day, start, end) = _parseKey(d.targetKey);
-        final scope = d.scope == 'all'
-            ? '所有周'
-            : (d.week == null ? '仅本周' : '仅第${d.week}周');
-        return _item(
-          Icons.remove_circle_outline_rounded,
-          AppColors.danger,
-          name,
-          '${_dayName(day)} 第$start–$end节（$scope）',
-        );
-      })));
+      children.add(
+        _group(
+          '删除课程',
+          overlay.deleted.map((d) {
+            final (name, day, start, end) = _parseKey(d.targetKey);
+            final scope = d.scope == 'all'
+                ? '所有周'
+                : (d.week == null ? '仅本周' : '仅第${d.week}周');
+            return _item(
+              Icons.remove_circle_outline_rounded,
+              AppColors.danger,
+              name,
+              '${_dayName(day)} 第$start–$end节（$scope）',
+            );
+          }),
+        ),
+      );
     }
 
     return AlertDialog(
@@ -568,10 +587,7 @@ class _OverlayDetailsDialog extends StatelessWidget {
             ? const Text('暂无本地课表修改。')
             : ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 460),
-                child: ListView(
-                  shrinkWrap: true,
-                  children: children,
-                ),
+                child: ListView(shrinkWrap: true, children: children),
               ),
       ),
       actions: [
@@ -656,14 +672,14 @@ class _Footnote extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.lock_outline_rounded, size: 13, color: AppColors.faint),
+        Icon(Icons.lock_outline_rounded, size: 13, color: AppColors.muted),
         const SizedBox(width: 7),
         Flexible(
           child: Text(
             '设置仅保存在本机 data/settings.json，不会上传。',
             style: TextStyle(
-              color: AppColors.faint,
-              fontSize: 10,
+              color: AppColors.muted,
+              fontSize: 11,
               letterSpacing: 0.2,
             ),
           ),
@@ -698,8 +714,10 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
   Widget build(BuildContext context) {
     final selected = widget.selected;
     final bg = selected
-        ? AppColors.campusBlue.withValues(alpha: AppColors.isDark ? 0.20 : 0.10)
-        : (_hover ? AppColors.line.withValues(alpha: 0.45) : Colors.transparent);
+        ? AppColors.blueWash
+        : (_hover
+              ? AppColors.blueWash.withValues(alpha: 0.7)
+              : Colors.transparent);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -712,7 +730,7 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadii.small),
           ),
           child: Row(
             children: [
@@ -727,7 +745,7 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
                   widget.label,
                   style: TextStyle(
                     color: selected ? AppColors.campusBlue : AppColors.ink,
-                    fontSize: 12.5,
+                    fontSize: 13,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
@@ -740,21 +758,17 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
   }
 }
 
-/// 设置分组卡：小标题 + 统一容器（canvas 底、14 圆角、1px 线）。
+/// 设置分组卡：小标题 + 白色内容容器。
 class _SettingsGroupCard extends StatelessWidget {
   const _SettingsGroupCard({
     required this.title,
     required this.icon,
     required this.child,
-    this.borderless = false,
   });
 
   final String title;
   final IconData icon;
   final Widget child;
-
-  /// 手机端为 true：不画容器描边，减少线条。
-  final bool borderless;
 
   @override
   Widget build(BuildContext context) {
@@ -766,9 +780,9 @@ class _SettingsGroupCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
           decoration: BoxDecoration(
-            color: borderless ? Colors.transparent : AppColors.canvas,
-            borderRadius: BorderRadius.circular(13),
-            border: borderless ? null : Border.all(color: AppColors.line),
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.line),
           ),
           child: child,
         ),

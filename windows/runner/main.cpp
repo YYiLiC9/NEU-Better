@@ -140,8 +140,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
 
   // Default window size in logical (DPI-independent) pixels.
-  double logical_width = 1280.0;
-  double logical_height = 800.0;
+  //
+  // Home content width = client width - 232 sidebar - 2 * 48 page padding.
+  // Keep the client at 1116 logical pixels so the header and the eight-unit
+  // card grid both use 788 logical pixels. The extra 16 covers the standard
+  // resizable-window borders; height keeps the original 16:10 ratio.
+  double logical_width = 1132.0;
+  double logical_height = 708.0;
   double origin_x = 10.0;
   double origin_y = 10.0;
 

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/app/app.dart';
@@ -10,7 +11,6 @@ import 'package:neu_better_pro/core/auth/credential_store.dart';
 import 'package:neu_better_pro/core/auth/saved_credentials.dart';
 import 'package:neu_better_pro/core/auth/session_store.dart';
 import 'package:neu_better_pro/core/auth/student_identity.dart';
-import 'package:neu_better_pro/core/auth/webview_login_result.dart';
 import 'package:neu_better_pro/core/crypto/rsa_encryptor.dart';
 import 'package:neu_better_pro/core/network/cas_identity_client.dart';
 import 'package:neu_better_pro/core/network/neu_cas_client.dart';
@@ -90,10 +90,51 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('登录你的校园'), findsOneWidget);
-    expect(find.text('东北大学 · 一号通'), findsOneWidget);
-    expect(find.text('使用学校网页登录（验证码 / 二次验证）'), findsOneWidget);
+    expect(find.text('登录你的校园账号'), findsOneWidget);
+    expect(find.text('NEU·Better·Pro'), findsOneWidget);
+    expect(find.text('使用学校网页登录（验证码 / 二次验证）'), findsNothing);
+    expect(find.byIcon(Icons.open_in_browser_rounded), findsNothing);
   });
+
+  testWidgets('Android lifts the sign-in card above the keyboard', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 700);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionStoreProvider.overrideWithValue(_TestSessionStore()),
+          credentialStoreProvider.overrideWithValue(_TestCredentialStore()),
+        ],
+        child: const NeuBetterApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('自强不息　知行合一'), findsOneWidget);
+    final brand = find.text('NEU·Better·Pro');
+    final password = find.byType(TextFormField).last;
+    final brandTop = tester.getTopLeft(brand).dy;
+    final fieldHeight = tester.getRect(password).height;
+
+    await tester.showKeyboard(password);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(brand).dy, lessThan(brandTop));
+    expect(tester.getRect(password).height, closeTo(fieldHeight, 0.01));
+    expect(password.hitTestable(), findsOneWidget);
+
+    final submit = find.widgetWithText(FilledButton, '登录');
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    expect(submit.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('login page prefills saved credentials', (tester) async {
     await tester.pumpWidget(
@@ -186,7 +227,7 @@ void main() {
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
 
-    expect(find.text('登录你的校园'), findsOneWidget);
+    expect(find.text('登录你的校园账号'), findsOneWidget);
   });
 
   test('AuthSession survives a JSON round trip', () {
@@ -267,138 +308,6 @@ void main() {
     });
     expect(identity.studentId, isNull);
     expect(identity.displayName, '张三');
-  });
-
-  test('web login can authenticate without a typed username', () async {
-    final credentials = _TestCredentialStore();
-    final container = ProviderContainer(
-      overrides: [
-        sessionStoreProvider.overrideWithValue(_TestSessionStore()),
-        credentialStoreProvider.overrideWithValue(credentials),
-      ],
-    );
-    addTearDown(container.dispose);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-
-    await container
-        .read(authControllerProvider.notifier)
-        .loginWithCookies(
-          result: const WebViewLoginResult(
-            cookies: {'personal.neu.edu.cn': 'SESS_ID=abc'},
-            studentId: '20260001',
-            displayName: '测试同学',
-          ),
-          saveCredentials: true,
-        );
-
-    final state = container.read(authControllerProvider);
-    expect(state, isA<AuthAuthenticated>());
-    expect((state as AuthAuthenticated).session.studentId, '20260001');
-    expect((state).session.displayName, '测试同学');
-    expect(credentials.credentials?.username, '20260001');
-    expect(credentials.credentials?.password, isNull);
-  });
-
-  test('web login keeps a saved password for the same account', () async {
-    final credentials = _TestCredentialStore(
-      const SavedCredentials(username: '20260001', password: 'saved-password'),
-    );
-    final container = ProviderContainer(
-      overrides: [
-        sessionStoreProvider.overrideWithValue(_TestSessionStore()),
-        credentialStoreProvider.overrideWithValue(credentials),
-      ],
-    );
-    addTearDown(container.dispose);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-
-    await container
-        .read(authControllerProvider.notifier)
-        .loginWithCookies(
-          result: const WebViewLoginResult(
-            cookies: {'pass.neu.edu.cn': 'CASTGC=TGT-1'},
-            studentId: '20260001',
-            displayName: '测试同学',
-          ),
-          saveCredentials: true,
-        );
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-
-    expect(credentials.credentials?.username, '20260001');
-    expect(credentials.credentials?.password, 'saved-password');
-  });
-
-  test(
-    'web login never copies an old account password to a new account',
-    () async {
-      final credentials = _TestCredentialStore(
-        const SavedCredentials(username: '20200001', password: 'old-password'),
-      );
-      final container = ProviderContainer(
-        overrides: [
-          sessionStoreProvider.overrideWithValue(_TestSessionStore()),
-          credentialStoreProvider.overrideWithValue(credentials),
-        ],
-      );
-      addTearDown(container.dispose);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-
-      await container
-          .read(authControllerProvider.notifier)
-          .loginWithCookies(
-            result: const WebViewLoginResult(
-              cookies: {'pass.neu.edu.cn': 'CASTGC=TGT-2'},
-              studentId: '20260001',
-              displayName: '新同学',
-            ),
-            saveCredentials: true,
-          );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      expect(credentials.credentials?.username, '20260001');
-      expect(credentials.credentials?.password, isNull);
-    },
-  );
-
-  test('web login refreshes missing identity from the portal', () async {
-    final credentials = _TestCredentialStore();
-    final forceRefresh = _TestPortalIdentityClient(
-      const StudentIdentity(studentId: '20260001', displayName: '张三'),
-    );
-    final container = ProviderContainer(
-      overrides: [
-        sessionStoreProvider.overrideWithValue(_TestSessionStore()),
-        credentialStoreProvider.overrideWithValue(credentials),
-        portalIdentityClientProvider.overrideWithValue(forceRefresh),
-      ],
-    );
-    addTearDown(container.dispose);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-
-    await container
-        .read(authControllerProvider.notifier)
-        .loginWithCookies(
-          result: const WebViewLoginResult(
-            cookies: {'personal.neu.edu.cn': 'SESS_ID=abc'},
-            studentId: '',
-            displayName: '',
-          ),
-          saveCredentials: true,
-        );
-
-    // The shell must become authenticated immediately, before the portal
-    // identity lookup or secure-storage write completes.
-    final immediate = container.read(authControllerProvider);
-    expect(immediate, isA<AuthAuthenticated>());
-
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    final refreshed = container.read(authControllerProvider);
-    expect(refreshed, isA<AuthAuthenticated>());
-    final session = (refreshed as AuthAuthenticated).session;
-    expect(session.studentId, '20260001');
-    expect(session.displayName, '张三');
-    expect(session.accountLabel, '张三');
-    expect(credentials.credentials?.username, '20260001');
   });
 
   test('saved credentials auto-login on cold start', () async {

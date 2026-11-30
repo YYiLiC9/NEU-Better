@@ -394,9 +394,9 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
     return ListView.separated(
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       itemCount: _items.length + (_loadingMore ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      separatorBuilder: (_, _) => const SizedBox(height: 4),
       itemBuilder: (context, index) {
         if (index >= _items.length) {
           return const Padding(
@@ -435,15 +435,15 @@ class _NotificationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.line),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.lineSoft),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,7 +455,7 @@ class _NotificationTile extends StatelessWidget {
                   height: 7,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: read ? Colors.transparent : AppColors.nowRed,
+                    color: read ? Colors.transparent : AppColors.campusBlue,
                   ),
                 ),
               ),
@@ -468,8 +468,8 @@ class _NotificationTile extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        height: 1.35,
+                        fontSize: 14,
+                        height: 1.4,
                         fontWeight: read ? FontWeight.w500 : FontWeight.w700,
                         color: AppColors.ink,
                       ),
@@ -481,7 +481,7 @@ class _NotificationTile extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 12.5,
                           height: 1.4,
                           color: AppColors.muted,
                         ),
@@ -493,7 +493,7 @@ class _NotificationTile extends StatelessWidget {
                         if (item.sourceName.isNotEmpty) item.sourceName,
                         if (item.time != null) _formatTime(item.time!),
                       ].join(' · '),
-                      style: TextStyle(fontSize: 10.5, color: AppColors.faint),
+                      style: TextStyle(fontSize: 11.5, color: AppColors.faint),
                     ),
                   ],
                 ),

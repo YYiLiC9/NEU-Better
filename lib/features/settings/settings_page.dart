@@ -73,13 +73,13 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
             ),
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.line),
+              borderRadius: BorderRadius.circular(AppRadii.overlay),
+              border: Border.all(color: AppColors.lineSoft),
               boxShadow: AppColors.isDark
                   ? null
-                  : const [
+                  : [
                       BoxShadow(
-                        color: Color(0x140B2E5C),
+                        color: AppColors.cardShadow,
                         blurRadius: 32,
                         offset: Offset(0, 16),
                       ),
@@ -94,17 +94,17 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                   child: Row(
                     children: [
                       Container(
-                        width: 30,
-                        height: 30,
+                        width: 34,
+                        height: 34,
                         decoration: BoxDecoration(
                           color: AppColors.campusBlue.withValues(
                             alpha: AppColors.isDark ? 0.22 : 0.10,
                           ),
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
                           Icons.settings_outlined,
-                          size: 16,
+                          size: 18,
                           color: AppColors.campusBlue,
                         ),
                       ),
@@ -113,8 +113,8 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                         '设置',
                         style: TextStyle(
                           color: AppColors.ink,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                       const Spacer(),
@@ -138,14 +138,14 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                Divider(height: 1, color: AppColors.line),
+                Divider(height: 1, color: AppColors.lineSoft),
                 Flexible(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // 左：分类导航
                       SizedBox(
-                        width: 168,
+                        width: 176,
                         child: Column(
                           children: [
                             const SizedBox(height: 12),
@@ -161,7 +161,8 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                                       icon: _categories[i].$1,
                                       label: _categories[i].$2,
                                       selected: _category == i,
-                                      onTap: () => setState(() => _category = i),
+                                      onTap: () =>
+                                          setState(() => _category = i),
                                     ),
                                 ],
                               ),
@@ -173,7 +174,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                           ],
                         ),
                       ),
-                      VerticalDivider(width: 1, color: AppColors.line),
+                      VerticalDivider(width: 1, color: AppColors.lineSoft),
                       // 右：当前分类内容
                       Expanded(
                         child: AnimatedSwitcher(
@@ -243,10 +244,8 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                             .toDouble(),
                         max: (fontSizes.length - 1).toDouble(),
                         divisions: fontSizes.length - 1,
-                        onChanged: (position) =>
-                            controller.setFontSizePreference(
-                              fontSizes[position.round()],
-                            ),
+                        onChanged: (position) => controller
+                            .setFontSizePreference(fontSizes[position.round()]),
                         semanticFormatterCallback: (position) {
                           final scale = fontSizes[position.round()].scale;
                           return '${(scale * 100).round()}%';
@@ -358,7 +357,8 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                     _SwitchRow(
                       icon: Icons.minimize_rounded,
                       title: '开机启动时自动最小化到托盘',
-                      value: controller.startMinimizedToTray &&
+                      value:
+                          controller.startMinimizedToTray &&
                           controller.autoStart,
                       onChanged: controller.autoStart
                           ? controller.setStartMinimizedToTray
@@ -511,7 +511,6 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           _SettingsGroupCard(
             title: '主题',
             icon: Icons.palette_outlined,
-            borderless: true,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: _ThemeModeSelector(
@@ -526,7 +525,6 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           _SettingsGroupCard(
             title: '每周起始日',
             icon: Icons.calendar_today_outlined,
-            borderless: true,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: _WeekStartSelector(
@@ -543,10 +541,9 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           _SettingsGroupCard(
             title: '系统通知',
             icon: Icons.notifications_active_outlined,
-            borderless: true,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
-              child: const NotificationSettingsContent(borderless: true),
+              child: const NotificationSettingsContent(),
             ),
           ),
         ];
@@ -555,7 +552,6 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           _SettingsGroupCard(
             title: '更新',
             icon: Icons.system_update_alt_rounded,
-            borderless: true,
             child: Column(
               children: [
                 _SwitchRow(
@@ -653,18 +649,13 @@ class _MobileSettingsTab extends StatelessWidget {
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
           decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: AppColors.isDark ? 0.22 : 0.09)
-                : Colors.transparent,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: selected ? accent : AppColors.line),
           ),
           child: Row(
             children: [
-              Icon(
-                icon,
-                size: 15,
-                color: selected ? accent : AppColors.muted,
-              ),
+              Icon(icon, size: 15, color: selected ? accent : AppColors.muted),
               const SizedBox(width: 6),
               Text(
                 label,

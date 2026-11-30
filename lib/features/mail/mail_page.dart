@@ -268,7 +268,7 @@ class _MailPageState extends ConsumerState<MailPage> {
                         Text(
                           '收件箱暂无邮件',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 13,
                             color: AppColors.muted,
                           ),
                         ),
@@ -280,9 +280,9 @@ class _MailPageState extends ConsumerState<MailPage> {
             )
           : ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
               itemCount: _items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 4),
               itemBuilder: (context, index) {
                 final item = _items[index];
                 return _MailListItem(
@@ -306,7 +306,7 @@ class _MailPageState extends ConsumerState<MailPage> {
             Text(
               _error ?? '邮件加载失败',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 13, color: AppColors.muted),
             ),
             const SizedBox(height: 16),
             OutlinedButton(onPressed: () => _load(), child: const Text('重试')),
@@ -328,23 +328,23 @@ class _MailListItem extends StatelessWidget {
     final unread = !item.read;
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppRadii.small),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadii.small),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+          padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.line),
+            borderRadius: BorderRadius.circular(AppRadii.small),
+            border: Border.all(color: AppColors.lineSoft),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 margin: const EdgeInsets.only(top: 6, right: 10),
-                width: 8,
-                height: 8,
+                width: 7,
+                height: 7,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: unread ? AppColors.campusBlue : Colors.transparent,
@@ -359,8 +359,8 @@ class _MailListItem extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        height: 1.3,
+                        fontSize: 14,
+                        height: 1.35,
                         fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
                         color: AppColors.ink,
                       ),
@@ -370,7 +370,7 @@ class _MailListItem extends StatelessWidget {
                       item.from.isEmpty ? '未知发件人' : item.from,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                   ],
                 ),
@@ -381,7 +381,7 @@ class _MailListItem extends StatelessWidget {
                 children: [
                   Text(
                     formatMailDate(item.receivedDate),
-                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
+                    style: TextStyle(fontSize: 11.5, color: AppColors.faint),
                   ),
                   if (item.hasAttachment) ...[
                     const SizedBox(height: 6),
