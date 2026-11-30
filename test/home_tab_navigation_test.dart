@@ -63,6 +63,12 @@ Future<void> _pumpHome(WidgetTester tester) async {
     ),
   );
   await tester.pumpAndSettle();
+  for (var i = 0; i < 20 && find.text('余额中心').evaluate().isEmpty; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {

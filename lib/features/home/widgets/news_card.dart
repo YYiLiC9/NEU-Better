@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/models/news_models.dart';
 import '../home_card_layout.dart';
+import 'home_card_surface.dart';
 
 /// 首页「新闻」内置插件卡：1×1 显示「闻」字徽标 + 名称；
 /// 2×2 / 2×4 只展示最近的一条新闻（标题多行 + 摘要 + 来源日期），
@@ -24,18 +25,16 @@ class NewsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = size == HomeCardSize.s1x1;
-    final card = Container(
-      padding: EdgeInsets.all(compact ? 8 : 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: compact ? _buildCompact() : _buildDetailedBody(size == HomeCardSize.s2x4),
-    );
     final wrapped = Stack(
       children: [
-        Positioned.fill(child: card),
+        Positioned.fill(
+          child: Padding(
+            padding: EdgeInsets.all(compact ? 8 : 14),
+            child: compact
+                ? _buildCompact()
+                : _buildDetailedBody(size == HomeCardSize.s2x4),
+          ),
+        ),
         if (!compact && unread > 0)
           Positioned(
             top: 8,
@@ -51,13 +50,7 @@ class NewsCard extends StatelessWidget {
           ),
       ],
     );
-    final onOpen = this.onOpen;
-    if (onOpen == null) return wrapped;
-    return GestureDetector(
-      onTap: onOpen,
-      behavior: HitTestBehavior.opaque,
-      child: wrapped,
-    );
+    return HomeCardSurface(onTap: onOpen, child: wrapped);
   }
 
   Widget _buildGlyph(double size) {
@@ -175,10 +168,7 @@ class NewsCard extends StatelessWidget {
           meta,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: wide ? 10 : 9.5,
-            color: AppColors.faint,
-          ),
+          style: TextStyle(fontSize: wide ? 10 : 9.5, color: AppColors.faint),
         ),
       ],
     );

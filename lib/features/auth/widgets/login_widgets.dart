@@ -64,6 +64,8 @@ class _BrandPanel extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              const _BrandLockup(),
+                              const SizedBox(height: 44),
                               const Text(
                                 'NORTHEASTERN UNIVERSITY',
                                 style: TextStyle(
@@ -93,6 +95,25 @@ class _BrandPanel extends StatelessWidget {
                                   height: 1.65,
                                 ),
                               ),
+                              const SizedBox(height: 24),
+                              const Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  _BrandFeature(
+                                    icon: Icons.calendar_month_outlined,
+                                    label: '课表',
+                                  ),
+                                  _BrandFeature(
+                                    icon: Icons.bolt_outlined,
+                                    label: '寝室用电',
+                                  ),
+                                  _BrandFeature(
+                                    icon: Icons.mail_outline_rounded,
+                                    label: '校园邮件',
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
@@ -115,6 +136,97 @@ class _BrandPanel extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _BrandLockup extends StatelessWidget {
+  const _BrandLockup({this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final tile = compact ? 30.0 : 42.0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: tile,
+          height: tile,
+          padding: EdgeInsets.all(compact ? 5 : 7),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(compact ? 9 : 12),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+          ),
+          child: Image.asset(
+            'assets/app_icon.png',
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+          ),
+        ),
+        SizedBox(width: compact ? 8 : 11),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'NEU Better Pro',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: compact ? 12 : 14,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.1,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'CAMPUS CLIENT',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.58),
+                fontSize: compact ? 7 : 8,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _BrandFeature extends StatelessWidget {
+  const _BrandFeature({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: Colors.white.withValues(alpha: 0.72)),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.80),
+              fontSize: 9.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -159,6 +271,8 @@ class _MobileHero extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    _BrandLockup(compact: true),
+                    SizedBox(height: 14),
                     Text(
                       'NORTHEASTERN UNIVERSITY',
                       style: TextStyle(

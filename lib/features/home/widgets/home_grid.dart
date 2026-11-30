@@ -32,19 +32,22 @@ class _HomeMasthead extends StatelessWidget {
     return '${now.month}月${now.day}日 周${weekdays[now.weekday - 1]}';
   }
 
-  Widget _buildTitle(String greeting, String date) {
+  Widget _buildTitle(BuildContext context, String greeting, String date) {
+    final compact = MediaQuery.sizeOf(context).width < 600;
     final greetingStyle = TextStyle(
-      fontSize: 30,
-      height: 1.15,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.6,
+      fontSize: compact ? 26 : 32,
+      height: 1.12,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.8,
       color: AppColors.ink,
     );
     final dateStyle = TextStyle(
-      fontSize: 12,
+      fontSize: 12.5,
       fontWeight: FontWeight.w500,
       color: AppColors.muted,
+      letterSpacing: 0.1,
     );
+    final meta = week != null && week! > 0 ? '$date · 第 $week 周' : date;
     final labels = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -54,8 +57,26 @@ class _HomeMasthead extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: greetingStyle,
         ),
-        const SizedBox(height: 6),
-        Text(date, style: dateStyle),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 18,
+              height: 1.2,
+              margin: const EdgeInsets.only(right: 8),
+              color: AppColors.line,
+            ),
+            Flexible(
+              child: Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: dateStyle,
+              ),
+            ),
+          ],
+        ),
       ],
     );
     return LayoutBuilder(
@@ -81,7 +102,7 @@ class _HomeMasthead extends StatelessWidget {
         }
 
         final greetingWidth = widthOf(greeting, greetingStyle);
-        final dateWidth = widthOf(date, dateStyle);
+        final dateWidth = widthOf(meta, dateStyle);
         final textWidth = greetingWidth > dateWidth ? greetingWidth : dateWidth;
         const gap = 10.0;
         const endInset = 8.0;
@@ -120,12 +141,12 @@ class _HomeMasthead extends StatelessWidget {
     final now = DateTime.now();
     final name = accountLabel.trim();
     final who = name.isEmpty ? '同学' : name;
-    final meta = <String>[_dateLine(now)];
-    if (week != null && week! > 0) meta.add('第 $week 周');
+    final date = _dateLine(now);
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Expanded(child: _buildTitle('$_greeting，$who', meta.join(' · '))),
+        Expanded(child: _buildTitle(context, '$_greeting，$who', date)),
+        const SizedBox(width: 10),
         if (designMode)
           TextButton(
             onPressed: onDone,
@@ -133,10 +154,18 @@ class _HomeMasthead extends StatelessWidget {
             child: const Text('完成'),
           )
         else
-          IconButton(
+          IconButton.filled(
             onPressed: onAdd,
             tooltip: '添加卡片',
-            icon: Icon(Icons.add_rounded, color: AppColors.ink),
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.campusBlue,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(44, 44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
+              ),
+            ),
+            icon: const Icon(Icons.add_rounded, size: 21),
           ),
       ],
     );
@@ -197,6 +226,7 @@ class _HomeGrid extends StatefulWidget {
     required this.designMode,
     required this.buildCard,
     required this.onReorder,
+    required this.onPlace,
     required this.onResize,
     required this.onDelete,
     required this.onRequestEnterDesign,
@@ -206,13 +236,14 @@ class _HomeGrid extends StatefulWidget {
 
   final List<HomeCardLayout> cards;
 
-  /// 桌面固定像素单元；实际宽度小于 [wideBreakpoint] 时自动改用手机等比列。
+  /// 桌面目标像素单元；实际宽度小于 [wideBreakpoint] 时自动改用手机等比列。
   final double? unit;
   final double wideBreakpoint;
   final int columns;
   final bool designMode;
   final Widget Function(String id) buildCard;
-  final void Function(List<String> newOrder) onReorder;
+  final void Function(List<String> newOrder, String movedId) onReorder;
+  final void Function(String id, int row, int col) onPlace;
   final void Function(String id, HomeCardSize size) onResize;
   final void Function(String id) onDelete;
   final VoidCallback onRequestEnterDesign;
@@ -228,6 +259,7 @@ class _HomeGridState extends State<_HomeGrid> {
   ({List<HomeCardLayout> cards, double width, double? unit, int columns})?
   _packedLayout;
   HomePackResult? _packed;
+  double? _lastUsedWidth;
 
   HomePackResult _pack(double width) {
     final layout = (
@@ -247,12 +279,12 @@ class _HomeGridState extends State<_HomeGrid> {
   }
 
   /// 实时拖动重排：手指移到某张卡范围内即把它插到该卡位置（顺序变化才回调）。
-  void _handleDragMove(String id, Offset globalPosition) {
+  bool _reorderAt(String id, Offset globalPosition) {
     final box = _gridKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null) return;
+    if (box == null) return false;
     final local = box.globalToLocal(globalPosition);
     final pack = _packed;
-    if (pack == null) return;
+    if (pack == null) return false;
     int? targetIndex;
     for (final placed in pack.cards) {
       if (placed.id == id) continue;
@@ -261,31 +293,49 @@ class _HomeGridState extends State<_HomeGrid> {
         break;
       }
     }
-    if (targetIndex == null) return;
+    if (targetIndex == null) return false;
     final ids = <String>[for (final card in widget.cards) card.id];
     final from = ids.indexOf(id);
-    if (from < 0 || from == targetIndex) return;
+    if (from < 0 || from == targetIndex) return false;
     ids.removeAt(from);
     final to = targetIndex.clamp(0, ids.length);
     ids.insert(to, id);
-    if (listEquals(ids, [for (final card in widget.cards) card.id])) return;
-    widget.onReorder(ids);
+    if (listEquals(ids, [for (final card in widget.cards) card.id])) {
+      return false;
+    }
+    widget.onReorder(ids, id);
+    return true;
+  }
+
+  void _handleDragMove(String id, Offset globalPosition) {
+    _reorderAt(id, globalPosition);
+  }
+
+  ({int row, int col})? _emptyCellAt(String id, Offset globalPosition) {
+    final box = _gridKey.currentContext?.findRenderObject() as RenderBox?;
+    final pack = _packed;
+    if (box == null || pack == null) return null;
+    final local = box.globalToLocal(globalPosition);
+    return resolveHomeCardDropCell(pack, id, local);
   }
 
   void _handleDrop(String id, Offset globalPosition) {
-    _handleDragMove(id, globalPosition);
+    _reorderAt(id, globalPosition);
+    final cell = _emptyCellAt(id, globalPosition);
+    if (cell != null) widget.onPlace(id, cell.row, cell.col);
   }
 
   final Map<String, HomeCardSize> _lastSizes = <String, HomeCardSize>{};
 
   /// 尺寸发生变化的那一帧不做位置/尺寸补间（否则大卡内容在 1×1 的小框里
   /// 被裁切会闪出「奇怪的东西」）；普通拖动重排仍保留 200ms 平滑动画。
-  Widget _cardWidget(PlacedHomeCard placed) {
+  Widget _cardWidget(PlacedHomeCard placed, {required bool animate}) {
     final size = widget.cards[placed.index].size;
     final prev = _lastSizes[placed.id];
-    final duration = (prev == null || prev == size)
-        ? const Duration(milliseconds: 200)
-        : Duration.zero;
+    final changedSize = prev != null && prev != size;
+    final duration = !animate || changedSize
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     _lastSizes[placed.id] = size;
     return AnimatedPositioned(
       key: ValueKey<String>('card-${placed.id}'),
@@ -318,6 +368,9 @@ class _HomeGridState extends State<_HomeGrid> {
             ? constraints.maxWidth
             : 1120.0;
         final pack = _pack(width);
+        final widthChanged =
+            _lastUsedWidth != null && _lastUsedWidth != pack.usedWidth;
+        _lastUsedWidth = pack.usedWidth;
         return Center(
           child: SizedBox(
             width: pack.usedWidth,
@@ -332,7 +385,8 @@ class _HomeGridState extends State<_HomeGrid> {
                       onTap: widget.onExitDesign,
                     ),
                   ),
-                for (final placed in pack.cards) _cardWidget(placed),
+                for (final placed in pack.cards)
+                  _cardWidget(placed, animate: !widthChanged),
               ],
             ),
           ),
@@ -642,11 +696,11 @@ class _DormCard extends StatelessWidget {
         reading != null &&
         prefs != null &&
         DormElectricityService.isLow(reading, prefs!.alertThreshold);
-    final accent = low ? AppColors.nowRed : AppColors.campusBlue;
     final remain = _formatKwh(reading?.remainKwh);
     final roomText = (reading?.roomInfo.isNotEmpty ?? false)
         ? reading!.roomInfo
         : (prefs?.hasRoom == true ? '房间 ${prefs?.roomCode}' : '未设置房间码');
+    final accent = low ? AppColors.nowRed : AppColors.campusBlue;
 
     Widget header({required double iconSize, required double titleSize}) => Row(
       children: [
@@ -710,8 +764,6 @@ class _DormCard extends StatelessWidget {
         );
         break;
       case HomeCardSize.s2x2:
-        // 用 FittedBox 兜底：1×1→2×2 那一帧若高度还没铺满，内容等比缩放
-        // 而不是溢出（否则会出现红/黄 overflow 行一闪）。
         body = FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.topLeft,
@@ -760,8 +812,6 @@ class _DormCard extends StatelessWidget {
       case HomeCardSize.s2x4:
         body = LayoutBuilder(
           builder: (context, constraints) {
-            // 卡片可用宽度大于设计宽度 320 时，直接用可用宽度，让右侧
-            // 「查看详情」贴到右边缘；只有在更窄（手机）时才等比缩小。
             final designWidth = constraints.maxWidth > 320
                 ? constraints.maxWidth
                 : 320.0;
@@ -846,12 +896,10 @@ class _DormCard extends StatelessWidget {
         break;
     }
 
-    return GestureDetector(
+    return HomeCardSurface(
       onTap: onOpen,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
+      child: Padding(
         padding: EdgeInsets.all(size == HomeCardSize.s1x1 ? 8 : 16),
-        decoration: _homeCardDecoration(),
         child: body,
       ),
     );
@@ -871,173 +919,25 @@ class _MailCard extends StatelessWidget {
   final List<MailSummary> recent;
   final VoidCallback? onOpen;
 
-  String get _unreadText => unread > 0 ? '未读 $unread 封' : '无未读';
+  String get _unreadText => '未读 $unread 封';
 
   @override
   Widget build(BuildContext context) {
-    final compact = size == HomeCardSize.s1x1;
-    final card = Container(
-      padding: EdgeInsets.all(compact ? 8 : 16),
-      decoration: _homeCardDecoration(),
-      child: compact ? _buildCompact() : _buildDetailed(),
-    );
-    final onOpen = this.onOpen;
-    if (onOpen == null) return card;
-    return GestureDetector(
-      onTap: onOpen,
-      behavior: HitTestBehavior.opaque,
-      child: card,
-    );
-  }
-
-  Widget _buildCompact() {
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.mail_outline_rounded, size: 18, color: AppColors.muted),
-          const SizedBox(height: 5),
-          Text(
-            '邮件',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
+    return _HomeFeedCard(
+      size: size,
+      icon: Icons.mail_outline_rounded,
+      title: '邮件',
+      unreadText: _unreadText,
+      unreadCount: unread,
+      emptyText: '暂无邮件',
+      onOpen: onOpen,
+      items: [
+        for (final mail in recent.take(2))
+          (
+            title: mail.subject.isEmpty ? '(无主题)' : mail.subject,
+            meta: _fromLine(mail),
+            unread: !mail.read,
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailed() {
-    final wide = size == HomeCardSize.s2x4;
-    final mails = recent.take(2).toList(growable: false);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // 2×2 与 2×4 共用同一套「主题 / 发件人·时间」两行版式。
-        // 2×2 用 150×150 的固定设计方框 + BoxFit.contain：最终尺寸下等比铺满
-        // 整张卡（上下自然铺开、不留大片空白），尺寸切换的中间帧（1×1→2×2）
-        // 里自动缩小，避免 RenderFlex 溢出。
-        // 2×4 设计框按实际内框等比放大 16% 留出文字放大（系统字号）余量，
-        // contain 缩放后仍精确铺满整卡、右侧贴紧。
-        final double designWidth;
-        final double designHeight;
-        if (wide && constraints.maxHeight > 0) {
-          designHeight = constraints.maxHeight * 1.16;
-          designWidth =
-              constraints.maxWidth * (designHeight / constraints.maxHeight);
-        } else {
-          designWidth = wide ? constraints.maxWidth : 150.0;
-          designHeight = wide ? 122.0 : 150.0;
-        }
-        return FittedBox(
-          fit: BoxFit.contain,
-          alignment: Alignment.center,
-          child: SizedBox(
-            width: designWidth,
-            height: designHeight,
-            child: _buildDetailedBody(wide, mails),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDetailedBody(bool wide, List<MailSummary> mails) {
-    final header = Row(
-      children: [
-        Icon(Icons.mail_outline_rounded, size: 18, color: AppColors.muted),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            '邮件',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: wide ? 14 : 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-          decoration: BoxDecoration(
-            color: unread > 0
-                ? AppColors.campusBlue.withValues(alpha: 0.12)
-                : AppColors.line.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            _unreadText,
-            style: TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              color: unread > 0 ? AppColors.campusBlue : AppColors.muted,
-            ),
-          ),
-        ),
-      ],
-    );
-
-    if (mails.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          header,
-          Expanded(
-            child: Center(
-              child: Text(
-                '暂无邮件',
-                style: TextStyle(fontSize: 12, color: AppColors.faint),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        header,
-        const Spacer(),
-        for (var i = 0; i < mails.length; i++) ...[
-          if (i > 0) SizedBox(height: wide ? 10 : 8),
-          _mailBlock(mails[i], wide: wide),
-        ],
-        const Spacer(),
-      ],
-    );
-  }
-
-  Widget _mailBlock(MailSummary mail, {required bool wide}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          mail.subject.isEmpty ? '(无主题)' : mail.subject,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: wide ? 13 : 12.5,
-            fontWeight: mail.read ? FontWeight.w500 : FontWeight.w700,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          _fromLine(mail),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: wide ? 10 : 9.5, color: AppColors.muted),
-        ),
       ],
     );
   }
@@ -1062,175 +962,25 @@ class _NotifyCard extends StatelessWidget {
   final List<AppNotification> recent;
   final VoidCallback? onOpen;
 
-  String get _unreadText => unread > 0 ? '未读 $unread 条' : '无未读';
+  String get _unreadText => '未读 $unread 条';
 
   @override
   Widget build(BuildContext context) {
-    final compact = size == HomeCardSize.s1x1;
-    final card = Container(
-      padding: EdgeInsets.all(compact ? 8 : 16),
-      decoration: _homeCardDecoration(),
-      child: compact ? _buildCompact() : _buildDetailed(),
-    );
-    final onOpen = this.onOpen;
-    if (onOpen == null) return card;
-    return GestureDetector(
-      onTap: onOpen,
-      behavior: HitTestBehavior.opaque,
-      child: card,
-    );
-  }
-
-  Widget _buildCompact() {
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.notifications_none_rounded,
-            size: 18,
-            color: AppColors.muted,
+    return _HomeFeedCard(
+      size: size,
+      icon: Icons.notifications_none_rounded,
+      title: '通知',
+      unreadText: _unreadText,
+      unreadCount: unread,
+      emptyText: '暂无通知',
+      onOpen: onOpen,
+      items: [
+        for (final note in recent.take(2))
+          (
+            title: note.title.isEmpty ? '(无标题)' : note.title,
+            meta: _sourceLine(note),
+            unread: !note.read,
           ),
-          const SizedBox(height: 5),
-          Text(
-            '通知',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailed() {
-    final wide = size == HomeCardSize.s2x4;
-    final notes = recent.take(2).toList(growable: false);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double designWidth;
-        final double designHeight;
-        if (wide && constraints.maxHeight > 0) {
-          designHeight = constraints.maxHeight * 1.16;
-          designWidth =
-              constraints.maxWidth * (designHeight / constraints.maxHeight);
-        } else {
-          designWidth = wide ? constraints.maxWidth : 150.0;
-          designHeight = wide ? 122.0 : 150.0;
-        }
-        return FittedBox(
-          fit: BoxFit.contain,
-          alignment: Alignment.center,
-          child: SizedBox(
-            width: designWidth,
-            height: designHeight,
-            child: _buildDetailedBody(wide, notes),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDetailedBody(bool wide, List<AppNotification> notes) {
-    final header = Row(
-      children: [
-        Icon(
-          Icons.notifications_none_rounded,
-          size: 18,
-          color: AppColors.muted,
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            '通知',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: wide ? 14 : 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-          decoration: BoxDecoration(
-            color: unread > 0
-                ? AppColors.campusBlue.withValues(alpha: 0.12)
-                : AppColors.line.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            _unreadText,
-            style: TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              color: unread > 0 ? AppColors.campusBlue : AppColors.muted,
-            ),
-          ),
-        ),
-      ],
-    );
-
-    if (notes.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          header,
-          Expanded(
-            child: Center(
-              child: Text(
-                '暂无通知',
-                style: TextStyle(fontSize: 12, color: AppColors.faint),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        header,
-        const Spacer(),
-        for (var i = 0; i < notes.length; i++) ...[
-          if (i > 0) SizedBox(height: wide ? 10 : 8),
-          _noteBlock(notes[i], wide: wide),
-        ],
-        const Spacer(),
-      ],
-    );
-  }
-
-  Widget _noteBlock(AppNotification note, {required bool wide}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          note.title.isEmpty ? '(无标题)' : note.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: wide ? 13 : 12.5,
-            fontWeight: note.read ? FontWeight.w500 : FontWeight.w700,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          _sourceLine(note),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: wide ? 10 : 9.5, color: AppColors.muted),
-        ),
       ],
     );
   }
@@ -1245,6 +995,203 @@ class _NotifyCard extends StatelessWidget {
     if (time == null) return '';
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
+  }
+}
+
+typedef _HomeFeedItem = ({String title, String meta, bool unread});
+
+class _HomeFeedCard extends StatelessWidget {
+  const _HomeFeedCard({
+    required this.size,
+    required this.icon,
+    required this.title,
+    required this.unreadText,
+    required this.unreadCount,
+    required this.emptyText,
+    required this.items,
+    required this.onOpen,
+  });
+
+  final HomeCardSize size;
+  final IconData icon;
+  final String title;
+  final String unreadText;
+  final int unreadCount;
+  final String emptyText;
+  final List<_HomeFeedItem> items;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = size == HomeCardSize.s1x1;
+    if (compact) {
+      return HomeCardSurface(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 18, color: AppColors.muted),
+                const SizedBox(height: 5),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 200;
+        final pad = narrow ? 14.0 : 18.0;
+        final visible = items.take(2).toList(growable: false);
+        return HomeCardSurface(
+          onTap: onOpen,
+          child: Padding(
+            padding: EdgeInsets.all(pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: narrow ? 28 : 32,
+                      height: narrow ? 28 : 32,
+                      decoration: BoxDecoration(
+                        color: AppColors.blueWash,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        icon,
+                        size: narrow ? 15 : 17,
+                        color: AppColors.campusBlue,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: narrow ? 13.5 : 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    if (unreadCount > 0)
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: narrow ? 7 : 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.blueWash,
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                        ),
+                        child: Text(
+                          unreadText,
+                          style: TextStyle(
+                            fontSize: narrow ? 10 : 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.campusBlue,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 17,
+                      color: AppColors.faint,
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                if (visible.isEmpty)
+                  Text(
+                    emptyText,
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  )
+                else
+                  for (var i = 0; i < visible.length; i++) ...[
+                    if (i > 0) SizedBox(height: narrow ? 10 : 14),
+                    _FeedRow(item: visible[i], narrow: narrow),
+                  ],
+                const Spacer(),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FeedRow extends StatelessWidget {
+  const _FeedRow({required this.item, required this.narrow});
+
+  final _HomeFeedItem item;
+  final bool narrow;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          margin: EdgeInsets.only(top: narrow ? 5 : 6, right: 8),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: item.unread ? AppColors.campusBlue : Colors.transparent,
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: narrow ? 12 : 13.5,
+                  height: 1.35,
+                  fontWeight: item.unread ? FontWeight.w700 : FontWeight.w500,
+                  color: item.unread ? AppColors.ink : AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                item.meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: narrow ? 10.5 : 11.5,
+                  height: 1.3,
+                  color: AppColors.faint,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1289,37 +1236,40 @@ class _PlaceholderCard extends StatelessWidget {
                 ],
               ),
             )
-          : FittedBox(
-              // FittedBox 兜底：2×2/2×4 单元格在尺寸切换的中间帧里可能比内容
-              // 小，等比缩放而不是让 Column 溢出（避免红/黄条闪烁）。
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                // 2×2 用 150 设计宽度（与余额中心一致），避免窄卡片里被整体
-                // 缩小导致文字过小；2×4 用 320。
-                width: size == HomeCardSize.s2x2 ? 150 : 320,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _cardGlyph(id, icon, 22),
-                    const SizedBox(height: 14),
-                    Text(
-                      name,
-                      style: TextStyle(
-                        fontSize: size == HomeCardSize.s2x2 ? 13 : 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: constraints.maxWidth,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _cardGlyph(id, icon, 26),
+                        const SizedBox(height: 14),
+                        Text(
+                          name,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 10, color: AppColors.faint),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
     );
     return card;

@@ -4,6 +4,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/plugins/plugin_icon_resolver.dart';
 import '../../../core/plugins/plugin_models.dart';
 import '../home_card_layout.dart';
+import 'home_card_surface.dart';
 
 /// 首页上的「可选插件」卡片（原生渲染，无 WebView）。
 /// 1×1 显示图标和名称；2×2/2×4 可显示详情，默认呈现简述。
@@ -60,79 +61,74 @@ class PluginCard extends StatelessWidget {
     final subtitle = manifest.cardSubtitle?.trim().isNotEmpty == true
         ? manifest.cardSubtitle!.trim()
         : manifest.description;
-    final body = Container(
-      padding: EdgeInsets.all(compact ? 8 : 16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: compact
-          ? FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.center,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _iconWidget(20),
-                  const SizedBox(height: 5),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          : FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: size == HomeCardSize.s2x2 ? 150 : 320,
+    return HomeCardSurface(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.all(compact ? 8 : 16),
+        child: compact
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.center,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _iconWidget(24),
-                    const SizedBox(height: 12),
+                    _iconWidget(20),
+                    const SizedBox(height: 5),
                     Text(
                       title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      softWrap: false,
                       style: TextStyle(
-                        fontSize: size == HomeCardSize.s2x2 ? 13 : 14,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
                       ),
                     ),
-                    if (expandedContent != null) ...[
-                      const SizedBox(height: 4),
-                      expandedContent!,
-                    ] else if (subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10, color: AppColors.muted),
-                      ),
-                    ],
                   ],
                 ),
+              )
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: size == HomeCardSize.s2x2 ? 150 : 320,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _iconWidget(24),
+                      const SizedBox(height: 12),
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: size == HomeCardSize.s2x2 ? 13 : 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      if (expandedContent != null) ...[
+                        const SizedBox(height: 4),
+                        expandedContent!,
+                      ] else if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-    );
-    if (onTap == null) return body;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: body,
+      ),
     );
   }
 }

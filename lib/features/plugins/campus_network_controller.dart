@@ -83,7 +83,7 @@ class CampusNetworkController extends ChangeNotifier {
           )
           .timeout(
             const Duration(seconds: 35),
-            onTimeout: () => throw const AuthException('统一身份认证超时，请使用网页登录。'),
+            onTimeout: () => throw const AuthException('统一身份认证超时，请检查网络后重试。'),
           );
     } finally {
       cas.close();
@@ -284,7 +284,7 @@ class CampusNetworkController extends ChangeNotifier {
     } catch (_) {
       _connectError = switch (phase) {
         CampusConnectPhase.wifi => '无法连接 Wi-Fi，请在系统设置中检查无线网络。',
-        CampusConnectPhase.login => '无法完成统一身份认证，请使用网页登录。',
+        CampusConnectPhase.login => '无法完成统一身份认证，请重新登录后再试。',
         _ => _gatewayUnavailable(_connection.label).error,
       };
     } finally {

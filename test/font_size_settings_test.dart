@@ -81,8 +81,8 @@ void main() {
       final balance = title('余额中心');
       final network = title('网络连接');
       expect(network.text.style, balance.text.style);
-      expect(network.text.style?.fontSize, 17);
-      expect(network.text.style?.fontWeight, FontWeight.w700);
+      expect(network.text.style?.fontSize, 20);
+      expect(network.text.style?.fontWeight, FontWeight.w800);
       expect(
         network.text.style?.fontFamily,
         theme.textTheme.bodyMedium?.fontFamily,

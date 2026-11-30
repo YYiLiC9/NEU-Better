@@ -17,7 +17,7 @@ lib/
     settings/               本机设置模型与持久化
     storage/                Windows DPAPI 文件原语
   features/                 面向用户的功能模块
-    auth/                   登录页、WebView 登录、登录状态机
+    auth/                   登录页、登录状态机
     home/                   主界面外壳、导航、状态栏
     timetable/              课表模型、解析、同步、周/日视图
     dorm/                   寝室用电页与用电编排
@@ -40,7 +40,7 @@ core/*      ✗→  features/*（core 不得反向依赖 UI feature）
 
 - 页面只负责“状态 + 编排 + 布局入口”；大块展示组件放到同 feature 的 `widgets/` 下。
 - 课表页已拆为 `timetable_page.dart` + `widgets/timetable_{chrome,week_grid,exam_widgets,day_agenda}.dart`，并使用 `part` 文件共享私有组件。
-- 登录页、设置弹窗、寝室页、WebView 登录页采用同样的 `part` 方式拆分展示组件。
+- 登录页、设置弹窗、寝室页采用同样的 `part` 方式拆分展示组件。
 - `part` 文件里的私有组件仍属于原页面库，不能反向被其他库导入。
 
 ## 业务编排

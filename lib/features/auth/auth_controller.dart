@@ -11,7 +11,6 @@ import '../../core/auth/credential_store.dart';
 import '../../core/auth/saved_credentials.dart';
 import '../../core/auth/session_store.dart';
 import '../../core/auth/student_identity.dart';
-import '../../core/auth/webview_login_result.dart';
 import '../../core/network/cas_identity_client.dart';
 import '../../core/network/neu_cas_client.dart';
 import '../../core/network/portal_identity_client.dart';
@@ -273,8 +272,7 @@ class AuthController extends Notifier<AuthState> {
         ),
       );
       // The CAS redirect usually establishes a portal session too. Resolve
-      // the real name in the background so native and web login display the
-      // same identity.
+      // the real name in the background.
       unawaited(
         _resolveAndPersistIdentity(
           session,
@@ -296,70 +294,6 @@ class AuthController extends Notifier<AuthState> {
       if (!ref.mounted) return;
       state = AuthUnauthenticated(message: _friendlyError(error));
     }
-  }
-
-  Future<void> loginWithCookies({
-    required WebViewLoginResult result,
-    String? fallbackStudentId,
-    String? typedUsername,
-    String? typedPassword,
-    bool saveCredentials = false,
-    bool keepSignedIn = true,
-  }) async {
-    if (!result.hasCookies) {
-      state = const AuthUnauthenticated(message: '网页登录没有返回有效会话，请重试。');
-      return;
-    }
-
-    final resultId = StudentIdentity.isValidStudentId(result.studentId)
-        ? result.studentId
-        : null;
-    final id = _firstNonEmpty([resultId, fallbackStudentId, typedUsername]);
-    final name = _firstNonEmpty([result.displayName, id]);
-    final session = AuthSession(
-      studentId: id ?? '',
-      displayName: name,
-      cookies: result.cookies,
-      createdAt: DateTime.now(),
-      source: 'webview',
-    );
-
-    if (!ref.mounted) return;
-    // Do not wait for secure storage here. The webview "完成" action must
-    // return to the shell immediately; persistence is best-effort background
-    // work.
-    state = AuthAuthenticated(session);
-    // Persist the raw webview session immediately: identity refresh may take
-    // several seconds, and the user may close the app before it finishes.
-    if (keepSignedIn) {
-      unawaited(_persistSession(session));
-    } else {
-      unawaited(_clearSession());
-    }
-    final needsIdentityRefresh =
-        resultId == null ||
-        result.displayName == null ||
-        result.displayName == resultId ||
-        result.displayName == '已连接学校账号';
-    if (needsIdentityRefresh) {
-      unawaited(
-        _resolveAndPersistIdentity(
-          session,
-          saveCredentials: saveCredentials,
-          keepSignedIn: keepSignedIn,
-          typedPassword: typedPassword,
-        ),
-      );
-    }
-    unawaited(
-      _persistCredentials(
-        enabled: saveCredentials,
-        clearWhenDisabled: true,
-        username: id ?? typedUsername ?? '',
-        password: typedPassword,
-        displayName: result.displayName,
-      ),
-    );
   }
 
   Future<void> _resolveAndPersistIdentity(
@@ -491,10 +425,9 @@ class AuthController extends Notifier<AuthState> {
       final newPassword = password == null || password.isEmpty
           ? null
           : password;
-      // A webview login usually has no password. Keep the previously saved
-      // password only when the login id is exactly the same account; a shared
-      // display name is not enough (different accounts may belong to the same
-      // person, e.g. an old undergraduate id and the graduate id).
+      // Keep a previously saved password only when the login id is exactly
+      // the same account; a shared display name is not enough (different
+      // accounts may belong to the same person).
       final sameAccount = existing != null && existing.username == trimmed;
       final mergedPassword =
           newPassword ?? (sameAccount ? existing.password : null);
@@ -511,14 +444,6 @@ class AuthController extends Notifier<AuthState> {
     } catch (error) {
       debugPrint('[auth] credential update failed: $error');
     }
-  }
-
-  static String? _firstNonEmpty(Iterable<String?> values) {
-    for (final value in values) {
-      final trimmed = value?.trim();
-      if (trimmed != null && trimmed.isNotEmpty) return trimmed;
-    }
-    return null;
   }
 
   Future<void> logout() async {
@@ -552,11 +477,11 @@ class AuthController extends Notifier<AuthState> {
       return '网络连接失败，请检查网络后重试。';
     }
     if (text.contains('HandshakeException') || text.contains('certificate')) {
-      return '无法建立安全连接，请稍后重试或使用网页登录。';
+      return '无法建立安全连接，请稍后重试。';
     }
     if (text.contains('TimeoutException')) {
       return '连接学校服务器超时，请稍后重试。';
     }
-    return '登录失败，请稍后重试或使用网页登录。';
+    return '登录失败，请稍后重试。';
   }
 }

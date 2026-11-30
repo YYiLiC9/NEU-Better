@@ -99,7 +99,7 @@ class NeuCasClient implements CasClient {
     }
   }
 
-  static const _staleLoginFormMessage = '学校登录页格式已更新，请使用网页登录。';
+  static const _staleLoginFormMessage = '学校登录页格式已更新，请稍后重试。';
 
   /// Requests a CAS ticket without following the service callback. The
   /// service can then redeem it using its own HTTPS transport.
@@ -123,7 +123,7 @@ class NeuCasClient implements CasClient {
       return ticket;
     } on DioException {
       // A redirect or HTTP error can contain a CAS ticket.
-      throw const AuthException('无法连接学校统一身份认证服务，请使用网页登录。');
+      throw const AuthException('无法连接学校统一身份认证服务，请检查网络后重试。');
     } finally {
       reset();
     }
@@ -207,7 +207,7 @@ class NeuCasClient implements CasClient {
       if (_looksLikeSecondFactor(response.body)) {
         throw const SecondaryVerificationRequired();
       }
-      throw const AuthException('登录未完成，请重试或使用网页登录。');
+      throw const AuthException('登录未完成，请重试。');
     }
 
     if (ticketService != null) {
