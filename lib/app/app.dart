@@ -10,6 +10,7 @@ import '../core/platform/windows_window.dart';
 import '../core/settings/app_font.dart';
 import '../core/settings/app_settings.dart';
 import '../core/update/update_flow.dart';
+import '../core/update/update_installer.dart';
 import '../core/update/update_manager.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/auth_gate.dart';
@@ -29,12 +30,20 @@ class NeuBetterApp extends ConsumerStatefulWidget {
 class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     with WidgetsBindingObserver {
   final UpdateManager _updates = UpdateManager.instance;
+  Future<bool>? _previousWindowsUpdate;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _updates.addListener(_onUpdateChanged);
+    UpdateInstaller.onAndroidNotificationTap(_resumeUpdate);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_resumeUpdate());
+      if (Platform.isWindows) {
+        _previousWindowsUpdate = _showPreviousUpdateResult();
+      }
+    });
     final controller = ref.read(appSettingsProvider.notifier);
     controller.updatePlatformBrightness(
       WidgetsBinding.instance.platformDispatcher.platformBrightness,
@@ -58,35 +67,69 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
   }
 
   bool _updateCheckQueued = false;
+  bool _handlingReady = false;
 
   /// 启动时自动检查：若有更新，弹「发现新版本」；若安装包已下载完成，直接提示安装。
   Future<void> _bootstrapUpdate() async {
+    if (await _previousWindowsUpdate == true || !mounted) return;
     final ctx = _rootNavigatorKey.currentContext;
-    if (ctx == null) return;
-    final info = await _updates.check();
-    if (!mounted || info == null) return;
-    final current = _rootNavigatorKey.currentContext;
-    if (current == null || !current.mounted) return;
-    if (_updates.readyFile != null) {
-      _updates.promptedReady = true;
-      await showUpdateReadyDialog(current);
-    } else {
-      await showUpdateAvailableDialog(current);
-    }
+    if (ctx == null || !ctx.mounted) return;
+    await checkForUpdates(ctx);
   }
 
   /// 后台下载完成且在应用前台时弹「立即更新 / 下次重启更新」。
   void _onUpdateChanged() {
-    if (!mounted) return;
-    if (_updates.readyFile == null || _updates.downloading) return;
-    if (_updates.promptedReady) return;
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+    unawaited(_handleReadyUpdate());
+  }
+
+  Future<void> _handleReadyUpdate({bool afterPermission = false}) async {
+    if (!mounted ||
+        !_updates.ready ||
+        _updates.downloading ||
+        _handlingReady ||
+        _updates.foregroundDownload ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
     final ctx = _rootNavigatorKey.currentContext;
-    if (ctx == null) return;
-    _updates.promptedReady = true;
-    unawaited(showUpdateReadyDialog(ctx));
+    if (ctx == null || !ctx.mounted) return;
+    _handlingReady = true;
+    try {
+      if (Platform.isAndroid && (afterPermission || _updates.automaticReady)) {
+        _updates.promptedReady = true;
+        await installUpdate(ctx, automatic: !afterPermission);
+      } else if (Platform.isWindows &&
+          _updates.background &&
+          !_updates.promptedReady) {
+        await showUpdateReadyDialog(ctx);
+      }
+    } finally {
+      _handlingReady = false;
+    }
+  }
+
+  Future<void> _resumeUpdate() async {
+    try {
+      final afterPermission = await _updates.shouldInstallAfterPermission();
+      await _updates.refreshAndroid();
+      await _handleReadyUpdate(afterPermission: afterPermission);
+    } catch (error) {
+      debugPrint('[update] resume failed: $error');
+    }
+  }
+
+  Future<bool> _showPreviousUpdateResult() async {
+    try {
+      final status = await UpdateInstaller.takeWindowsResult();
+      final ctx = _rootNavigatorKey.currentContext;
+      if (status != null && ctx != null && ctx.mounted) {
+        showWindowsUpdateResult(ctx, status);
+      }
+      return status != null;
+    } catch (error) {
+      debugPrint('[update] previous update status: $error');
+      return false;
+    }
   }
 
   bool _startupHideApplied = false;
@@ -121,17 +164,12 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    // 从「允许安装未知应用」设置页返回后，若已有待安装包则自动续装。
-    unawaited(UpdateManager.instance.onAppResumed());
-    if (_updates.readyFile == null || _updates.promptedReady) return;
-    final ctx = _rootNavigatorKey.currentContext;
-    if (ctx == null) return;
-    _updates.promptedReady = true;
-    unawaited(showUpdateReadyDialog(ctx));
+    unawaited(_resumeUpdate());
   }
 
   @override
   void dispose() {
+    UpdateInstaller.onAndroidNotificationTap(null);
     _updates.removeListener(_onUpdateChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
