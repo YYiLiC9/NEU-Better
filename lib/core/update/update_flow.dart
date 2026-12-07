@@ -1,135 +1,140 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import 'update_installer.dart';
+import '../platform/external_url.dart';
 import 'update_manager.dart';
+import 'update_manifest.dart';
 import 'update_service.dart';
 
-/// 检查更新并（可选）走下载安装流程。
-///
-/// [manual] 为 true 表示用户主动点「检查更新」，此时即使已是最新也会提示；
-/// 启动时的自动检查传 false，静默返回。
-Future<void> checkForUpdates(BuildContext context, {bool manual = false}) async {
+bool _showingUpdate = false;
+
+Future<void> checkForUpdates(
+  BuildContext context, {
+  bool manual = false,
+}) async {
+  if (_showingUpdate) return;
+  _showingUpdate = true;
   final manager = UpdateManager.instance;
-  final info = await manager.check();
-  if (!context.mounted) return;
-  if (info == null) {
-    if (manual) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('当前已是最新版本')));
+  try {
+    await manager.refreshAndroid();
+    if (!context.mounted) return;
+    if (manager.downloading) {
+      if (manual) await _showDownloadProgress(context);
+      return;
     }
-    return;
+    if (manager.ready) {
+      if (manual || (!manager.automaticReady && !manager.promptedReady)) {
+        await showUpdateReadyDialog(context);
+      }
+      return;
+    }
+    final check = await manager.check();
+    if (!context.mounted) return;
+    switch (check.status) {
+      case UpdateCheckStatus.available:
+        if (manager.ready) {
+          await showUpdateReadyDialog(context);
+        } else {
+          await _showAvailable(context, check.manifest!);
+        }
+      case UpdateCheckStatus.noPackage:
+        if (manual) await _showMissingPackage(context, check.manifest!);
+      case UpdateCheckStatus.failed:
+        if (manual) _message(context, '无法验证更新，请稍后重试');
+      case UpdateCheckStatus.upToDate:
+        if (manual) _message(context, '当前已是最新版本');
+    }
+  } catch (_) {
+    if (manual && context.mounted) _message(context, '检查更新失败，请稍后重试');
+  } finally {
+    _showingUpdate = false;
   }
-  await showUpdateAvailableDialog(context);
 }
 
-/// 有新版本时的对话框：立即更新 / 后台下载 / 稍后。
-Future<void> showUpdateAvailableDialog(BuildContext context) async {
-  final manager = UpdateManager.instance;
-  final info = manager.info;
-  if (info == null) return;
-  final hasReady = manager.readyFile != null;
-  final hasUrl = Platform.isAndroid
-      ? info.androidUrl != null
-      : (Platform.isWindows && info.windowsUrl != null);
+Future<void> _showDownloadProgress(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (dialogContext) => AlertDialog(
+    title: const Text('更新下载进度'),
+    content: _DownloadProgress(manager: UpdateManager.instance),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(dialogContext).pop(),
+        child: const Text('关闭'),
+      ),
+    ],
+  ),
+);
 
+class _DownloadProgress extends StatelessWidget {
+  const _DownloadProgress({required this.manager});
+
+  final UpdateManager manager;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: manager,
+    builder: (_, _) {
+      final progress = manager.totalBytes > 0
+          ? (manager.partialBytes / manager.totalBytes).clamp(0.0, 1.0)
+          : null;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LinearProgressIndicator(value: progress),
+          const SizedBox(height: 10),
+          Text(
+            manager.error ??
+                (progress == null ? '连接中…' : '${(progress * 100).round()}%'),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+Future<void> _showMissingPackage(BuildContext context, UpdateManifest info) =>
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('发现新版本 ${info.tagName}'),
+        content: const Text('此版本没有适用于当前系统和安装方式的更新包。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              unawaited(ExternalUrl.open(info.pageUrl));
+            },
+            child: const Text('打开发布页'),
+          ),
+        ],
+      ),
+    );
+
+Future<void> _showAvailable(BuildContext context, UpdateManifest info) async {
+  final manager = UpdateManager.instance;
   final choice = await showDialog<String>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text('发现新版本 ${info.tagName}'),
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '当前版本 ${UpdateService.currentVersion}  →  最新 ${info.version}',
-              style: const TextStyle(fontSize: 13),
-            ),
-            if (hasReady) ...[
-              const SizedBox(height: 10),
-              const Text(
-                '安装包已下载完成，可直接安装。',
-                style: TextStyle(fontSize: 12),
-              ),
-            ],
-            if (info.notes.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text(
-                '更新说明',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 4),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 180),
-                child: Text(
-                  info.notes,
-                  style: const TextStyle(fontSize: 12, height: 1.5),
-                ),
-              ),
-            ],
-            if (!hasUrl) ...[
-              const SizedBox(height: 12),
-              const Text(
-                '该版本未提供适用于当前系统的安装包，可前往 GitHub 发布页手动下载。',
-                style: TextStyle(fontSize: 12),
-              ),
-            ],
-          ],
+        child: Text(
+          '当前版本 ${UpdateService.currentVersion} → ${info.version}'
+          '${info.notes.isEmpty ? '' : '\n\n${info.notes}'}',
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop('later'),
+          onPressed: () => Navigator.of(dialogContext).pop(),
           child: const Text('稍后'),
         ),
-        if (hasUrl && !hasReady)
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop('background'),
-            child: const Text('后台下载'),
-          ),
-        FilledButton(
-          onPressed: hasUrl
-              ? () => Navigator.of(dialogContext).pop('now')
-              : null,
-          child: const Text('立即更新'),
-        ),
-      ],
-    ),
-  );
-
-  if (!context.mounted) return;
-  if (choice == 'background') {
-    unawaited(_downloadInBackground(context, manager));
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(content: Text('已开始后台下载，完成后会提醒你更新')),
-    );
-    return;
-  }
-  if (choice != 'now') return;
-  if (manager.readyFile == null) {
-    await _downloadWithRetry(context);
-    return;
-  }
-  await _install(context);
-}
-
-/// 下载完成后（前台）的提醒：「立即更新 / 下次重启更新」。
-Future<void> showUpdateReadyDialog(BuildContext context) async {
-  final manager = UpdateManager.instance;
-  final version = manager.info?.tagName ?? '';
-  final choice = await showDialog<String>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('更新已下载完成'),
-      content: Text('新版本 $version 安装包已就绪，是否立即更新？'),
-      actions: [
         TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop('later'),
-          child: const Text('下次重启更新'),
+          onPressed: () => Navigator.of(dialogContext).pop('background'),
+          child: const Text('后台下载'),
         ),
         FilledButton(
           onPressed: () => Navigator.of(dialogContext).pop('now'),
@@ -139,48 +144,23 @@ Future<void> showUpdateReadyDialog(BuildContext context) async {
     ),
   );
   if (!context.mounted) return;
-  if (choice == 'now') {
-    await _install(context);
+  if (choice == 'background') {
+    unawaited(_downloadInBackground(context, manager));
+    _message(context, '已开始后台下载');
+  } else if (choice == 'now') {
+    await _downloadWithRetry(context);
   }
 }
 
-Future<void> _downloadWithRetry(BuildContext context) async {
+Future<void> showUpdateReadyDialog(BuildContext context) async {
   final manager = UpdateManager.instance;
-  while (true) {
-    await _downloadForeground(context);
-    if (!context.mounted) return;
-    if (manager.readyFile != null) {
-      await _install(context);
-      return;
-    }
-    final retry = await _showDownloadFailedDialog(context, manager);
-    if (!context.mounted || !retry) return;
-    manager.clearError();
-  }
-}
-
-Future<bool> _showDownloadFailedDialog(
-  BuildContext context,
-  UpdateManager manager,
-) async {
-  final info = manager.info;
-  final total = Platform.isWindows ? info?.windowsSize : info?.androidSize;
-  final partial = manager.partialBytes;
-  final received = _formatBytes(partial);
-  final totalText = total != null && total > 0
-      ? ' / ${_formatBytes(total)}'
-      : '';
-  final reason = (manager.error ?? '网络中断或连接超时')
-      .replaceAll('\n', ' ')
-      .trim();
-  final choice = await showDialog<bool>(
+  if (!manager.ready || manager.downloading) return;
+  manager.promptedReady = true;
+  final install = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: const Text('更新包下载未完成'),
-      content: Text(
-        '已接收 $received$totalText。\n$reason\n\n'
-        '可以从中断处继续下载，无需重新开始。',
-      ),
+      title: const Text('更新已下载完成'),
+      content: Text('版本 ${manager.readyVersion} 已就绪，是否立即更新？'),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -188,12 +168,12 @@ Future<bool> _showDownloadFailedDialog(
         ),
         FilledButton(
           onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('重新下载'),
+          child: const Text('立即更新'),
         ),
       ],
     ),
   );
-  return choice ?? false;
+  if (install == true && context.mounted) await installUpdate(context);
 }
 
 Future<void> _downloadInBackground(
@@ -202,109 +182,110 @@ Future<void> _downloadInBackground(
 ) async {
   await manager.ensureDownloaded(background: true);
   if (!context.mounted || manager.error == null) return;
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  messenger?.showSnackBar(
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
     SnackBar(
       content: const Text('更新包下载未完成'),
       action: SnackBarAction(
         label: '重试',
-        onPressed: () {
-          manager.clearError();
-          unawaited(_downloadInBackground(context, manager));
-        },
+        onPressed: () => unawaited(_downloadInBackground(context, manager)),
       ),
     ),
   );
 }
 
-String _formatBytes(int bytes) {
-  if (bytes >= 1024 * 1024) {
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-  if (bytes >= 1024) {
-    return '${(bytes / 1024).toStringAsFixed(0)} KB';
-  }
-  return '$bytes B';
-}
-
-Future<void> _downloadForeground(BuildContext context) async {
+Future<void> _downloadWithRetry(BuildContext context) async {
   final manager = UpdateManager.instance;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  var closed = false;
-  void close() {
-    if (!closed && navigator.canPop()) {
-      closed = true;
-      navigator.pop();
+  while (true) {
+    if (!context.mounted) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final dialog = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('正在下载更新'),
+          content: _DownloadProgress(manager: manager),
+        ),
+      ),
+    );
+    unawaited(navigator.push(dialog));
+    try {
+      await manager.ensureDownloaded();
+    } finally {
+      if (navigator.mounted && dialog.isActive) navigator.removeRoute(dialog);
     }
-  }
-
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => AlertDialog(
-      title: const Text('正在下载更新…'),
-      content: AnimatedBuilder(
-        animation: manager,
-        builder: (_, _) {
-          final value = manager.progress;
-          if (manager.readyFile != null && manager.downloading == false) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => close());
-          }
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LinearProgressIndicator(value: value > 0 ? value : null),
-              const SizedBox(height: 10),
-              Text(
-                value > 0 ? '${(value * 100).toStringAsFixed(0)}%' : '连接中…',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-          );
-        },
-      ),
-    ),
-  );
-  await manager.ensureDownloaded();
-  close();
-}
-
-Future<void> _install(BuildContext context) async {
-  final manager = UpdateManager.instance;
-  final status = await manager.install();
-  if (!context.mounted) return;
-  if (status == 'ok') {
-    // 系统安装器已拉起（安装完成后由用户手动打开新版本）。
-    return;
-  }
-  if (status == 'need_permission') {
-    final path = manager.readyFile?.path ?? '';
-    await showDialog<void>(
+    if (!context.mounted) return;
+    if (manager.ready) {
+      await installUpdate(context);
+      return;
+    }
+    final retry = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('需要允许安装应用'),
-        content: Text(
-          '请在系统设置中允许「NEU Better」安装未知应用后返回，App 会自动继续安装。\n\n'
-          '安装包位置：\n$path',
-        ),
+        title: const Text('更新包下载未完成'),
+        content: Text(manager.error ?? '可以重试下载。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('稍后'),
           ),
           FilledButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              UpdateInstaller.openInstallPermission();
-            },
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('重试'),
+          ),
+        ],
+      ),
+    );
+    if (retry != true) return;
+  }
+}
+
+Future<void> installUpdate(
+  BuildContext context, {
+  bool automatic = false,
+}) async {
+  final manager = UpdateManager.instance;
+  final status = await manager.install(automatic: automatic);
+  if (!context.mounted ||
+      status == 'ok' ||
+      status == 'not_foreground' ||
+      status == 'not_ready') {
+    return;
+  }
+  if (status == 'need_permission') {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('需要允许安装应用'),
+        content: const Text('请在系统设置中允许 NEU Better 安装应用，返回后会继续。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('稍后'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('去授权'),
           ),
         ],
       ),
     );
+    if (open == true && context.mounted) {
+      try {
+        await manager.openInstallPermission();
+      } catch (_) {
+        if (context.mounted) _message(context, '无法打开系统授权页面');
+      }
+    }
     return;
   }
-  ScaffoldMessenger.maybeOf(
-    context,
-  )?.showSnackBar(SnackBar(content: Text('更新失败：$status')));
+  _message(context, '更新失败：$status');
 }
+
+void showWindowsUpdateResult(BuildContext context, String message) =>
+    _message(context, message);
+
+void _message(BuildContext context, String message) =>
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));

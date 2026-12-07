@@ -1,121 +1,92 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:neu_better_pro/core/update/update_manifest.dart';
 import 'package:neu_better_pro/core/update/update_service.dart';
+import 'package:pointycastle/export.dart';
 
 void main() {
-  test('download resumes from partial file with HTTP Range', () async {
-    final bytes = List<int>.generate(256 * 1024, (i) => i % 251);
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.listen((request) async {
-      final range = request.headers.value(HttpHeaders.rangeHeader);
-      var start = 0;
-      if (range != null && range.startsWith('bytes=')) {
-        start = int.tryParse(range.substring(6).split('-').first) ?? 0;
-      }
-      if (start > 0) {
-        request.response.statusCode = HttpStatus.partialContent;
-        request.response.headers.set(
-          HttpHeaders.contentRangeHeader,
-          'bytes $start-${bytes.length - 1}/${bytes.length}',
-        );
-      } else {
-        request.response.statusCode = HttpStatus.ok;
-      }
-      request.response.headers.contentLength = bytes.length - start;
-      request.response.add(bytes.sublist(start));
-      await request.response.close();
-    });
+  const etag = '"fixture"';
+  final bytes = Uint8List.fromList(List<int>.generate(256, (i) => i));
+  final digest = SHA256Digest()
+      .process(bytes)
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  final asset = UpdateAsset('package.zip', '', bytes.length, digest);
 
-    final dir = await Directory.systemTemp.createTemp('update_resume_test');
-    final target = File('${dir.path}/package.zip');
-    // 预置半包，模拟上次下载被中断。
-    await target.writeAsBytes(bytes.sublist(0, 100 * 1024));
+  late Directory dir;
+  late File target;
+  late HttpServer server;
+  late String url;
+  late List<String?> ranges;
 
-    final service = UpdateService();
-    await service.download(
-      'http://127.0.0.1:${server.port}/file',
-      target,
-      expectedSize: bytes.length,
-      dio: Dio(),
-    );
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('update_resume_test');
+    target = File('${dir.path}/package.zip');
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    url = 'http://127.0.0.1:${server.port}/file';
+    ranges = [];
+  });
 
-    expect(await target.length(), bytes.length);
-    expect(UpdateInfo.isCompletePackage(target, bytes.length), isTrue);
-
+  tearDown(() async {
     await server.close(force: true);
     await dir.delete(recursive: true);
   });
 
-  test('failed download keeps partial file, retry resumes with Range', () async {
-    final bytes = List<int>.generate(256 * 1024, (i) => i % 251);
-    var first = true;
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  Future<void> seedPartial() async {
+    await File('${target.path}.part').writeAsBytes(bytes.sublist(0, 128));
+    await File(
+      '${target.path}.resume',
+    ).writeAsString(jsonEncode({'url': url, 'sha256': digest, 'etag': etag}));
+  }
+
+  void serve({bool wrongRange = false, bool corrupt = false}) {
     server.listen((request) async {
       final range = request.headers.value(HttpHeaders.rangeHeader);
-      var start = 0;
-      if (range != null && range.startsWith('bytes=')) {
-        start = int.tryParse(range.substring(6).split('-').first) ?? 0;
-      }
-      if (first) {
-        first = false;
-        request.response.statusCode = HttpStatus.ok;
-        request.response.headers.contentLength = 100 * 1024;
-        request.response.add(bytes.sublist(0, 100 * 1024));
-        await request.response.flush();
-        await request.response.close();
-        return;
-      }
-      if (start > 0) {
-        request.response.statusCode = HttpStatus.partialContent;
-        request.response.headers.set(
+      ranges.add(range);
+      final response = request.response;
+      response.headers.set(HttpHeaders.etagHeader, etag);
+      final start = range == null ? 0 : 128;
+      if (start != 0) {
+        response.statusCode = HttpStatus.partialContent;
+        response.headers.set(
           HttpHeaders.contentRangeHeader,
-          'bytes $start-${bytes.length - 1}/${bytes.length}',
+          'bytes ${wrongRange ? 0 : start}-255/256',
         );
-      } else {
-        request.response.statusCode = HttpStatus.ok;
       }
-      request.response.headers.contentLength = bytes.length - start;
-      request.response.add(bytes.sublist(start));
-      await request.response.close();
+      final data = bytes.sublist(start);
+      if (corrupt) data[0] ^= 1;
+      response.contentLength = data.length;
+      response.add(data);
+      await response.close();
     });
+  }
 
-    final dir = await Directory.systemTemp.createTemp('update_retry_test');
-    final target = File('${dir.path}/package.zip');
-    final service = UpdateService();
-    final url = 'http://127.0.0.1:${server.port}/file';
+  test('resumes a partial package with a matching strong ETag', () async {
+    await seedPartial();
+    serve();
+    await UpdateService().download(asset, target, sources: [url]);
+    expect(ranges, ['bytes=128-']);
+    expect(await target.readAsBytes(), bytes);
+  });
 
+  test('restarts when the returned range is inconsistent', () async {
+    await seedPartial();
+    serve(wrongRange: true);
+    await UpdateService().download(asset, target, sources: [url]);
+    expect(ranges, ['bytes=128-', null]);
+    expect(await target.readAsBytes(), bytes);
+  });
+
+  test('rejects a full-size package with the wrong digest', () async {
+    serve(corrupt: true);
     await expectLater(
-      service.download(
-        url,
-        target,
-        expectedSize: bytes.length,
-        dio: Dio(),
-      ),
-      throwsA(anything),
+      UpdateService().download(asset, target, sources: [url]),
+      throwsStateError,
     );
-    expect(await target.exists(), isTrue);
-    final partial = await target.length();
-    expect(partial, greaterThan(0));
-    expect(partial, lessThan(bytes.length));
-
-    await service.download(
-      url,
-      target,
-      expectedSize: bytes.length,
-      dio: Dio(),
-    );
-    expect(await target.length(), bytes.length);
-
-    await server.close(force: true);
-    await dir.delete(recursive: true);
-  });
-
-  test('downloadDirectory path is stable by platform', () {
-    final dir = UpdateInfo.downloadDirectory(android: false);
-    expect(dir.path, contains('neu_better_updates'));
-    final apk = UpdateInfo.packageFile('9.9.9', android: true);
-    expect(apk.path, endsWith('NEU-Better-9.9.9.apk'));
+    expect(await target.exists(), isFalse);
+    expect(await File('${target.path}.part').exists(), isFalse);
   });
 }

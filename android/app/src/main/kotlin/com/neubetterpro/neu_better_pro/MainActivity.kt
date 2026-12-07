@@ -44,6 +44,19 @@ class MainActivity : FlutterActivity() {
 
     /** 冷启动时待打开邮件页的请求（点击新邮件通知拉起应用），由 Dart 取走。 */
     private var pendingOpenMail = false
+    private var updaterChannel: MethodChannel? = null
+    private var updateActivityResumed = false
+    private var openingUpdateInstaller = false
+
+    override fun onResume() {
+        super.onResume()
+        updateActivityResumed = true
+    }
+
+    override fun onPause() {
+        updateActivityResumed = false
+        super.onPause()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -149,25 +162,25 @@ class MainActivity : FlutterActivity() {
             }
         }
         // 自动更新：把下载好的 apk 交给系统安装器。
-        val updaterChannel = MethodChannel(
+        val updates = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "neu_better/updater",
         )
-        updaterChannel.setMethodCallHandler { call, result ->
+        updaterChannel = updates
+        updates.setMethodCallHandler { call, result ->
             when (call.method) {
-                "installApk" -> {
-                    val path = call.argument<String>("path")
-                    if (path.isNullOrEmpty()) {
-                        result.error("bad_args", "path is null", null)
-                    } else {
-                        try {
-                            val status = installApk(path)
-                            result.success(status)
-                        } catch (error: Exception) {
-                            result.error("install_failed", error.message, null)
-                        }
+                "startUpdateDownload" -> {
+                    try {
+                        val args = call.arguments as Map<*, *>
+                        val job = UpdateDownload.read(org.json.JSONObject(args).toString())
+                        AndroidUpdate.start(this, job, args["automatic"] == true)
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error("download_failed", error.message, null)
                     }
                 }
+                "updateDownloadStatus" -> result.success(AndroidUpdate.status(this))
+                "installUpdate" -> openVerifiedUpdate(call.argument<Boolean>("automatic") == true, result)
                 // 是否已被允许安装未知来源应用（返回后据此自动续装）。
                 "canInstallPackages" -> {
                     val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -309,18 +322,48 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun installApk(path: String): String {        val file = File(path)
+    private fun openVerifiedUpdate(automatic: Boolean, result: MethodChannel.Result) {
+        if (openingUpdateInstaller || !updateActivityResumed) {
+            result.success("not_foreground")
+            return
+        }
+        val job = AndroidUpdate.claimInstall(this, automatic)
+        if (job == null) {
+            result.success("not_ready")
+            return
+        }
+        openingUpdateInstaller = true
+        Thread {
+            val file = job.apk(this)
+            val verification = runCatching { job.validate(this, file) }
+            runOnUiThread {
+                try {
+                    verification.getOrThrow()
+                    if (!updateActivityResumed || isFinishing) {
+                        AndroidUpdate.deferInstall(this, automatic)
+                        result.success("not_foreground")
+                    } else {
+                        val status = installApk(file)
+                        if (status == "ok") AndroidUpdate.dismissNotification(this)
+                        result.success(status)
+                    }
+                } catch (error: Exception) {
+                    if (verification.isFailure) AndroidUpdate.finish(this, error.message ?: "APK 校验失败")
+                    result.error("install_failed", error.message, null)
+                } finally {
+                    openingUpdateInstaller = false
+                }
+            }
+        }.start()
+    }
+
+    private fun installApk(file: File): String {
         require(file.exists() && file.length() > 0L) {
-            "apk not found or empty: $path"
+            "安装包不存在或为空"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !packageManager.canRequestPackageInstalls()
         ) {
-            val settingsIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName"),
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(settingsIntent)
             return "need_permission"
         }
         val uri = FileProvider.getUriForFile(
@@ -433,6 +476,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         campusWifi?.close()
         campusWifi = null
+        updaterChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -440,6 +484,9 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         // 复用已有 Activity（singleTop）时更新当前 intent，再处理跳转。
         setIntent(intent)
+        if (AndroidUpdate.handleNotificationTap(this, intent)) {
+            updaterChannel?.invokeMethod("updateNotificationTapped", null)
+        }
         // 桌面小部件点击：切到课表一级标签（应用可能已在任意页面）。
         val tab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
         if (tab >= 0) {
@@ -484,6 +531,7 @@ class MainActivity : FlutterActivity() {
     /** 处理启动 intent：若带 openDorm extra，记为待处理并清掉 extra 防重复触发。 */
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent == null) return
+        AndroidUpdate.handleNotificationTap(this, intent)
         val tab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
         if (tab >= 0) {
             pendingOpenTab = tab

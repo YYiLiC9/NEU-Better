@@ -32,6 +32,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - path: tools/apply_windows_update.ps1
+      platforms:
+        - windows
     - assets/app_icon.png
     - assets/plugins/index.json
     # Noto Sans SC 2.004 (OFL 1.1), loaded before the first Windows frame.
