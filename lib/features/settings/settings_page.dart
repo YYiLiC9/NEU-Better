@@ -18,6 +18,7 @@ import '../notifications/notification_settings_page.dart';
 import '../timetable/timetable_models.dart';
 import '../timetable/timetable_overlay.dart';
 import '../timetable/timetable_store.dart';
+import 'widgets/theme_palette_section.dart';
 
 part 'widgets/settings_widgets.dart';
 part 'widgets/font_settings.dart';
@@ -225,6 +226,10 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
               value: controller.themePreference,
               onChanged: controller.setThemePreference,
             ),
+            if (Theme.of(context).platform != TargetPlatform.windows) ...[
+              const SizedBox(height: 18),
+              ThemePaletteSection(controller: controller),
+            ],
             if (Theme.of(context).platform == TargetPlatform.windows) ...[
               const SizedBox(height: 18),
               const _SectionLabel(
@@ -548,6 +553,10 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
               ),
             ),
           ),
+          if (!AppColors.isDesktop) ...[
+            const SizedBox(height: 16),
+            ThemePaletteSection(controller: controller),
+          ],
         ];
       case 1:
         return [

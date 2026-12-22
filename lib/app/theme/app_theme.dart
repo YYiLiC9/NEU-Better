@@ -82,15 +82,18 @@ const _darkPalette = _Palette(
 /// 纯正 Material Design 3 种子色（东北大学校色蓝）。
 const Color _neuM3SeedColor = Color(0xFF0057B8);
 
-/// Material Design 3 浅色 / 深色标准 ColorScheme。
-final ColorScheme _m3LightScheme = ColorScheme.fromSeed(
+/// Material Design 3 默认浅色 / 深色标准 ColorScheme。
+final ColorScheme _defaultM3LightScheme = ColorScheme.fromSeed(
   seedColor: _neuM3SeedColor,
   brightness: Brightness.light,
 );
-final ColorScheme _m3DarkScheme = ColorScheme.fromSeed(
+final ColorScheme _defaultM3DarkScheme = ColorScheme.fromSeed(
   seedColor: _neuM3SeedColor,
   brightness: Brightness.dark,
 );
+
+ColorScheme _m3LightScheme = _defaultM3LightScheme;
+ColorScheme _m3DarkScheme = _defaultM3DarkScheme;
 
 _Palette _paletteFromM3(ColorScheme scheme) => _Palette(
   campusBlue: scheme.primary,
@@ -110,8 +113,8 @@ _Palette _paletteFromM3(ColorScheme scheme) => _Palette(
   cardShadow: Colors.transparent,
 );
 
-final _m3LightPalette = _paletteFromM3(_m3LightScheme);
-final _m3DarkPalette = _paletteFromM3(_m3DarkScheme);
+_Palette _m3LightPalette = _paletteFromM3(_m3LightScheme);
+_Palette _m3DarkPalette = _paletteFromM3(_m3DarkScheme);
 
 abstract final class AppColors {
   static bool _isDark = false;
@@ -122,6 +125,23 @@ abstract final class AppColors {
   static ColorScheme get m3DarkScheme => _m3DarkScheme;
   static ColorScheme get colorScheme =>
       _isDark ? _m3DarkScheme : _m3LightScheme;
+
+  /// 更新移动端当前生效的浅色 / 深色 [ColorScheme]（支持动态取色与调色板风格切换）。
+  static void setMobileSchemes(ColorScheme light, ColorScheme dark) {
+    if (light != _m3LightScheme) {
+      _m3LightScheme = light;
+      _m3LightPalette = _paletteFromM3(light);
+    }
+    if (dark != _m3DarkScheme) {
+      _m3DarkScheme = dark;
+      _m3DarkPalette = _paletteFromM3(dark);
+    }
+  }
+
+  /// 重置移动端配色为默认东大校色蓝 M3 方案（主要供测试清理静态状态）。
+  static void resetMobileSchemes() {
+    setMobileSchemes(_defaultM3LightScheme, _defaultM3DarkScheme);
+  }
 
   /// 当前是否处于深色模式。由 [AppColors.setDark] 在应用根组件中维护。
   static bool get isDark => _isDark;
@@ -187,24 +207,32 @@ abstract final class AppColors {
     (Color(0xFF222F3D), Color(0xFFA7BDD4)), // 黛青
   ];
 
-  /// Material Design 3 协调色调课程色板（浅色，container / onContainer 高对比配对）。
+  /// 移动端柔和莫兰迪粉彩课程色板（浅色，高明度低饱和底色 + 同色系温润墨色）。
   static const _m3LightCoursePigments = <(Color, Color)>[
-    (Color(0xFFD3E3FD), Color(0xFF041E49)), // M3 Primary Blue Tonal
-    (Color(0xFFC4EED0), Color(0xFF072711)), // M3 Green Tonal
-    (Color(0xFFE8DEF8), Color(0xFF1D192B)), // M3 Violet Tonal
-    (Color(0xFFFFDCC2), Color(0xFF2F1500)), // M3 Amber Tonal
-    (Color(0xFFC2E7FF), Color(0xFF001D35)), // M3 Cyan Tonal
-    (Color(0xFFFFD8E4), Color(0xFF31111D)), // M3 Rose Tonal
+    (Color(0xFFEAF2FE), Color(0xFF335C99)), // 雾霭蓝
+    (Color(0xFFE8F5EE), Color(0xFF2D6A4F)), // 薄荷青
+    (Color(0xFFF2ECFC), Color(0xFF5E4794)), // 薰衣紫
+    (Color(0xFFFDF0E6), Color(0xFF9A5528)), // 蜜桃杏
+    (Color(0xFFE6F5F8), Color(0xFF26687A)), // 海盐青
+    (Color(0xFFFDEEF3), Color(0xFF994362)), // 樱花粉
+    (Color(0xFFF0F6E4), Color(0xFF4E6E2A)), // 青柠酪
+    (Color(0xFFFDEEEB), Color(0xFFA14B3C)), // 珊瑚橘
+    (Color(0xFFECEFFB), Color(0xFF445299)), // 晴空靛
+    (Color(0xFFFBF5E4), Color(0xFF85641E)), // 奶油琥
   ];
 
-  /// Material Design 3 协调色调课程色板（深色，container / onContainer 高对比配对）。
+  /// 移动端柔和暗夜粉彩课程色板（深色，低饱和暗底 + 柔和粉彩浅字）。
   static const _m3DarkCoursePigments = <(Color, Color)>[
-    (Color(0xFF0842A0), Color(0xFFD3E3FD)), // M3 Primary Blue Tonal
-    (Color(0xFF0F5223), Color(0xFFC4EED0)), // M3 Green Tonal
-    (Color(0xFF4A4458), Color(0xFFE8DEF8)), // M3 Violet Tonal
-    (Color(0xFF693B00), Color(0xFFFFDCC2)), // M3 Amber Tonal
-    (Color(0xFF004A77), Color(0xFFC2E7FF)), // M3 Cyan Tonal
-    (Color(0xFF633B48), Color(0xFFFFD8E4)), // M3 Rose Tonal
+    (Color(0xFF1D293B), Color(0xFFB4D0FA)), // 雾霭蓝
+    (Color(0xFF1B2C25), Color(0xFFA9DBC0)), // 薄荷青
+    (Color(0xFF282238), Color(0xFFD2C2F5)), // 薰衣紫
+    (Color(0xFF33261E), Color(0xFFF2C9A6)), // 蜜桃杏
+    (Color(0xFF1A2B30), Color(0xFFA6D8E3)), // 海盐青
+    (Color(0xFF332129), Color(0xFFF2BBD0)), // 樱花粉
+    (Color(0xFF242C1D), Color(0xFFC5DDA6)), // 青柠酪
+    (Color(0xFF342220), Color(0xFFF2BDB3)), // 珊瑚橘
+    (Color(0xFF21253A), Color(0xFFBDC6F7)), // 晴空靛
+    (Color(0xFF302A1D), Color(0xFFEDD49C)), // 奶油琥
   ];
 
   /// 当前模式下的课程色组。
@@ -282,6 +310,7 @@ abstract final class AppTheme {
   static ThemeData forBrightness(
     Brightness brightness, {
     String? windowsFontFamily,
+    ColorScheme? mobileColorScheme,
   }) {
     final isDark = brightness == Brightness.dark;
     final isWindows = defaultTargetPlatform == TargetPlatform.windows;
@@ -294,6 +323,8 @@ abstract final class AppTheme {
         brightness: brightness,
         isDark: isDark,
         numericFeatures: numericFeatures,
+        colorScheme:
+            mobileColorScheme ?? (isDark ? _m3DarkScheme : _m3LightScheme),
       );
     }
 
@@ -490,8 +521,9 @@ abstract final class AppTheme {
     required Brightness brightness,
     required bool isDark,
     required List<FontFeature> numericFeatures,
+    required ColorScheme colorScheme,
   }) {
-    final scheme = isDark ? _m3DarkScheme : _m3LightScheme;
+    final scheme = colorScheme;
     final base = ThemeData(
       useMaterial3: true,
       brightness: brightness,

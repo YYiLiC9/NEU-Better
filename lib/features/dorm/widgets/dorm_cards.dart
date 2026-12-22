@@ -28,6 +28,86 @@ extension _DormPowerCards on _DormPowerPageState {
     );
   }
 
+  // ---------- 校园卡余额卡片 ----------
+
+  Widget _buildCampusCardCard() {
+    final reading = _cardReading;
+    final valueText = _cardLoading && reading == null
+        ? null
+        : (reading != null
+              ? (reading.isMasked
+                    ? reading.rawValue
+                    : '¥ ${reading.formattedAmount}')
+              : '—');
+    return _card(
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.campusBlue.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              Icons.credit_card_rounded,
+              size: 20,
+              color: AppColors.campusBlue,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '校园卡余额',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _cardError != null && reading == null
+                      ? _cardError!
+                      : '一号通 · 进入自动刷新',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (_cardLoading)
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            Text(
+              valueText ?? '—',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: reading != null ? AppColors.ink : AppColors.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          IconButton(
+            tooltip: '刷新校园卡',
+            onPressed: _cardLoading ? null : _loadCampusCard,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            color: AppColors.muted,
+          ),
+        ],
+      ),
+    );
+  }
+
   // ---------- 网费余额卡片 ----------
 
   Widget _buildNetFeeCard() {
@@ -35,7 +115,7 @@ extension _DormPowerCards on _DormPowerPageState {
         ? null
         : (_netBalance != null
               ? '¥ ${_netBalance!.toStringAsFixed(2)}'
-              : (_netError ?? '—'));
+              : '—');
     return _card(
       child: Row(
         children: [

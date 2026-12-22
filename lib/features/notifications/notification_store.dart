@@ -123,7 +123,9 @@ AppNotification applyLocalNotificationRead(
   AppNotification item,
   NotificationStore? store,
 ) {
-  if (item.read || store?.isRead(item.logId, serverRead: false) != true) {
+  if (item.isTodo ||
+      item.read ||
+      store?.isRead(item.logId, serverRead: false) != true) {
     return item;
   }
   return AppNotification(
@@ -135,5 +137,7 @@ AppNotification applyLocalNotificationRead(
     sourceName: item.sourceName,
     url: item.url,
     typeName: item.typeName,
+    category: item.category,
+    progress: item.progress,
   );
 }

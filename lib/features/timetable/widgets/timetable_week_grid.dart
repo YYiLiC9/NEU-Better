@@ -519,8 +519,9 @@ class _CourseCard extends StatelessWidget {
         final compact =
             constraints.maxHeight.isFinite && constraints.maxHeight < 54;
         final showRoom = session.room.trim().isNotEmpty;
-        final padLeft = dense ? 5.0 : 8.0;
-        final padRight = dense ? 4.0 : 6.0;
+        final centered = dense || !AppColors.isDesktop;
+        final padLeft = dense ? 4.5 : 8.0;
+        final padRight = dense ? 4.5 : 6.0;
         final Widget cardContent = Container(
             padding: EdgeInsets.fromLTRB(
               padLeft,
@@ -530,11 +531,15 @@ class _CourseCard extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: tint,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(dense ? 10 : 8),
               // 手机端（dense）去掉左侧 3px 深色竖条，改用与底色同系的极淡
               // 1px 描边；桌面端保持原有的深色左边条。
               border: dense
-                  ? Border.all(color: inkColor.withValues(alpha: 0.18))
+                  ? Border.all(
+                      color: inkColor.withValues(
+                        alpha: AppColors.isDark ? 0.16 : 0.10,
+                      ),
+                    )
                   : Border(left: BorderSide(color: inkColor, width: 3)),
             ),
             // 课名 / 地点 / 教师都【完整显示】：不再用省略号，允许换行；
@@ -545,14 +550,15 @@ class _CourseCard extends StatelessWidget {
                 final maxW = inner.maxWidth;
                 return FittedBox(
                   fit: BoxFit.scaleDown,
-                  // 水平居中：长课名被整体等比缩小后，内容仍对准卡片中线，
-                  // 而不是缩到左上角显得左偏（课程/考试名称要求左右居中）。
-                  alignment: Alignment.topCenter,
+                  // 移动端文字上下左右全部居中；桌面端保持顶部水平居中。
+                  alignment: centered ? Alignment.center : Alignment.topCenter,
                   child: SizedBox(
                     width: maxW,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: centered
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.start,
                       children: [
                         // 课程名：字号最大且加粗、居中；超长自然换行、完整显示。
                         SizedBox(
@@ -572,15 +578,23 @@ class _CourseCard extends StatelessWidget {
                         ),
                         if (showRoom) ...[
                           SizedBox(height: compact ? 1 : 2),
-                          Text(
-                            session.room,
-                            softWrap: true,
-                            overflow: TextOverflow.clip,
-                            style: TextStyle(
-                              color: inkColor.withValues(alpha: 0.72),
-                              fontSize: dense ? 9 : 8.5,
-                              height: 1.15,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                          SizedBox(
+                            width: maxW,
+                            child: Text(
+                              session.room,
+                              textAlign: centered
+                                  ? TextAlign.center
+                                  : TextAlign.start,
+                              softWrap: true,
+                              overflow: TextOverflow.clip,
+                              style: TextStyle(
+                                color: inkColor.withValues(alpha: 0.72),
+                                fontSize: dense ? 9 : 8.5,
+                                height: 1.15,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                             ),
                           ),
                         ],

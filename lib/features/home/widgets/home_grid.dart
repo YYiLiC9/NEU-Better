@@ -773,11 +773,13 @@ class _DormCard extends StatelessWidget {
   const _DormCard({
     required this.size,
     required this.prefs,
+    this.cardReading,
     required this.onOpen,
   });
 
   final HomeCardSize size;
   final DormPrefs? prefs;
+  final CampusCardReading? cardReading;
   final VoidCallback onOpen;
 
   @override
@@ -788,9 +790,9 @@ class _DormCard extends StatelessWidget {
         prefs != null &&
         DormElectricityService.isLow(reading, prefs!.alertThreshold);
     final remain = _formatKwh(reading?.remainKwh);
-    final roomText = (reading?.roomInfo.isNotEmpty ?? false)
-        ? reading!.roomInfo
-        : (prefs?.hasRoom == true ? '房间 ${prefs?.roomCode}' : '未设置房间码');
+    final cardText = cardReading?.formattedAmount ?? '--';
+    final showCardUnit = cardReading == null || !cardReading!.isMasked;
+    final cardColor = cardReading != null ? AppColors.ink : AppColors.muted;
     final accent = low ? AppColors.nowRed : AppColors.campusBlue;
 
     Widget header({required double iconSize, required double titleSize}) => Row(
@@ -864,36 +866,107 @@ class _DormCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                header(iconSize: 16, titleSize: 13),
-                const SizedBox(height: 12),
+                header(iconSize: 15, titleSize: 12.5),
+                const SizedBox(height: 14),
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
                   children: [
-                    Text(
-                      remain,
-                      style: TextStyle(
-                        fontSize: 30,
-                        height: 1.05,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                        color: accent,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
+                    Icon(Icons.bolt_rounded, size: 13, color: accent),
                     const SizedBox(width: 4),
                     Text(
-                      '度',
-                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                      '电费',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    const Spacer(),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          remain,
+                          style: TextStyle(
+                            fontSize: 19.5,
+                            height: 1.05,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                            color: accent,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          '度',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  roomText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10, color: AppColors.muted),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Divider(height: 1, color: AppColors.lineSoft),
+                ),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.credit_card_rounded,
+                      size: 13,
+                      color: AppColors.campusBlue,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '校园卡',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                cardText,
+                                style: TextStyle(
+                                  fontSize: 19.5,
+                                  height: 1.05,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.4,
+                                  color: cardColor,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              if (showCardUnit) ...[
+                                const SizedBox(width: 3),
+                                Text(
+                                  '元',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -915,48 +988,138 @@ class _DormCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    header(iconSize: 17, titleSize: 14),
-                    const SizedBox(height: 10),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          remain,
-                          style: TextStyle(
-                            fontSize: 44,
-                            height: 1.0,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.8,
-                            color: accent,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                    header(iconSize: 16, titleSize: 13.5),
+                    const SizedBox(height: 12),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.bolt_rounded,
+                                      size: 13,
+                                      color: accent,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '电费',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.muted,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    Text(
+                                      remain,
+                                      style: TextStyle(
+                                        fontSize: 26,
+                                        height: 1.05,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.6,
+                                        color: accent,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '度',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '度',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: AppColors.muted,
+                          Container(
+                            width: 1,
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 2,
+                            ),
+                            color: AppColors.lineSoft,
                           ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          '查看详情',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.campusBlue,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.credit_card_rounded,
+                                      size: 13,
+                                      color: AppColors.campusBlue,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '校园卡',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.muted,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.baseline,
+                                    textBaseline: TextBaseline.alphabetic,
+                                    children: [
+                                      Text(
+                                        cardText,
+                                        style: TextStyle(
+                                          fontSize: 26,
+                                          height: 1.05,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.6,
+                                          color: cardColor,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      if (showCardUnit) ...[
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '元',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      roomText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                        ],
+                      ),
                     ),
                     if (low) ...[
                       const SizedBox(height: 8),

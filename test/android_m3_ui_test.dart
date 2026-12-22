@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/app/app.dart';
 import 'package:neu_better_pro/app/theme/app_theme.dart';
+import 'package:neu_better_pro/app/theme/theme_palette.dart';
 import 'package:neu_better_pro/core/auth/auth_session.dart';
 import 'package:neu_better_pro/core/auth/credential_store.dart';
 import 'package:neu_better_pro/core/auth/saved_credentials.dart';
@@ -127,6 +128,8 @@ void main() {
           tester.view.reset();
           AppColors.setDark(false);
           AppColors.setDesktop(false);
+          AppColors.resetMobileSchemes();
+          DynamicPalette.resetForTest();
         });
 
         final loginStore = _MemorySettingsStore({

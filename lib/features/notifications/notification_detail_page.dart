@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme/app_theme.dart';
+import '../../core/platform/external_url.dart';
 import 'notification_models.dart';
 
 /// 单条通知详情（只读正文，支持长按选择复制）。
@@ -30,7 +31,7 @@ class NotificationDetailPage extends StatelessWidget {
                 icon: const Icon(Icons.arrow_back_rounded, size: 20),
               ),
         title: Text(
-          '通知详情',
+          item.isTodo ? '待办详情' : '通知详情',
           style: TextStyle(
             color: AppColors.ink,
             fontSize: 17,
@@ -93,6 +94,15 @@ class NotificationDetailPage extends StatelessWidget {
           ),
           if (item.url.isNotEmpty) ...[
             const SizedBox(height: 20),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                onPressed: () => ExternalUrl.open(item.url),
+                icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                label: Text(item.isTodo ? '前往一号通办理' : '在浏览器中打开'),
+              ),
+            ),
+            const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(

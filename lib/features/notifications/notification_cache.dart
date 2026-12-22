@@ -18,6 +18,8 @@ Map<String, dynamic> appNotificationToJson(AppNotification item) {
     'sourceName': item.sourceName,
     'url': item.url,
     'typeName': item.typeName,
+    'category': item.category.name,
+    if (item.progress != null) 'progress': item.progress,
   };
 }
 
@@ -25,6 +27,9 @@ Map<String, dynamic> appNotificationToJson(AppNotification item) {
 AppNotification? appNotificationFromJson(Map<String, dynamic> json) {
   final logId = _asInt(json['logId']);
   if (logId == null) return null;
+  final category = json['category'] == NotificationCategory.todo.name
+      ? NotificationCategory.todo
+      : NotificationCategory.message;
   return AppNotification(
     logId: logId,
     read: json['read'] == true,
@@ -34,6 +39,8 @@ AppNotification? appNotificationFromJson(Map<String, dynamic> json) {
     sourceName: (json['sourceName'] ?? '').toString(),
     url: (json['url'] ?? '').toString(),
     typeName: (json['typeName'] ?? '').toString(),
+    category: category,
+    progress: _asInt(json['progress']),
   );
 }
 
@@ -46,6 +53,8 @@ class NotificationCacheData {
     required this.total,
     required this.noRead,
     required this.items,
+    this.todos = const <AppNotification>[],
+    this.todoTotal = 0,
   });
 
   final String studentId;
@@ -53,6 +62,8 @@ class NotificationCacheData {
   final int total;
   final int noRead;
   final List<AppNotification> items;
+  final List<AppNotification> todos;
+  final int todoTotal;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'studentId': studentId,
@@ -60,21 +71,30 @@ class NotificationCacheData {
     'total': total,
     'noRead': noRead,
     'items': [for (final item in items) appNotificationToJson(item)],
+    'todos': [for (final item in todos) appNotificationToJson(item)],
+    'todoTotal': todoTotal,
   };
 
   static NotificationCacheData? fromJson(Map<String, dynamic> json) {
     final studentId = (json['studentId'] ?? '').toString();
     if (studentId.isEmpty) return null;
-    final rawItems = json['items'];
-    final items = <AppNotification>[];
-    if (rawItems is List) {
-      for (final raw in rawItems) {
-        if (raw is Map) {
-          final item = appNotificationFromJson(Map<String, dynamic>.from(raw));
-          if (item != null) items.add(item);
+    List<AppNotification> decodeList(Object? rawList) {
+      final list = <AppNotification>[];
+      if (rawList is List) {
+        for (final raw in rawList) {
+          if (raw is Map) {
+            final item = appNotificationFromJson(
+              Map<String, dynamic>.from(raw),
+            );
+            if (item != null) list.add(item);
+          }
         }
       }
+      return list;
     }
+
+    final items = decodeList(json['items']);
+    final todos = decodeList(json['todos']);
     return NotificationCacheData(
       studentId: studentId,
       fetchedAt:
@@ -83,6 +103,8 @@ class NotificationCacheData {
       total: _asInt(json['total']) ?? items.length,
       noRead: _asInt(json['noRead']) ?? 0,
       items: items,
+      todos: todos,
+      todoTotal: _asInt(json['todoTotal']) ?? todos.length,
     );
   }
 }
@@ -175,15 +197,22 @@ class NotificationCache {
     String studentId,
     List<AppNotification> items,
     int total,
-    int noRead,
-  ) {
+    int noRead, {
+    List<AppNotification>? todos,
+    int? todoTotal,
+  }) {
     _lastSavedAccount = studentId;
+    final existing = dataFor(studentId);
+    final nextTodos = todos ?? existing?.todos ?? const <AppNotification>[];
+    final nextTodoTotal = todoTotal ?? existing?.todoTotal ?? nextTodos.length;
     final data = NotificationCacheData(
       studentId: studentId,
       fetchedAt: DateTime.now(),
       total: total,
       noRead: noRead,
       items: List.unmodifiable(items.take(NotificationCacheStore.maxItems)),
+      todos: List.unmodifiable(nextTodos.take(NotificationCacheStore.maxItems)),
+      todoTotal: nextTodoTotal,
     );
     return _snapshots.save(
       studentId,

@@ -23,6 +23,7 @@ import '../auth/auth_controller.dart';
 import '../dorm/dorm_page.dart';
 import '../dorm/electricity_alert.dart';
 import '../../core/electricity/electricity_models.dart';
+import '../../core/network/campus_card_client.dart';
 import '../../core/network/mail_client.dart';
 import '../../core/plugins/campus_network_plugin.dart';
 import '../../core/network/neu_service_session.dart';
@@ -155,6 +156,9 @@ class _HomePageState extends ConsumerState<HomePage>
 
   final _statusPrefs = ValueNotifier<DormPrefs?>(null);
 
+  /// 首页「余额中心」校园卡余额（best-effort 拉取，失败不影响首页）。
+  final _campusCard = ValueNotifier<CampusCardReading?>(null);
+
   /// 首页「邮件」卡片展示用（best-effort 拉取，失败不影响首页）。
   final _mailSummary = ValueNotifier<(int, List<MailSummary>)>((0, const []));
 
@@ -235,11 +239,22 @@ class _HomePageState extends ConsumerState<HomePage>
     unawaited(NotificationRouter.consumePending());
     _loadStatus();
     dormPrefsChanged.addListener(_loadStatus);
+    campusCardBalanceChanged.addListener(_syncCampusCardFromCache);
+    unawaited(
+      CampusCardCache.instance.loadFor(account).then((reading) {
+        if (_isSessionActive() && reading != null) {
+          _campusCard.value = reading;
+        }
+      }),
+    );
     // 预热通知缓存：进入通知页时可同步命中内存缓存，冷启动也尽量首帧直出。
     unawaited(
       NotificationCache.instance.loadFor(account).then((snapshot) {
         if (_isSessionActive() && snapshot != null) {
-          _showNotifySummary(snapshot.items, snapshot.noRead);
+          _showNotifySummary(
+            [...snapshot.todos, ...snapshot.items],
+            snapshot.noRead + snapshot.todoTotal,
+          );
         }
       }),
     );
@@ -252,6 +267,7 @@ class _HomePageState extends ConsumerState<HomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_runDailyElectricityCheck());
+      unawaited(_loadCampusCardSummary());
       unawaited(_loadMailSummary());
       unawaited(_loadNotifySummary());
       unawaited(
@@ -787,6 +803,7 @@ class _HomePageState extends ConsumerState<HomePage>
     NotificationRouter.openMailSignal.removeListener(_handleOpenMail);
     WidgetsBinding.instance.removeObserver(this);
     dormPrefsChanged.removeListener(_loadStatus);
+    campusCardBalanceChanged.removeListener(_syncCampusCardFromCache);
     _notifyPoller?.stop();
     _mailPoller?.stop();
     _mailFeed.dispose();
@@ -794,6 +811,7 @@ class _HomePageState extends ConsumerState<HomePage>
     _ecodeFeed?.dispose();
     _sidebarHintTimer?.cancel();
     _statusPrefs.dispose();
+    _campusCard.dispose();
     _mailSummary.dispose();
     _notifySummary.dispose();
     _newsSummary.dispose();
@@ -1575,11 +1593,12 @@ class _HomePageState extends ConsumerState<HomePage>
     if (id == 'dorm') {
       return KeyedSubtree(
         key: _dormCardKey,
-        child: ValueListenableBuilder(
-          valueListenable: _statusPrefs,
-          builder: (context, prefs, _) => _DormCard(
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_statusPrefs, _campusCard]),
+          builder: (context, _) => _DormCard(
             size: size,
-            prefs: prefs,
+            prefs: _statusPrefs.value,
+            cardReading: _campusCard.value,
             onOpen: () => _openCardFeature('dorm', _openDormDetail),
           ),
         ),
@@ -1657,6 +1676,27 @@ class _HomePageState extends ConsumerState<HomePage>
     return _PlaceholderCard(id: id, size: size);
   }
 
+  void _syncCampusCardFromCache() {
+    if (!_isSessionActive()) return;
+    final latest = CampusCardCache.instance.readingFor(
+      widget.session.studentId,
+    );
+    if (latest != null) _campusCard.value = latest;
+  }
+
+  Future<void> _loadCampusCardSummary() async {
+    final client = CampusCardClient(widget.session);
+    try {
+      final reading = await client.fetchBalance();
+      await CampusCardCache.instance.save(widget.session.studentId, reading);
+      if (_isSessionActive()) _campusCard.value = reading;
+    } catch (_) {
+      // Leave cached campus card balance visible when portal is unavailable.
+    } finally {
+      client.close();
+    }
+  }
+
   void _showMailSummary(List<MailSummary> items) {
     _mailSummary.value = (
       items.take(30).where((item) => !item.read).length,
@@ -1681,6 +1721,12 @@ class _HomePageState extends ConsumerState<HomePage>
     try {
       final counts = await _notifications.counts();
       final items = await _notifications.list();
+      PortalTodoPage todoPage = PortalTodoPage.empty;
+      try {
+        todoPage = await _notifications.allTodos();
+      } catch (_) {
+        // 一号通待办接口异常不影响门户消息摘要展示。
+      }
       final state = await _notificationState;
       if (!_isSessionActive()) return;
       final visible = [
@@ -1691,13 +1737,18 @@ class _HomePageState extends ConsumerState<HomePage>
           visible.where((item) => item.read).length -
           items.where((item) => item.read).length;
       final unread = (counts.noRead - locallyRead).clamp(0, counts.noRead);
-      _showNotifySummary(visible, unread);
+      _showNotifySummary(
+        [...todoPage.items, ...visible],
+        unread + todoPage.total,
+      );
       unawaited(
         NotificationCache.instance.save(
           widget.session.studentId,
           visible,
           counts.total,
           unread,
+          todos: todoPage.items,
+          todoTotal: todoPage.total,
         ),
       );
     } catch (_) {
@@ -1828,6 +1879,7 @@ class _HomePageState extends ConsumerState<HomePage>
     // 清空本地邮件/通知缓存（无需阻塞退出导航）。
     unawaited(MailCache.instance.clear(widget.session.studentId));
     unawaited(NotificationCache.instance.clear(widget.session.studentId));
+    unawaited(CampusCardCache.instance.clear(widget.session.studentId));
     await ref.read(authControllerProvider.notifier).logout();
   }
 }

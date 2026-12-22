@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flex_seed_scheme/flex_seed_scheme.dart' show FlexSchemeVariant;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -38,6 +39,9 @@ class AppSettings {
 
   const AppSettings({
     this.themePreference = ThemePreference.system,
+    this.dynamicColor = true,
+    this.paletteVariant = FlexSchemeVariant.tonalSpot,
+    this.themeColorValue = 0,
     this.fontPreference = AppFontPreference.bundled,
     this.importedFont,
     this.fontSizePreference = FontSizePreference.medium,
@@ -57,6 +61,17 @@ class AppSettings {
   });
 
   final ThemePreference themePreference;
+
+  /// 移动端是否启用 Android 12+ 系统动态取色（默认开启）。
+  final bool dynamicColor;
+
+  /// 移动端调色板生成风格（与 PiliPlus 一致的 [FlexSchemeVariant]）。
+  final FlexSchemeVariant paletteVariant;
+
+  /// 移动端种子色值：`0..kThemeColorPresets.length-1` 为内置预设索引，
+  /// 其余值表示自定义 ARGB 整数。
+  final int themeColorValue;
+
   final AppFontPreference fontPreference;
   final ImportedAppFont? importedFont;
   final FontSizePreference fontSizePreference;
@@ -85,6 +100,9 @@ class AppSettings {
 
   AppSettings copyWith({
     ThemePreference? themePreference,
+    bool? dynamicColor,
+    FlexSchemeVariant? paletteVariant,
+    int? themeColorValue,
     AppFontPreference? fontPreference,
     ImportedAppFont? importedFont,
     FontSizePreference? fontSizePreference,
@@ -104,6 +122,9 @@ class AppSettings {
   }) {
     return AppSettings(
       themePreference: themePreference ?? this.themePreference,
+      dynamicColor: dynamicColor ?? this.dynamicColor,
+      paletteVariant: paletteVariant ?? this.paletteVariant,
+      themeColorValue: themeColorValue ?? this.themeColorValue,
       fontPreference: fontPreference ?? this.fontPreference,
       importedFont: importedFont ?? this.importedFont,
       fontSizePreference: fontSizePreference ?? this.fontSizePreference,
@@ -128,6 +149,9 @@ class AppSettings {
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'themePreference': themePreference.name,
+      'dynamicColor': dynamicColor,
+      'paletteVariant': paletteVariant.name,
+      'themeColorValue': themeColorValue,
       'fontPreference': fontPreference.name,
       if (importedFont != null) 'importedFont': importedFont!.toJson(),
       'fontSizePreference': fontSizePreference.name,
@@ -155,6 +179,9 @@ class AppSettings {
     final autoStart = _parseBool(json['autoStart'], defaults.autoStart);
     return AppSettings(
       themePreference: _parseThemePreference(json['themePreference']),
+      dynamicColor: _parseBool(json['dynamicColor'], defaults.dynamicColor),
+      paletteVariant: _parsePaletteVariant(json['paletteVariant']),
+      themeColorValue: _parseThemeColorValue(json['themeColorValue']),
       fontPreference: switch (json['fontPreference']) {
         'system' => AppFontPreference.system,
         'imported' when importedFont != null => AppFontPreference.imported,
@@ -221,6 +248,20 @@ class AppSettings {
       }
     }
     return ThemePreference.system;
+  }
+
+  static FlexSchemeVariant _parsePaletteVariant(Object? value) {
+    if (value is String) {
+      for (final variant in FlexSchemeVariant.values) {
+        if (variant.name == value) return variant;
+      }
+    }
+    return FlexSchemeVariant.tonalSpot;
+  }
+
+  static int _parseThemeColorValue(Object? value) {
+    if (value is int && value >= 0) return value;
+    return 0;
   }
 
   static FontSizePreference _parseFontSizePreference(Object? value) {
@@ -339,6 +380,9 @@ class AppSettingsController extends ChangeNotifier {
 
   AppSettings get settings => _settings;
   ThemePreference get themePreference => _settings.themePreference;
+  bool get dynamicColor => _settings.dynamicColor;
+  FlexSchemeVariant get paletteVariant => _settings.paletteVariant;
+  int get themeColorValue => _settings.themeColorValue;
   AppFontPreference get fontPreference => _settings.fontPreference;
   ImportedAppFont? get importedFont => _settings.importedFont;
   FontSizePreference get fontSizePreference => _settings.fontSizePreference;
@@ -418,6 +462,24 @@ class AppSettingsController extends ChangeNotifier {
   void setThemePreference(ThemePreference preference) {
     if (_settings.themePreference == preference) return;
     _settings = _settings.copyWith(themePreference: preference);
+    _commit();
+  }
+
+  void setDynamicColor(bool value) {
+    if (_settings.dynamicColor == value) return;
+    _settings = _settings.copyWith(dynamicColor: value);
+    _commit();
+  }
+
+  void setPaletteVariant(FlexSchemeVariant value) {
+    if (_settings.paletteVariant == value) return;
+    _settings = _settings.copyWith(paletteVariant: value);
+    _commit();
+  }
+
+  void setThemeColorValue(int value) {
+    if (value < 0 || _settings.themeColorValue == value) return;
+    _settings = _settings.copyWith(themeColorValue: value);
     _commit();
   }
 

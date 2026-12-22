@@ -69,6 +69,84 @@ class MainActivity : FlutterActivity() {
         requestNotificationPermissionIfNeeded()
     }
 
+    /** 读取 Android 12+ 系统 Material You 65 色 CorePalette（5 组 × 13 档色调）。 */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+    private fun readSystemCorePalette(): IntArray {
+        val r = resources
+        return intArrayOf(
+            // Primary tonal palette (accent1)
+            r.getColor(android.R.color.system_accent1_1000, null),
+            r.getColor(android.R.color.system_accent1_900, null),
+            r.getColor(android.R.color.system_accent1_800, null),
+            r.getColor(android.R.color.system_accent1_700, null),
+            r.getColor(android.R.color.system_accent1_600, null),
+            r.getColor(android.R.color.system_accent1_500, null),
+            r.getColor(android.R.color.system_accent1_400, null),
+            r.getColor(android.R.color.system_accent1_300, null),
+            r.getColor(android.R.color.system_accent1_200, null),
+            r.getColor(android.R.color.system_accent1_100, null),
+            r.getColor(android.R.color.system_accent1_50, null),
+            r.getColor(android.R.color.system_accent1_10, null),
+            r.getColor(android.R.color.system_accent1_0, null),
+            // Secondary tonal palette (accent2)
+            r.getColor(android.R.color.system_accent2_1000, null),
+            r.getColor(android.R.color.system_accent2_900, null),
+            r.getColor(android.R.color.system_accent2_800, null),
+            r.getColor(android.R.color.system_accent2_700, null),
+            r.getColor(android.R.color.system_accent2_600, null),
+            r.getColor(android.R.color.system_accent2_500, null),
+            r.getColor(android.R.color.system_accent2_400, null),
+            r.getColor(android.R.color.system_accent2_300, null),
+            r.getColor(android.R.color.system_accent2_200, null),
+            r.getColor(android.R.color.system_accent2_100, null),
+            r.getColor(android.R.color.system_accent2_50, null),
+            r.getColor(android.R.color.system_accent2_10, null),
+            r.getColor(android.R.color.system_accent2_0, null),
+            // Tertiary tonal palette (accent3)
+            r.getColor(android.R.color.system_accent3_1000, null),
+            r.getColor(android.R.color.system_accent3_900, null),
+            r.getColor(android.R.color.system_accent3_800, null),
+            r.getColor(android.R.color.system_accent3_700, null),
+            r.getColor(android.R.color.system_accent3_600, null),
+            r.getColor(android.R.color.system_accent3_500, null),
+            r.getColor(android.R.color.system_accent3_400, null),
+            r.getColor(android.R.color.system_accent3_300, null),
+            r.getColor(android.R.color.system_accent3_200, null),
+            r.getColor(android.R.color.system_accent3_100, null),
+            r.getColor(android.R.color.system_accent3_50, null),
+            r.getColor(android.R.color.system_accent3_10, null),
+            r.getColor(android.R.color.system_accent3_0, null),
+            // Neutral tonal palette (neutral1)
+            r.getColor(android.R.color.system_neutral1_1000, null),
+            r.getColor(android.R.color.system_neutral1_900, null),
+            r.getColor(android.R.color.system_neutral1_800, null),
+            r.getColor(android.R.color.system_neutral1_700, null),
+            r.getColor(android.R.color.system_neutral1_600, null),
+            r.getColor(android.R.color.system_neutral1_500, null),
+            r.getColor(android.R.color.system_neutral1_400, null),
+            r.getColor(android.R.color.system_neutral1_300, null),
+            r.getColor(android.R.color.system_neutral1_200, null),
+            r.getColor(android.R.color.system_neutral1_100, null),
+            r.getColor(android.R.color.system_neutral1_50, null),
+            r.getColor(android.R.color.system_neutral1_10, null),
+            r.getColor(android.R.color.system_neutral1_0, null),
+            // Neutral variant tonal palette (neutral2)
+            r.getColor(android.R.color.system_neutral2_1000, null),
+            r.getColor(android.R.color.system_neutral2_900, null),
+            r.getColor(android.R.color.system_neutral2_800, null),
+            r.getColor(android.R.color.system_neutral2_700, null),
+            r.getColor(android.R.color.system_neutral2_600, null),
+            r.getColor(android.R.color.system_neutral2_500, null),
+            r.getColor(android.R.color.system_neutral2_400, null),
+            r.getColor(android.R.color.system_neutral2_300, null),
+            r.getColor(android.R.color.system_neutral2_200, null),
+            r.getColor(android.R.color.system_neutral2_100, null),
+            r.getColor(android.R.color.system_neutral2_50, null),
+            r.getColor(android.R.color.system_neutral2_10, null),
+            r.getColor(android.R.color.system_neutral2_0, null),
+        )
+    }
+
     /** 启用全局 Edge-to-Edge 沉浸，并关闭 Android 10+ 系统强制对比度遮罩。 */
     private fun enableEdgeToEdgeWindow() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -93,6 +171,22 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         campusWifi = CampusWifiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        // 动态取色：Android 12+ 读取系统 Material You 65 色 CorePalette。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DYNAMIC_COLOR_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getCorePalette" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        result.success(runCatching { readSystemCorePalette() }.getOrNull())
+                    } else {
+                        result.success(null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         // 冷启动：若 Activity 由「点击用电提醒通知」拉起，先记下待处理请求，
         // 等 Dart 侧 HomePage 就绪后通过 getPendingOpenDorm 取走。
         handleLaunchIntent(intent)
@@ -719,6 +813,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         /** 与 Dart 侧 AndroidHeadsUpChannel.channel 名称一致。 */
         private const val CHANNEL_NAME = "neu_better/notifications"
+        private const val DYNAMIC_COLOR_CHANNEL_NAME = "neu_better/dynamic_color"
         private const val ALERT_CHANNEL_ID = "electricity_alert_v2"
         private const val PLUGIN_CHANNEL_ID = "plugin_notify_v1"
         private const val ALERT_NOTIFICATION_ID = 0xE1EC

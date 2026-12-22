@@ -9,6 +9,7 @@ import 'package:local_notifier/local_notifier.dart';
 
 import 'app/app.dart';
 import 'app/theme/app_theme.dart';
+import 'app/theme/theme_palette.dart';
 import 'core/auth/auth_session.dart';
 import 'core/auth/session_store.dart';
 import 'core/platform/app_launch.dart';
@@ -24,6 +25,7 @@ Future<void> main(List<String> args) async {
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
     ]);
+    await DynamicPalette.init();
   } else if (Platform.isWindows) {
     startupSession = readStartupSession(const SecureSessionStore());
     final task = developer.TimelineTask()..start('Load Windows font');
