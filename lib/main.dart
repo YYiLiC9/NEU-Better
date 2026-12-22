@@ -18,8 +18,9 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   launchedFromWindowsStartup = args.contains('--startup');
   Future<AuthSession?>? startupSession;
-  // 安卓端固定竖屏：手机端只有竖屏操作。
+  // 安卓端固定竖屏并启用全局 Edge-to-Edge（状态栏 + 小白条透明沉浸）。
   if (Platform.isAndroid) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
     ]);

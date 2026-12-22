@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/platform/app_launch.dart';
@@ -14,6 +15,7 @@ import '../core/update/update_installer.dart';
 import '../core/update/update_manager.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/auth_gate.dart';
+import 'theme/app_motion.dart';
 import 'theme/app_theme.dart';
 import 'theme/windows_font_library.dart';
 
@@ -179,9 +181,10 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
     final isDark = settings.isDarkNow;
+    final isDesktop = defaultTargetPlatform == TargetPlatform.windows;
     final importedFont = settings.importedFont;
     String? windowsFontFamily;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
+    if (isDesktop) {
       windowsFontFamily = switch (settings.fontPreference) {
         AppFontPreference.system => AppTheme.windowsSystemFontFamily,
         AppFontPreference.imported when importedFont != null =>
@@ -190,6 +193,7 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
       };
     }
     AppColors.setDark(isDark);
+    AppColors.setDesktop(isDesktop);
 
     ref.listen<AppSettingsController>(
       appSettingsProvider,
@@ -209,20 +213,27 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
         windowsFontFamily: windowsFontFamily,
       ),
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-      themeAnimationDuration: const Duration(milliseconds: 200),
-      themeAnimationCurve: Curves.easeOutCubic,
+      themeAnimationDuration: AppMotion.medium2,
+      themeAnimationCurve: AppMotion.emphasized,
       builder: (context, child) {
+        final content = child!;
+        final isWindows = Theme.of(context).platform == TargetPlatform.windows;
         final scale = settings.fontSizePreference.scale;
-        if (Theme.of(context).platform != TargetPlatform.windows ||
-            scale == 1) {
-          return child!;
+        if (!isWindows) {
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: AppTheme.edgeToEdgeOverlayStyle(isDark: isDark),
+            child: content,
+          );
+        }
+        if (scale == 1) {
+          return content;
         }
         final media = MediaQuery.of(context);
         return MediaQuery(
           data: media.copyWith(
             textScaler: _AppTextScaler(media.textScaler, scale),
           ),
-          child: child!,
+          child: content,
         );
       },
       // 界面取色走 AppColors 静态令牌（不是 Theme.of），而大量子树以 const

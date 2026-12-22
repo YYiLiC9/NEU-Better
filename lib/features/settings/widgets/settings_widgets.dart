@@ -77,24 +77,30 @@ class _ThemeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.campusBlue;
-    return MouseRegion(
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
+    final accent = isM3 ? scheme.primary : AppColors.campusBlue;
+    final card = MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.short4,
+          curve: AppMotion.emphasized,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
-                : AppColors.surface,
+            color: isM3
+                ? (selected
+                      ? scheme.secondaryContainer
+                      : scheme.surfaceContainerLowest)
+                : (selected
+                      ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
+                      : AppColors.surface),
             borderRadius: BorderRadius.circular(AppRadii.small),
             border: Border.all(
-              // 边框宽度保持不变，只让颜色参与动画：宽度变化会引起相邻文字
-              // 重排抖动（外观切换时下方文字“颤抖”的原因）。
-              color: selected ? accent : AppColors.lineSoft,
+              color: selected
+                  ? accent
+                  : (isM3 ? scheme.outlineVariant : AppColors.lineSoft),
               width: 1.4,
             ),
           ),
@@ -106,12 +112,14 @@ class _ThemeOption extends StatelessWidget {
                   Icon(
                     icon,
                     size: 18,
-                    color: selected ? accent : AppColors.muted,
+                    color: selected
+                        ? (isM3 ? scheme.onSecondaryContainer : accent)
+                        : AppColors.muted,
                   ),
                   const Spacer(),
                   AnimatedOpacity(
                     opacity: selected ? 1 : 0,
-                    duration: const Duration(milliseconds: 160),
+                    duration: AppMotion.short4,
                     child: Icon(
                       Icons.check_circle_rounded,
                       size: 16,
@@ -124,7 +132,9 @@ class _ThemeOption extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  color: selected ? AppColors.ink : AppColors.muted,
+                  color: selected
+                      ? (isM3 ? scheme.onSecondaryContainer : AppColors.ink)
+                      : AppColors.muted,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -132,13 +142,21 @@ class _ThemeOption extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 hint,
-                style: TextStyle(color: AppColors.muted, fontSize: 11),
+                style: TextStyle(
+                  color: isM3
+                      ? (selected
+                            ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                            : scheme.onSurfaceVariant)
+                      : AppColors.muted,
+                  fontSize: 11,
+                ),
               ),
             ],
           ),
         ),
       ),
     );
+    return isM3 ? M3Pressable(child: card) : card;
   }
 }
 
@@ -209,21 +227,31 @@ class _WeekStartSelector extends StatelessWidget {
               child: GestureDetector(
                 onTap: () => onChanged(options[index].$1),
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
+                  duration: AppMotion.short4,
+                  curve: AppMotion.emphasized,
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
-                    color: value == options[index].$1
-                        ? accent.withValues(
-                            alpha: AppColors.isDark ? 0.18 : 0.08,
-                          )
-                        : AppColors.surface,
-                    borderRadius: BorderRadius.circular(AppRadii.control),
+                    color: !AppColors.isDesktop
+                        ? (value == options[index].$1
+                              ? Theme.of(context).colorScheme.secondaryContainer
+                              : Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainerLowest)
+                        : (value == options[index].$1
+                              ? accent.withValues(
+                                  alpha: AppColors.isDark ? 0.18 : 0.08,
+                                )
+                              : AppColors.surface),
+                    borderRadius: BorderRadius.circular(
+                      !AppColors.isDesktop ? 12 : AppRadii.control,
+                    ),
                     border: Border.all(
                       color: value == options[index].$1
                           ? accent
-                          : AppColors.lineSoft,
+                          : (!AppColors.isDesktop
+                                ? Theme.of(context).colorScheme.outlineVariant
+                                : AppColors.lineSoft),
                       width: 1.4,
                     ),
                   ),

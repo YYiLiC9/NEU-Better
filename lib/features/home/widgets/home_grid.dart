@@ -33,14 +33,23 @@ class _HomeMasthead extends StatelessWidget {
   }
 
   Widget _buildTitle(BuildContext context, String greeting, String date) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 600;
-    final greetingStyle = TextStyle(
-      fontSize: compact ? 26 : 32,
-      height: 1.12,
-      fontWeight: FontWeight.w800,
-      letterSpacing: -0.8,
-      color: AppColors.ink,
-    );
+    final greetingStyle = isM3
+        ? (Theme.of(context).textTheme.headlineSmall ?? const TextStyle())
+              .copyWith(
+                fontSize: compact ? 24 : 28,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              )
+        : TextStyle(
+            fontSize: compact ? 26 : 32,
+            height: 1.12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.8,
+            color: AppColors.ink,
+          );
     final dateStyle = TextStyle(
       fontSize: 12.5,
       fontWeight: FontWeight.w500,
@@ -58,25 +67,76 @@ class _HomeMasthead extends StatelessWidget {
           style: greetingStyle,
         ),
         const SizedBox(height: 8),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 18,
-              height: 1.2,
-              margin: const EdgeInsets.only(right: 8),
-              color: AppColors.line,
-            ),
-            Flexible(
-              child: Text(
-                meta,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: dateStyle,
+        if (isM3)
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: ShapeDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: Text(
+                  date,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
               ),
-            ),
-          ],
-        ),
+              if (week != null && week! > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: ShapeDecoration(
+                    color: scheme.secondaryContainer,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: Text(
+                    '第 $week 周',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSecondaryContainer,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+            ],
+          )
+        else
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 18,
+                height: 1.2,
+                margin: const EdgeInsets.only(right: 8),
+                color: AppColors.line,
+              ),
+              Flexible(
+                child: Text(
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: dateStyle,
+                ),
+              ),
+            ],
+          ),
       ],
     );
     return LayoutBuilder(
@@ -148,10 +208,41 @@ class _HomeMasthead extends StatelessWidget {
         Expanded(child: _buildTitle(context, '$_greeting，$who', date)),
         const SizedBox(width: 10),
         if (designMode)
-          TextButton(
-            onPressed: onDone,
-            style: TextButton.styleFrom(foregroundColor: AppColors.campusBlue),
-            child: const Text('完成'),
+          AppColors.isDesktop
+              ? TextButton(
+                  onPressed: onDone,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.campusBlue,
+                  ),
+                  child: const Text('完成'),
+                )
+              : M3Pressable(
+                  child: FilledButton(
+                    onPressed: onDone,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text('完成'),
+                  ),
+                )
+        else if (!AppColors.isDesktop)
+          M3Pressable(
+            child: IconButton.filledTonal(
+              tooltip: '添加卡片',
+              onPressed: onAdd,
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              style: IconButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                foregroundColor: Theme.of(
+                  context,
+                ).colorScheme.onPrimaryContainer,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(Icons.add_rounded, size: 24),
+            ),
           )
         else
           IconButton.filled(
@@ -528,13 +619,13 @@ class _DraggableCardState extends State<_DraggableCard> {
                   child: IgnorePointer(
                     child: AnimatedOpacity(
                       opacity: showDesignAffordances ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOut,
+                      duration: AppMotion.short4,
+                      curve: AppMotion.emphasized,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: AppColors.campusBlue.withValues(alpha: 0.45),
+                            color: AppColors.campusBlue.withValues(alpha: 0.55),
                             width: 1.5,
                           ),
                         ),
@@ -875,14 +966,20 @@ class _DormCard extends StatelessWidget {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.nowRed.withValues(alpha: 0.08),
+                          color: AppColors.isDesktop
+                              ? AppColors.nowRed.withValues(alpha: 0.08)
+                              : Theme.of(context).colorScheme.errorContainer,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           '电量偏低，建议尽快充值',
                           style: TextStyle(
                             fontSize: 11,
-                            color: AppColors.nowRed,
+                            color: AppColors.isDesktop
+                                ? AppColors.nowRed
+                                : Theme.of(
+                                    context,
+                                  ).colorScheme.onErrorContainer,
                           ),
                         ),
                       ),
@@ -1100,7 +1197,11 @@ class _HomeFeedCard extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.blueWash,
+                          color: AppColors.isDesktop
+                              ? AppColors.blueWash
+                              : Theme.of(
+                                  context,
+                                ).colorScheme.secondaryContainer,
                           borderRadius: BorderRadius.circular(AppRadii.pill),
                         ),
                         child: Text(
@@ -1108,7 +1209,11 @@ class _HomeFeedCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: narrow ? 10 : 11,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.campusBlue,
+                            color: AppColors.isDesktop
+                                ? AppColors.campusBlue
+                                : Theme.of(
+                                    context,
+                                  ).colorScheme.onSecondaryContainer,
                           ),
                         ),
                       ),

@@ -79,17 +79,67 @@ const _darkPalette = _Palette(
   cardShadow: Color(0x00000000),
 );
 
+/// 纯正 Material Design 3 种子色（东北大学校色蓝）。
+const Color _neuM3SeedColor = Color(0xFF0057B8);
+
+/// Material Design 3 浅色 / 深色标准 ColorScheme。
+final ColorScheme _m3LightScheme = ColorScheme.fromSeed(
+  seedColor: _neuM3SeedColor,
+  brightness: Brightness.light,
+);
+final ColorScheme _m3DarkScheme = ColorScheme.fromSeed(
+  seedColor: _neuM3SeedColor,
+  brightness: Brightness.dark,
+);
+
+_Palette _paletteFromM3(ColorScheme scheme) => _Palette(
+  campusBlue: scheme.primary,
+  campusBlueDeep: scheme.onPrimaryContainer,
+  ink: scheme.onSurface,
+  muted: scheme.onSurfaceVariant,
+  faint: scheme.outline,
+  canvas: scheme.surface,
+  line: scheme.outlineVariant,
+  lineSoft: scheme.outlineVariant.withValues(alpha: 0.6),
+  surface: scheme.surfaceContainerLow,
+  surfaceAlt: scheme.surfaceContainerHigh,
+  blueWash: scheme.secondaryContainer,
+  accent: scheme.tertiary,
+  danger: scheme.error,
+  nowRed: scheme.error,
+  cardShadow: Colors.transparent,
+);
+
+final _m3LightPalette = _paletteFromM3(_m3LightScheme);
+final _m3DarkPalette = _paletteFromM3(_m3DarkScheme);
+
 abstract final class AppColors {
   static bool _isDark = false;
+  static bool _isDesktop = false;
+
+  /// Android / Mobile 使用的纯正 Material Design 3 色彩方案。
+  static ColorScheme get m3LightScheme => _m3LightScheme;
+  static ColorScheme get m3DarkScheme => _m3DarkScheme;
+  static ColorScheme get colorScheme =>
+      _isDark ? _m3DarkScheme : _m3LightScheme;
 
   /// 当前是否处于深色模式。由 [AppColors.setDark] 在应用根组件中维护。
   static bool get isDark => _isDark;
+
+  /// 当前是否为桌面端（Windows）。由 [AppColors.setDesktop] 维护。
+  static bool get isDesktop => _isDesktop;
 
   static void setDark(bool value) {
     _isDark = value;
   }
 
-  static _Palette get _palette => _isDark ? _darkPalette : _lightPalette;
+  static void setDesktop(bool value) {
+    _isDesktop = value;
+  }
+
+  static _Palette get _palette => _isDesktop
+      ? (_isDark ? _darkPalette : _lightPalette)
+      : (_isDark ? _m3DarkPalette : _m3LightPalette);
 
   static Color get campusBlue => _palette.campusBlue;
   static Color get campusBlueDeep => _palette.campusBlueDeep;
@@ -137,9 +187,30 @@ abstract final class AppColors {
     (Color(0xFF222F3D), Color(0xFFA7BDD4)), // 黛青
   ];
 
+  /// Material Design 3 协调色调课程色板（浅色，container / onContainer 高对比配对）。
+  static const _m3LightCoursePigments = <(Color, Color)>[
+    (Color(0xFFD3E3FD), Color(0xFF041E49)), // M3 Primary Blue Tonal
+    (Color(0xFFC4EED0), Color(0xFF072711)), // M3 Green Tonal
+    (Color(0xFFE8DEF8), Color(0xFF1D192B)), // M3 Violet Tonal
+    (Color(0xFFFFDCC2), Color(0xFF2F1500)), // M3 Amber Tonal
+    (Color(0xFFC2E7FF), Color(0xFF001D35)), // M3 Cyan Tonal
+    (Color(0xFFFFD8E4), Color(0xFF31111D)), // M3 Rose Tonal
+  ];
+
+  /// Material Design 3 协调色调课程色板（深色，container / onContainer 高对比配对）。
+  static const _m3DarkCoursePigments = <(Color, Color)>[
+    (Color(0xFF0842A0), Color(0xFFD3E3FD)), // M3 Primary Blue Tonal
+    (Color(0xFF0F5223), Color(0xFFC4EED0)), // M3 Green Tonal
+    (Color(0xFF4A4458), Color(0xFFE8DEF8)), // M3 Violet Tonal
+    (Color(0xFF693B00), Color(0xFFFFDCC2)), // M3 Amber Tonal
+    (Color(0xFF004A77), Color(0xFFC2E7FF)), // M3 Cyan Tonal
+    (Color(0xFF633B48), Color(0xFFFFD8E4)), // M3 Rose Tonal
+  ];
+
   /// 当前模式下的课程色组。
-  static List<(Color, Color)> get coursePigments =>
-      _isDark ? _darkCoursePigments : _lightCoursePigments;
+  static List<(Color, Color)> get coursePigments => _isDesktop
+      ? (_isDark ? _darkCoursePigments : _lightCoursePigments)
+      : (_isDark ? _m3DarkCoursePigments : _m3LightCoursePigments);
 
   /// 按课程名稳定取一组 (背景, 墨色)。
   static (Color, Color) pigmentFor(String key) {
@@ -189,11 +260,43 @@ abstract final class AppTheme {
 
   static ThemeData get dark => forBrightness(Brightness.dark);
 
+  /// 移动端全局 Edge-to-Edge 系统栏样式（透明状态栏与小白条，关闭厂商对比度遮罩）。
+  static SystemUiOverlayStyle edgeToEdgeOverlayStyle({
+    required bool isDark,
+    bool? statusBarDarkIcons,
+  }) {
+    final darkStatus = statusBarDarkIcons ?? !isDark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: darkStatus ? Brightness.dark : Brightness.light,
+      statusBarBrightness: darkStatus ? Brightness.light : Brightness.dark,
+      systemStatusBarContrastEnforced: false,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+      systemNavigationBarContrastEnforced: false,
+    );
+  }
+
   static ThemeData forBrightness(
     Brightness brightness, {
     String? windowsFontFamily,
   }) {
     final isDark = brightness == Brightness.dark;
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    // 数字统一等宽（tabular figures）：时间、周次、电量等数值在卡片里
+    // 不会因比例数字宽度抖动。
+    const numericFeatures = <FontFeature>[FontFeature.tabularFigures()];
+
+    if (!isWindows) {
+      return _buildMobileM3Theme(
+        brightness: brightness,
+        isDark: isDark,
+        numericFeatures: numericFeatures,
+      );
+    }
+
     final palette = isDark ? _darkPalette : _lightPalette;
     final scheme = ColorScheme.fromSeed(
       seedColor: palette.campusBlue,
@@ -201,11 +304,7 @@ abstract final class AppTheme {
       surface: palette.surface,
     );
 
-    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
     final onPrimary = isDark ? const Color(0xFF08131F) : Colors.white;
-    // 数字统一等宽（tabular figures）：时间、周次、电量等数值在卡片里
-    // 不会因比例数字宽度抖动。
-    const numericFeatures = <FontFeature>[FontFeature.tabularFigures()];
 
     return ThemeData(
       useMaterial3: true,
@@ -382,6 +481,251 @@ abstract final class AppTheme {
         color: palette.campusBlue,
       ),
       dividerTheme: DividerThemeData(color: palette.line, thickness: 1),
+    );
+  }
+
+  /// 纯正 Material Design 3 移动端主题：完整语义 ColorScheme、15 档字阶、
+  /// 4/8dp 形状与间距标准、48dp 触控热区、原生预测性返回转场。
+  static ThemeData _buildMobileM3Theme({
+    required Brightness brightness,
+    required bool isDark,
+    required List<FontFeature> numericFeatures,
+  }) {
+    final scheme = isDark ? _m3DarkScheme : _m3LightScheme;
+    final base = ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+    );
+    TextStyle? withTab(TextStyle? style) =>
+        style?.copyWith(fontFeatures: numericFeatures);
+
+    final textTheme = base.textTheme.copyWith(
+      displayLarge: withTab(base.textTheme.displayLarge),
+      displayMedium: withTab(base.textTheme.displayMedium),
+      displaySmall: withTab(base.textTheme.displaySmall),
+      headlineLarge: withTab(base.textTheme.headlineLarge),
+      headlineMedium: withTab(base.textTheme.headlineMedium),
+      headlineSmall: withTab(base.textTheme.headlineSmall)?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+      titleLarge: withTab(base.textTheme.titleLarge)?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+      titleMedium: withTab(base.textTheme.titleMedium)?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+      titleSmall: withTab(base.textTheme.titleSmall),
+      bodyLarge: withTab(base.textTheme.bodyLarge),
+      bodyMedium: withTab(base.textTheme.bodyMedium),
+      bodySmall: withTab(base.textTheme.bodySmall),
+      labelLarge: withTab(base.textTheme.labelLarge)?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+      labelMedium: withTab(base.textTheme.labelMedium),
+      labelSmall: withTab(base.textTheme.labelSmall),
+    );
+
+    return base.copyWith(
+      textTheme: textTheme,
+      splashFactory: InkSparkle.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: <TargetPlatform, PageTransitionsBuilder>{
+          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        },
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        centerTitle: false,
+        systemOverlayStyle: edgeToEdgeOverlayStyle(isDark: isDark),
+        titleTextStyle: textTheme.titleLarge?.copyWith(color: scheme.onSurface),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        height: 76,
+        elevation: 0,
+        backgroundColor: scheme.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: scheme.secondaryContainer,
+        indicatorShape: const StadiumBorder(),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            size: 24,
+            color: selected
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
+          );
+        }),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return (textTheme.labelMedium ?? const TextStyle()).copyWith(
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+          );
+        }),
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          shape: const StadiumBorder(),
+          textStyle: textTheme.labelLarge,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          side: BorderSide(color: scheme.outline),
+          shape: const StadiumBorder(),
+          textStyle: textTheme.labelLarge,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: const StadiumBorder(),
+          textStyle: textTheme.labelLarge,
+        ),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        elevation: 0,
+        highlightElevation: 0,
+        backgroundColor: scheme.primaryContainer,
+        foregroundColor: scheme.onPrimaryContainer,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        side: BorderSide(color: scheme.outlineVariant),
+        selectedColor: scheme.secondaryContainer,
+        backgroundColor: scheme.surfaceContainerLow,
+        checkmarkColor: scheme.onSecondaryContainer,
+        labelStyle: textTheme.labelLarge?.copyWith(color: scheme.onSurface),
+        secondaryLabelStyle: textTheme.labelLarge?.copyWith(
+          color: scheme.onSecondaryContainer,
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: const WidgetStatePropertyAll(StadiumBorder()),
+          side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return scheme.secondaryContainer;
+            }
+            return Colors.transparent;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return scheme.onSecondaryContainer;
+            }
+            return scheme.onSurface;
+          }),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: scheme.surfaceContainerLowest,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        hintStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
+        ),
+        labelStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+        prefixIconColor: scheme.onSurfaceVariant,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.outline),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.primary, width: 2),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.error),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: scheme.error, width: 2),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        elevation: 0,
+        backgroundColor: scheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        titleTextStyle: textTheme.headlineSmall?.copyWith(
+          color: scheme.onSurface,
+        ),
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        elevation: 0,
+        showDragHandle: true,
+        backgroundColor: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        elevation: 2,
+        color: scheme.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: scheme.inverseSurface,
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onInverseSurface,
+        ),
+        actionTextColor: scheme.inversePrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.surfaceContainerHighest,
+      ),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant,
+        thickness: 1,
+        space: 1,
+      ),
+      listTileTheme: ListTileThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        iconColor: scheme.onSurfaceVariant,
+        titleTextStyle: textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
+        subtitleTextStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 }

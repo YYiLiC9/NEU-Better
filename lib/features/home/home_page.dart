@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/secondary_page_header.dart';
 import '../../app/widgets/secondary_page_title.dart';
@@ -911,8 +912,8 @@ class _HomePageState extends ConsumerState<HomePage>
       unawaited(
         _tabFade.animateTo(
           1.0,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.medium2,
+          curve: AppMotion.emphasizedDecelerate,
         ),
       );
     } else {
@@ -973,20 +974,25 @@ class _HomePageState extends ConsumerState<HomePage>
       _tabFade.value = 0.0;
       await _tabFade.animateTo(
         1.0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: AppMotion.medium2,
+        curve: AppMotion.emphasizedDecelerate,
       );
       if (!mounted) return;
     }
   }
 
   Widget _wrapTabFade(Widget child) => FadeTransition(
-    opacity: _tabFade,
+    opacity: CurvedAnimation(
+      parent: _tabFade,
+      curve: AppMotion.emphasizedDecelerate,
+    ),
     child: ScaleTransition(
-      scale: Tween<double>(
-        begin: 0.96,
-        end: 1.0,
-      ).animate(CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic)),
+      scale: Tween<double>(begin: 0.96, end: 1.0).animate(
+        CurvedAnimation(
+          parent: _tabFade,
+          curve: AppMotion.emphasizedDecelerate,
+        ),
+      ),
       child: child,
     ),
   );
@@ -1031,16 +1037,18 @@ class _HomePageState extends ConsumerState<HomePage>
     final atHomeRoot =
         ref.watch(homeSection) == _HomeSection.overview && !_designMode;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overlayStyle = SystemUiOverlayStyle(
-      statusBarColor: AppColors.canvas,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-      systemNavigationBarColor: AppColors.surface,
-      systemNavigationBarIconBrightness: isDark
-          ? Brightness.light
-          : Brightness.dark,
-      systemNavigationBarDividerColor: Colors.transparent,
-    );
+    final overlayStyle = AppColors.isDesktop
+        ? SystemUiOverlayStyle(
+            statusBarColor: AppColors.canvas,
+            statusBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor: AppColors.surface,
+            systemNavigationBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            systemNavigationBarDividerColor: Colors.transparent,
+          )
+        : AppTheme.edgeToEdgeOverlayStyle(isDark: isDark);
     return PopScope(
       canPop: atHomeRoot,
       onPopInvokedWithResult: (didPop, result) {
@@ -1052,6 +1060,7 @@ class _HomePageState extends ConsumerState<HomePage>
         child: Scaffold(
           backgroundColor: AppColors.canvas,
           body: SafeArea(
+            bottom: isWide,
             child: isWide
                 ? Column(
                     children: [
@@ -1101,10 +1110,37 @@ class _HomePageState extends ConsumerState<HomePage>
     ),
   );
 
-  /// 底部导航栏：首页 / 课表 / e码通 / 设置。
-  /// 用自绘 Row + GestureDetector，彻底去掉 NavigationBar 选中项的胶囊
-  /// 指示器与其切换动画、水波纹；只靠图标/文字变深区分当前项。
+  /// 底部导航栏：移动端遵循纯正 Material Design 3 [NavigationBar]。
   Widget _buildMobileNav(BuildContext context) {
+    if (!AppColors.isDesktop) {
+      return NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: _selectTab,
+        animationDuration: AppMotion.medium2,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: '首页',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month),
+            label: '课表',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.qr_code_2_outlined),
+            selectedIcon: Icon(Icons.qr_code_2),
+            label: 'e码通',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: '设置',
+          ),
+        ],
+      );
+    }
     const items = <(IconData, IconData, String)>[
       (Icons.home_outlined, Icons.home_rounded, '首页'),
       (Icons.calendar_month_outlined, Icons.calendar_month, '课表'),

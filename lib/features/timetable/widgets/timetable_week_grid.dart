@@ -59,12 +59,16 @@ class _WeekGrid extends StatelessWidget {
         day == now.weekday &&
         !now.isBefore(todayWeekStart) &&
         now.isBefore(todayWeekStart.add(const Duration(days: 7)));
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.line),
-        borderRadius: BorderRadius.circular(8),
+        color: isM3 ? scheme.surfaceContainerLowest : AppColors.surface,
+        border: Border.all(
+          color: isM3 ? scheme.outlineVariant : AppColors.line,
+        ),
+        borderRadius: BorderRadius.circular(isM3 ? 16 : 8),
       ),
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
@@ -595,28 +599,32 @@ class _CourseCard extends StatelessWidget {
                 waitDuration: const Duration(milliseconds: 700),
                 child: cardContent,
               );
-        return GestureDetector(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          onSecondaryTap: onSecondaryTap,
-          behavior: HitTestBehavior.opaque,
-          child: Stack(
-            children: [
-              Positioned.fill(child: card),
-              if (hasNote)
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: inkColor,
-                      shape: BoxShape.circle,
+        return M3Pressable(
+          enabled: !AppColors.isDesktop && onTap != null,
+          pressedScale: 0.955,
+          child: GestureDetector(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            onSecondaryTap: onSecondaryTap,
+            behavior: HitTestBehavior.opaque,
+            child: Stack(
+              children: [
+                Positioned.fill(child: card),
+                if (hasNote)
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: inkColor,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },

@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/windows_font_library.dart';
+import '../../app/widgets/shared_axis_switcher.dart';
 import '../../core/settings/app_font.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/storage/account_scope.dart';
@@ -419,6 +421,7 @@ class MobileSettingsPage extends ConsumerStatefulWidget {
 
 class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
   int _category = 0;
+  bool _forward = true;
 
   static const _tabs = <(IconData, String)>[
     (Icons.palette_outlined, '外观'),
@@ -427,75 +430,101 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
     (Icons.settings_outlined, '通用'),
   ];
 
+  void _selectCategory(int index) {
+    if (index == _category) return;
+    setState(() {
+      _forward = index >= _category;
+      _category = index;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+          padding: EdgeInsets.fromLTRB(20, isM3 ? 16 : 18, 20, 10),
           child: Row(
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.campusBlue.withValues(
-                    alpha: AppColors.isDark ? 0.22 : 0.10,
+              if (!isM3) ...[
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: AppColors.campusBlue.withValues(
+                      alpha: AppColors.isDark ? 0.22 : 0.10,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  borderRadius: BorderRadius.circular(10),
+                  child: Icon(
+                    Icons.settings_outlined,
+                    size: 17,
+                    color: AppColors.campusBlue,
+                  ),
                 ),
-                child: Icon(
-                  Icons.settings_outlined,
-                  size: 17,
-                  color: AppColors.campusBlue,
-                ),
-              ),
-              const SizedBox(width: 10),
+                const SizedBox(width: 10),
+              ],
               Text(
                 '设置',
-                style: TextStyle(
-                  color: AppColors.ink,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: isM3
+                    ? Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                      )
+                    : TextStyle(
+                        color: AppColors.ink,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
               ),
             ],
           ),
         ),
         SizedBox(
-          height: 44,
+          height: isM3 ? 48 : 44,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             itemCount: _tabs.length,
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, index) => _MobileSettingsTab(
               icon: _tabs[index].$1,
               label: _tabs[index].$2,
               selected: _category == index,
-              onTap: () => setState(() => _category = index),
+              onTap: () => _selectCategory(index),
             ),
           ),
         ),
         const SizedBox(height: 4),
         Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 160),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeIn,
-            layoutBuilder: (currentChild, previousChildren) => Stack(
-              alignment: Alignment.topLeft,
-              children: [...previousChildren, ?currentChild],
-            ),
-            child: ListView(
-              key: ValueKey<int>(_category),
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-              children: _buildPane(settings, controller),
-            ),
-          ),
+          child: isM3
+              ? SharedAxisSwitcher(
+                  forward: _forward,
+                  child: ListView(
+                    key: ValueKey<int>(_category),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                    children: _buildPane(settings, controller),
+                  ),
+                )
+              : AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 160),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeIn,
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    alignment: Alignment.topLeft,
+                    children: [...previousChildren, ?currentChild],
+                  ),
+                  child: ListView(
+                    key: ValueKey<int>(_category),
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                    children: _buildPane(settings, controller),
+                  ),
+                ),
         ),
       ],
     );
@@ -602,18 +631,24 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           const SizedBox(height: 28),
           SizedBox(
             width: double.infinity,
-            height: 46,
+            height: 48,
             child: OutlinedButton.icon(
               onPressed: widget.onLogout,
               icon: const Icon(Icons.logout_rounded, size: 18),
               label: const Text('退出登录'),
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.danger,
+                foregroundColor: AppColors.isDesktop
+                    ? AppColors.danger
+                    : Theme.of(context).colorScheme.error,
                 side: BorderSide(
-                  color: AppColors.danger.withValues(alpha: 0.4),
+                  color: (AppColors.isDesktop
+                          ? AppColors.danger
+                          : Theme.of(context).colorScheme.error)
+                      .withValues(alpha: 0.45),
                 ),
+                shape: AppColors.isDesktop ? null : const StadiumBorder(),
                 textStyle: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -639,6 +674,67 @@ class _MobileSettingsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!AppColors.isDesktop) {
+      final scheme = Theme.of(context).colorScheme;
+      final shape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: selected ? Colors.transparent : scheme.outlineVariant,
+        ),
+      );
+      return M3Pressable(
+        child: AnimatedContainer(
+          duration: AppMotion.short4,
+          curve: AppMotion.emphasized,
+          decoration: ShapeDecoration(
+            color: selected
+                ? scheme.secondaryContainer
+                : scheme.surfaceContainerLow,
+            shape: shape,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: shape,
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 17,
+                      color: selected
+                          ? scheme.onSecondaryContainer
+                          : scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: selected
+                            ? scheme.onSecondaryContainer
+                            : scheme.onSurfaceVariant,
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final accent = AppColors.campusBlue;
     return Material(
       color: Colors.transparent,

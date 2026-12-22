@@ -207,14 +207,15 @@ class _NotificationSettingsContentState
           style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.muted),
         ),
         const SizedBox(height: 14),
-        Container(
-          decoration: widget.borderless
+        Material(
+          color: widget.borderless ? Colors.transparent : AppColors.surface,
+          shape: widget.borderless
               ? null
-              : BoxDecoration(
-                  color: AppColors.surface,
+              : RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.line),
+                  side: BorderSide(color: AppColors.line),
                 ),
+          clipBehavior: widget.borderless ? Clip.none : Clip.antiAlias,
           child: Column(
             children: [
               for (var i = 0; i < sources.length; i++) ...[
