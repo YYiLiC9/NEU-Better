@@ -326,65 +326,15 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _campusSegmented() {
-    if (!AppColors.isDesktop) {
-      return M3SegmentedPill<String>(
-        options: [for (final campus in dormCampusNames.keys) (campus, campus)],
-        value: _campus,
-        onChanged: (campus) => _rebuild(() {
-          _campus = campus;
-          _buildingCode = null;
-          _fullCodeController.clear();
-        }),
-        height: 38,
-      );
-    }
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.canvas,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Row(
-        children: [
-          for (final campus in dormCampusNames.keys)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => _rebuild(() {
-                  _campus = campus;
-                  _buildingCode = null;
-                  _fullCodeController.clear();
-                }),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: _campus == campus
-                        ? AppColors.surface
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(7),
-                    border: _campus == campus
-                        ? Border.all(color: AppColors.line)
-                        : null,
-                  ),
-                  child: Text(
-                    campus,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: _campus == campus
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: _campus == campus
-                          ? AppColors.ink
-                          : AppColors.muted,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+    return M3SegmentedPill<String>(
+      options: [for (final campus in dormCampusNames.keys) (campus, campus)],
+      value: _campus,
+      onChanged: (campus) => _rebuild(() {
+        _campus = campus;
+        _buildingCode = null;
+        _fullCodeController.clear();
+      }),
+      height: 38,
     );
   }
 
@@ -548,31 +498,22 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _buildErrorBanner(String message) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final fg = isM3 ? scheme.onErrorContainer : AppColors.danger;
+    final fg = scheme.onErrorContainer;
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isM3 ? 14 : 12,
-        vertical: isM3 ? 12 : 10,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: isM3
-            ? scheme.errorContainer
-            : AppColors.danger.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(isM3 ? 12 : 10),
-        border: isM3
-            ? null
-            : Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: isM3 ? 18 : 16, color: fg),
-          SizedBox(width: isM3 ? 10 : 8),
+          Icon(Icons.error_outline, size: 18, color: fg),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: isM3 ? 12 : 11, color: fg),
+              style: TextStyle(fontSize: 12, color: fg),
             ),
           ),
         ],
@@ -610,20 +551,9 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _card({required Widget child}) {
-    if (!AppColors.isDesktop) {
-      return M3SurfaceCard(
-        radius: 16,
-        padding: const EdgeInsets.all(16),
-        child: child,
-      );
-    }
-    return Container(
+    return M3SurfaceCard(
+      radius: 16,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.line),
-      ),
       child: child,
     );
   }
@@ -675,23 +605,16 @@ class _Stepper36 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return Container(
       height: 36,
       padding: const EdgeInsets.all(3),
-      decoration: isM3
-          ? ShapeDecoration(
-              color: scheme.surfaceContainerLow,
-              shape: StadiumBorder(
-                side: BorderSide(color: scheme.outlineVariant),
-              ),
-            )
-          : BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: AppColors.line),
-            ),
+      decoration: ShapeDecoration(
+        color: scheme.surfaceContainerLow,
+        shape: StadiumBorder(
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

@@ -240,25 +240,15 @@ class _MobileHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return Container(
       height: double.infinity,
       width: double.infinity,
-      decoration: isM3
-          ? BoxDecoration(color: scheme.primary)
-          : const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF0B4F9C), Color(0xFF082E5C)],
-              ),
-            ),
+      decoration: BoxDecoration(color: scheme.primary),
       child: Stack(
         clipBehavior: Clip.hardEdge,
         children: [
-          if (isM3)
-            Positioned(
+          Positioned(
               left: -60,
               top: -50,
               child: Container(

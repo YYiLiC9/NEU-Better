@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/app/app.dart';
@@ -369,8 +369,33 @@ void main() {
     expect(credentials.credentials?.password, 'pw');
   });
 
-  test('secure credential store round-trips on Windows', () async {
-    final store = SecureCredentialStore();
+  test('secure credential store round-trips via secure storage channel', () async {
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final mem = <String, String>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          final args = call.arguments as Map?;
+          final key = args?['key'] as String?;
+          switch (call.method) {
+            case 'write':
+              if (key != null && args?['value'] is String) {
+                mem[key] = args!['value'] as String;
+              }
+              return null;
+            case 'read':
+              return key == null ? null : mem[key];
+            case 'delete':
+              if (key != null) mem.remove(key);
+              return null;
+            default:
+              return null;
+          }
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+    const store = SecureCredentialStore();
     const credentials = SavedCredentials(
       username: '20260001',
       password: 'probe-password',
@@ -381,7 +406,8 @@ void main() {
     expect(loaded?.username, credentials.username);
     expect(loaded?.password, credentials.password);
     await store.clear();
-  }, skip: !Platform.isWindows);
+    expect(await store.read(), isNull);
+  });
 
   test('parses yjsxk weeks and course rows', () {
     final data = YjsxkTimetableParser.parse(
@@ -448,28 +474,22 @@ void main() {
     expect(data.sessions.single.endPeriod, 2);
   });
 
-  test('app settings keep the tray icon preference across JSON', () {
+  test('app settings keep week start and tolerate legacy desktop keys', () {
     const defaults = AppSettings();
-    expect(defaults.showTrayIcon, isTrue);
-    expect(defaults.minimizeOnClose, isTrue);
-    final toggled = defaults.copyWith(
-      showTrayIcon: false,
-      minimizeOnClose: false,
-    );
-    final restored = AppSettings.fromJson(
-      jsonDecode(jsonEncode(toggled.toJson())) as Map<String, dynamic>,
-    );
-    expect(restored.showTrayIcon, isFalse);
-    expect(restored.minimizeOnClose, isFalse);
-    final missing = AppSettings.fromJson(<String, dynamic>{});
-    expect(missing.showTrayIcon, isTrue);
-    // 每周起始日：默认周一，序列化往返保真，缺失字段回退周一。
     expect(defaults.weekStart, WeekStart.monday);
     final sunday = defaults.copyWith(weekStart: WeekStart.sunday);
     final restoredSunday = AppSettings.fromJson(
       jsonDecode(jsonEncode(sunday.toJson())) as Map<String, dynamic>,
     );
     expect(restoredSunday.weekStart, WeekStart.sunday);
+    final legacy = AppSettings.fromJson(<String, dynamic>{
+      'showTrayIcon': false,
+      'minimizeOnClose': false,
+      'autoStart': true,
+      'weekStart': 'sunday',
+    });
+    expect(legacy.weekStart, WeekStart.sunday);
+    final missing = AppSettings.fromJson(<String, dynamic>{});
     expect(missing.weekStart, WeekStart.monday);
   });
 }

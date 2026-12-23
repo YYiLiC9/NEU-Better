@@ -59,16 +59,13 @@ class _WeekGrid extends StatelessWidget {
         day == now.weekday &&
         !now.isBefore(todayWeekStart) &&
         now.isBefore(todayWeekStart.add(const Duration(days: 7)));
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: isM3 ? scheme.surfaceContainerLowest : AppColors.surface,
-        border: Border.all(
-          color: isM3 ? scheme.outlineVariant : AppColors.line,
-        ),
-        borderRadius: BorderRadius.circular(isM3 ? 16 : 8),
+        color: scheme.surfaceContainerLowest,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
@@ -519,7 +516,6 @@ class _CourseCard extends StatelessWidget {
         final compact =
             constraints.maxHeight.isFinite && constraints.maxHeight < 54;
         final showRoom = session.room.trim().isNotEmpty;
-        final centered = dense || !AppColors.isDesktop;
         final padLeft = dense ? 4.5 : 8.0;
         final padRight = dense ? 4.5 : 6.0;
         final Widget cardContent = Container(
@@ -550,15 +546,12 @@ class _CourseCard extends StatelessWidget {
                 final maxW = inner.maxWidth;
                 return FittedBox(
                   fit: BoxFit.scaleDown,
-                  // 移动端文字上下左右全部居中；桌面端保持顶部水平居中。
-                  alignment: centered ? Alignment.center : Alignment.topCenter,
+                  alignment: Alignment.center,
                   child: SizedBox(
                     width: maxW,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: centered
-                          ? CrossAxisAlignment.center
-                          : CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         // 课程名：字号最大且加粗、居中；超长自然换行、完整显示。
                         SizedBox(
@@ -582,9 +575,7 @@ class _CourseCard extends StatelessWidget {
                             width: maxW,
                             child: Text(
                               session.room,
-                              textAlign: centered
-                                  ? TextAlign.center
-                                  : TextAlign.start,
+                              textAlign: TextAlign.center,
                               softWrap: true,
                               overflow: TextOverflow.clip,
                               style: TextStyle(
@@ -614,7 +605,7 @@ class _CourseCard extends StatelessWidget {
                 child: cardContent,
               );
         return M3Pressable(
-          enabled: !AppColors.isDesktop && onTap != null,
+          enabled: onTap != null,
           pressedScale: 0.955,
           child: GestureDetector(
             onTap: onTap,

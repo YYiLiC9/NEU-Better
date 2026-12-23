@@ -1,8 +1,5 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:local_notifier/local_notifier.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../core/electricity/electricity_models.dart';
@@ -25,33 +22,6 @@ abstract class ElectricityAlertChannel {
     required DormPrefs prefs,
     VoidCallback? onView,
   });
-}
-
-/// Windows 系统 toast 通知渠道（基于 local_notifier / WinToast）。
-class WindowsToastChannel implements ElectricityAlertChannel {
-  const WindowsToastChannel();
-
-  @override
-  Future<void> show({
-    required ElectricityReading reading,
-    required DormPrefs prefs,
-    VoidCallback? onView,
-  }) async {
-    try {
-      final notification = LocalNotification(
-        title: '寝室电量不足',
-        body:
-            '${reading.roomInfo} · 剩余 ${reading.rawRemain}，低于提醒线'
-            '（${prefs.alertThreshold.truncate()} 度）',
-      );
-      await notification.show().timeout(
-        const Duration(seconds: 3),
-        onTimeout: () {},
-      );
-    } catch (error) {
-      debugPrint('[elec] toast channel failed: $error');
-    }
-  }
 }
 
 /// Android 系统悬浮通知（heads-up）渠道。
@@ -159,60 +129,15 @@ class NotificationRouter {
   }
 }
 
-/// 预留：桌面右下角应用内弹窗渠道（当前为占位实现，no-op + 记日志）。
-///
-/// 设计意图：在不依赖系统通知中心、或以应用内浮层为主的场景下，由 Flutter
-/// 侧在窗口右下角绘制一个轻量提醒卡片。当前仅保留接口与参数，不实际绘制。
-class DesktopCornerPopupChannel implements ElectricityAlertChannel {
-  const DesktopCornerPopupChannel();
-
-  /// 预留：弹窗在屏幕上的停留时长。
-  static const Duration dwell = Duration(seconds: 6);
-
-  /// 预留：弹窗距屏幕右下角的边距。
-  static const EdgeInsets margin = EdgeInsets.all(24);
-
-  /// 预留：入场/退场动画时长。
-  static const Duration animation = Duration(milliseconds: 200);
-
-  @override
-  Future<void> show({
-    required ElectricityReading reading,
-    required DormPrefs prefs,
-    VoidCallback? onView,
-  }) async {
-    // 占位：暂不绘制弹窗，仅记录，便于后续接入。
-    debugPrint(
-      '[elec] desktop-corner popup channel reserved (no-op): '
-      '${reading.roomInfo}',
-    );
-  }
-}
-
-/// 寝室电量提醒的唯一出口：系统通知 + 应用内弹窗。
+/// 寝室电量提醒的唯一出口：Android 系统悬浮通知 + 应用内弹窗。
 ///
 /// 每日检查和“测试通知”按钮都走这里，保证两条路径完全一致。
 abstract final class DormAlertPresenter {
-  /// 可选的通知渠道覆盖。为空时按平台自动选择：
-  /// Windows 用 [WindowsToastChannel]，Android 用 [AndroidHeadsUpChannel]，
-  /// 其余平台用占位的 [DesktopCornerPopupChannel]。预留给未来“设置里切换通知
-  /// 方式”等配置。
+  /// 可选的通知渠道覆盖（测试用）。为空时使用 [AndroidHeadsUpChannel]。
   static ElectricityAlertChannel? channelOverride;
 
-  /// 依据平台 / 配置选择通知渠道。
-  static ElectricityAlertChannel selectChannel() {
-    final override = channelOverride;
-    if (override != null) {
-      return override;
-    }
-    if (Platform.isWindows) {
-      return const WindowsToastChannel();
-    }
-    if (Platform.isAndroid) {
-      return const AndroidHeadsUpChannel();
-    }
-    return const DesktopCornerPopupChannel();
-  }
+  static ElectricityAlertChannel selectChannel() =>
+      channelOverride ?? const AndroidHeadsUpChannel();
 
   static Future<void> present(
     BuildContext context, {

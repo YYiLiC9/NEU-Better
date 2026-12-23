@@ -1,12 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/student_identity.dart';
-import 'windows_portal_identity_client.dart';
 
 /// Fetches the authenticated student's identity from the personal portal.
 ///
@@ -115,6 +113,5 @@ class HttpPortalIdentityClient implements PortalIdentityClient {
 }
 
 final portalIdentityClientProvider = Provider<PortalIdentityClient>((ref) {
-  if (Platform.isWindows) return WindowsPortalIdentityClient();
   return HttpPortalIdentityClient();
 });

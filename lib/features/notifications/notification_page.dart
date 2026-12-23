@@ -364,61 +364,15 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
     final msgLabel = _noRead > 0 ? '消息 ($_noRead)' : '消息';
     final todoLabel = _todoTotal > 0 ? '我的待办 ($_todoTotal)' : '我的待办';
     final options = <(int, String)>[(0, msgLabel), (1, todoLabel)];
-    if (!AppColors.isDesktop) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-        child: M3SegmentedPill<int>(
-          options: options,
-          value: _tab,
-          onChanged: (value) {
-            if (_tab == value) return;
-            setState(() => _tab = value);
-          },
-        ),
-      );
-    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-      child: Row(
-        children: [
-          for (final (value, label) in options) ...[
-            if (value > 0) const SizedBox(width: 8),
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () {
-                if (_tab == value) return;
-                setState(() => _tab = value);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: _tab == value ? AppColors.blueWash : AppColors.surface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: _tab == value
-                        ? AppColors.campusBlue
-                        : AppColors.line,
-                  ),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: _tab == value
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                    color: _tab == value
-                        ? AppColors.campusBlue
-                        : AppColors.muted,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
+      child: M3SegmentedPill<int>(
+        options: options,
+        value: _tab,
+        onChanged: (value) {
+          if (_tab == value) return;
+          setState(() => _tab = value);
+        },
       ),
     );
   }

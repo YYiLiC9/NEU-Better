@@ -80,21 +80,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final scaffold = Scaffold(
       backgroundColor: AppColors.canvas,
       body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: AppColors.isDesktop
-              ? LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    AppColors.canvas,
-                    AppColors.isDark
-                        ? const Color(0xFF101A27)
-                        : AppColors.surface,
-                  ],
-                )
-              : null,
-          color: AppColors.isDesktop ? null : AppColors.canvas,
-        ),
+        decoration: BoxDecoration(color: AppColors.canvas),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 900;
@@ -199,7 +185,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
       ),
     );
-    if (isWideViewport || AppColors.isDesktop) return scaffold;
+    if (isWideViewport) return scaffold;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.edgeToEdgeOverlayStyle(
         isDark: AppColors.isDark,
@@ -215,7 +201,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     required bool busy,
     required String? message,
   }) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return Container(
       padding: EdgeInsets.fromLTRB(
@@ -224,34 +209,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         compact ? 22 : 34,
         compact ? 22 : 30,
       ),
-      decoration: isM3
-          ? ShapeDecoration(
-              color: scheme.surfaceContainerLow,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-                side: BorderSide(
-                  color: scheme.outlineVariant.withValues(alpha: 0.7),
-                ),
-              ),
-            )
-          : BoxDecoration(
-              color: AppColors.surface.withValues(
-                alpha: AppColors.isDark ? 0.98 : 0.96,
-              ),
-              borderRadius: BorderRadius.circular(compact ? 22 : 24),
-              border: Border.all(
-                color: AppColors.isDark ? AppColors.line : Colors.white,
-              ),
-              boxShadow: AppColors.isDark
-                  ? null
-                  : const [
-                      BoxShadow(
-                        color: Color(0x1A0B2E5C),
-                        blurRadius: 42,
-                        offset: Offset(0, 18),
-                      ),
-                    ],
-            ),
+      decoration: ShapeDecoration(
+        color: scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.7),
+          ),
+        ),
+      ),
       child: Form(
         key: _formKey,
         child: Column(
@@ -434,7 +400,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
             const SizedBox(height: 18),
             M3Pressable(
-              enabled: !busy && !AppColors.isDesktop,
+              enabled: !busy,
               child: SizedBox(
                 width: double.infinity,
                 height: compact ? 48 : 48,

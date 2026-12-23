@@ -24,7 +24,6 @@ class UpdateManager extends ChangeNotifier {
   int totalBytes = 0;
   String? error;
 
-  File? _windowsReady;
   Future<UpdateCheck>? _checkTask;
   Future<void>? _downloadTask;
   Future<void>? _statusTask;
@@ -35,16 +34,9 @@ class UpdateManager extends ChangeNotifier {
   bool get ready => readyVersion != null;
   bool get foregroundDownload => _downloadTask != null && !background;
 
-  final target = Platform.isAndroid
-      ? UpdateTarget.android
-      : UpdateInstaller.isSetupInstalled
-      ? UpdateTarget.windowsSetup
-      : UpdateTarget.windowsPortable;
+  final UpdateTarget target = UpdateTarget.android;
 
   UpdateAsset? get asset => info?.assets[target];
-
-  File _windowsPackage(UpdateAsset asset) =>
-      File('${UpdateService.windowsDownloadDirectory().path}\\${asset.name}');
 
   Future<UpdateCheck> check() =>
       _checkTask ??= _check().whenComplete(() => _checkTask = null);
@@ -55,15 +47,6 @@ class UpdateManager extends ChangeNotifier {
       return result;
     }
     info = result.manifest;
-    if (Platform.isWindows) {
-      final available = asset!;
-      final file = _windowsPackage(available);
-      _windowsReady = await available.verifies(file) ? file : null;
-      readyVersion = _windowsReady == null ? null : info?.version;
-      totalBytes = available.size;
-      final partial = File('${file.path}.part');
-      partialBytes = await partial.exists() ? await partial.length() : 0;
-    }
     return result;
   }
 
@@ -87,7 +70,6 @@ class UpdateManager extends ChangeNotifier {
     downloading = true;
     totalBytes = package.size;
     readyVersion = null;
-    _windowsReady = null;
     notifyListeners();
     try {
       if (Platform.isAndroid) {
@@ -103,18 +85,6 @@ class UpdateManager extends ChangeNotifier {
             await Future<void>.delayed(const Duration(milliseconds: 500));
           }
         } while (downloading);
-      } else {
-        final file = _windowsPackage(package);
-        await _service.download(
-          package,
-          file,
-          onProgress: (bytes, _) {
-            partialBytes = bytes;
-            notifyListeners();
-          },
-        );
-        _windowsReady = file;
-        readyVersion = manifest.version;
       }
     } catch (failure) {
       error = failure is PlatformException
@@ -168,24 +138,10 @@ class UpdateManager extends ChangeNotifier {
     if (!ready || _installing) return 'not_ready';
     _installing = true;
     try {
-      if (Platform.isAndroid) {
-        final result = await UpdateInstaller.installAndroid(
-          automatic: automatic,
-        );
-        await refreshAndroid();
-        return result;
-      }
-      final file = _windowsReady;
-      final available = asset;
-      if (file == null ||
-          available == null ||
-          !await available.verifies(file)) {
-        readyVersion = null;
-        _windowsReady = null;
-        return '安装包校验失败，请重新下载';
-      }
-      await UpdateInstaller.applyWindows(file, available, target);
-      return 'ok';
+      if (!Platform.isAndroid) return 'not_supported';
+      final result = await UpdateInstaller.installAndroid(automatic: automatic);
+      await refreshAndroid();
+      return result;
     } catch (failure) {
       if (Platform.isAndroid) {
         await refreshAndroid().catchError((Object error) {

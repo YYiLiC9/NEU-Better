@@ -85,10 +85,6 @@ class UpdateService {
     }
   }
 
-  static Directory windowsDownloadDirectory() => Directory(
-    '${Directory.systemTemp.path}${Platform.pathSeparator}neu_better_updates',
-  );
-
   Future<void> download(
     UpdateAsset asset,
     File target, {

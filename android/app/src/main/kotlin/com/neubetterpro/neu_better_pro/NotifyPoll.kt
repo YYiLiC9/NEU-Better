@@ -11,41 +11,115 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
-/** 「校园通知」后台轮询的持久化状态（cookie / 上次未读数 / 是否启用）。 */
+/** 「校园通知」后台轮询的持久化状态（cookie 使用 Android Keystore AES-GCM 加密）。 */
 object NotifyPollPrefs {
     private const val NAME = "neu_notify_bg"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_COOKIE = "cookie"
     private const val KEY_LAST = "last"
+    private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+    private const val KEY_ALIAS = "neu_better_notify_cookie_v1"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val ENC_PREFIX = "enc:v1:"
+    private const val GCM_TAG_BITS = 128
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
+    private fun getOrCreateKey(): SecretKey {
+        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        val existing = ks.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun encrypt(plain: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+        val ct = Base64.encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        return "$ENC_PREFIX$iv:$ct"
+    }
+
+    private fun decrypt(encoded: String): String? {
+        val body = encoded.removePrefix(ENC_PREFIX)
+        val parts = body.split(":", limit = 2)
+        if (parts.size != 2) return null
+        val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+        val ct = Base64.decode(parts[1], Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        return String(cipher.doFinal(ct), Charsets.UTF_8)
+    }
+
     fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
-    fun cookie(ctx: Context): String = prefs(ctx).getString(KEY_COOKIE, "") ?: ""
+
+    fun cookie(ctx: Context): String {
+        val stored = prefs(ctx).getString(KEY_COOKIE, "") ?: ""
+        if (stored.isEmpty()) return ""
+        if (stored.startsWith(ENC_PREFIX)) {
+            return runCatching { decrypt(stored) }.getOrNull().orEmpty()
+        }
+        // 自动迁移历史明文 cookie 为 Keystore AES-GCM 密文。
+        runCatching {
+            prefs(ctx).edit().putString(KEY_COOKIE, encrypt(stored)).apply()
+        }
+        return stored
+    }
+
     fun last(ctx: Context): Int = prefs(ctx).getInt(KEY_LAST, 0)
 
     fun save(ctx: Context, enabled: Boolean, cookie: String?, last: Int) {
+        val raw = cookie ?: ""
+        val value = if (raw.isEmpty()) {
+            ""
+        } else {
+            runCatching { encrypt(raw) }.getOrElse { error ->
+                Log.w("NEUNotify", "cookie encryption failed: $error")
+                ""
+            }
+        }
         prefs(ctx).edit()
-            .putBoolean(KEY_ENABLED, enabled)
-            .putString(KEY_COOKIE, cookie ?: "")
+            .putBoolean(KEY_ENABLED, enabled && value.isNotEmpty())
+            .putString(KEY_COOKIE, value)
             .putInt(KEY_LAST, last)
+            .apply()
+    }
+
+    fun clearCookie(ctx: Context) {
+        prefs(ctx).edit()
+            .putBoolean(KEY_ENABLED, false)
+            .remove(KEY_COOKIE)
             .apply()
     }
 
     fun setLast(ctx: Context, last: Int) {
         prefs(ctx).edit().putInt(KEY_LAST, last).apply()
-    }
-
-    fun setEnabled(ctx: Context, enabled: Boolean) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()
     }
 }
 

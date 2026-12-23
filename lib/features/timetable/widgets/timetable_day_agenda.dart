@@ -52,7 +52,6 @@ class _DayAgendaState extends State<_DayAgenda> {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final week = widget.week;
     final weekStart = widget.weekStart;
     final selectedDay = widget.selectedDay;
@@ -81,54 +80,30 @@ class _DayAgendaState extends State<_DayAgenda> {
           const SizedBox(height: 4),
         ],
         if (sessions.isEmpty && exams.isEmpty)
-          isM3
-              ? M3SurfaceCard(
-                  radius: 16,
-                  padding: const EdgeInsets.symmetric(vertical: 46),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        const M3IconBadge(
-                          icon: Icons.coffee_outlined,
-                          size: 46,
-                          iconSize: 22,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          '这一天没有安排',
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
+          M3SurfaceCard(
+            radius: 16,
+            padding: const EdgeInsets.symmetric(vertical: 46),
+            child: Center(
+              child: Column(
+                children: [
+                  const M3IconBadge(
+                    icon: Icons.coffee_outlined,
+                    size: 46,
+                    iconSize: 22,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '这一天没有安排',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                )
-              : Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border.all(color: AppColors.line),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.coffee_outlined,
-                        color: AppColors.faint,
-                        size: 26,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '这一天没有安排',
-                        style: TextStyle(color: AppColors.muted, fontSize: 11),
-                      ),
-                    ],
-                  ),
-                )
+                ],
+              ),
+            ),
+          )
         else
           for (final session in sessions) ...[
             _AgendaCard(
@@ -168,16 +143,13 @@ class _DayAgendaState extends State<_DayAgenda> {
                   active: days[index] == selectedDay,
                   onTap: () => onDayChanged(days[index]),
                 ),
-                if (index != days.length - 1) SizedBox(width: isM3 ? 8 : 6),
+                if (index != days.length - 1) const SizedBox(width: 8),
               ],
             ],
           ),
         ),
         const SizedBox(height: 12),
-        if (isM3)
-          SharedAxisSwitcher(forward: _forward, child: body)
-        else
-          body,
+        SharedAxisSwitcher(forward: _forward, child: body),
       ],
     );
   }
@@ -198,90 +170,50 @@ class _DayChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!AppColors.isDesktop) {
-      final scheme = Theme.of(context).colorScheme;
-      return M3Pressable(
-        child: GestureDetector(
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: AppMotion.short4,
-            curve: AppMotion.emphasized,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: ShapeDecoration(
-              color: active
-                  ? scheme.primaryContainer
-                  : scheme.surfaceContainerLow,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: active ? Colors.transparent : scheme.outlineVariant,
-                ),
+    final scheme = Theme.of(context).colorScheme;
+    return M3Pressable(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: AppMotion.short4,
+          curve: AppMotion.emphasized,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: ShapeDecoration(
+            color: active
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: active ? Colors.transparent : scheme.outlineVariant,
               ),
             ),
-            child: Column(
-              children: [
+          ),
+          child: Column(
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: active ? scheme.onPrimaryContainer : scheme.onSurface,
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+              if (date != null) ...[
+                const SizedBox(height: 2),
                 Text(
-                  label,
+                  _dateLabel(date!),
                   style: TextStyle(
                     color: active
-                        ? scheme.onPrimaryContainer
-                        : scheme.onSurface,
-                    fontSize: 12,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        ? scheme.onPrimaryContainer.withValues(alpha: 0.85)
+                        : scheme.onSurfaceVariant,
+                    fontSize: 10,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                if (date != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    _dateLabel(date!),
-                    style: TextStyle(
-                      color: active
-                          ? scheme.onPrimaryContainer.withValues(alpha: 0.85)
-                          : scheme.onSurfaceVariant,
-                      fontSize: 10,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
-        ),
-      );
-    }
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: active ? AppColors.campusBlue : AppColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: active ? AppColors.campusBlue : AppColors.line,
-          ),
-        ),
-        child: Column(
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                color: active ? Colors.white : AppColors.muted,
-                fontSize: 10,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-            if (date != null)
-              Text(
-                _dateLabel(date!),
-                style: TextStyle(
-                  color: active
-                      ? Colors.white.withValues(alpha: 0.8)
-                      : AppColors.faint,
-                  fontSize: 8,
-                ),
-              ),
-          ],
         ),
       ),
     );
@@ -306,8 +238,7 @@ class _AgendaCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (_, inkColor) = AppColors.pigmentFor(session.name);
-    final card = !AppColors.isDesktop
-        ? M3SurfaceCard(
+    final card = M3SurfaceCard(
             radius: 16,
             onTap: onTap,
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -385,88 +316,7 @@ class _AgendaCard extends StatelessWidget {
                 ),
               ],
             ),
-          )
-        : Container(
-      padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.line),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 78,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 开始 / 结束时间分两行，去掉中间的横杠，避免 78 宽里
-                // 折成「08:30-」/「09:15」的难读断行。
-                Text(
-                  PeriodTimes.startLabel(session.startPeriod),
-                  style: TextStyle(
-                    color: inkColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                Text(
-                  PeriodTimes.endLabel(session.endPeriod),
-                  style: TextStyle(
-                    color: inkColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${session.startPeriod}-${session.endPeriod} 节',
-                  style: TextStyle(color: AppColors.faint, fontSize: 8),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            width: 2,
-            height: 38,
-            color: inkColor.withValues(alpha: 0.28),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  session.name,
-                  softWrap: true,
-                  style: TextStyle(
-                    color: AppColors.ink,
-                    fontSize: 14.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (session.room.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    session.room,
-                    softWrap: true,
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 10,
-                      height: 1.25,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+          );
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,

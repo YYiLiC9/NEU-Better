@@ -1046,8 +1046,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   /// 手机端头部：第一行「学期 + 文字「同步」按钮」（不显示「我的课表」），
   /// 第二行把周切换 / 今天 / 周-日视图切换压到同一行。
   Widget _buildCompactHeader(BuildContext context) {
-    if (!AppColors.isDesktop) {
-      final notThisWeek = _week != _nowWeek;
+    final notThisWeek = _week != _nowWeek;
       final scheme = Theme.of(context).colorScheme;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1164,93 +1163,6 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           ),
         ],
       );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _data.termName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: AppColors.muted,
-                  fontSize: 11,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: _syncTimetable,
-              icon: const Icon(Icons.sync_rounded, size: 14),
-              label: const Text('同步'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.campusBlue,
-                side: BorderSide(color: AppColors.line),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            _WeekStepper(
-              week: _week,
-              totalWeeks: _data.totalWeeks,
-              onChanged: _changeWeek,
-              dense: true,
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton(
-              onPressed: _goToday,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.ink,
-                side: BorderSide(color: AppColors.line),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                minimumSize: const Size(0, 34),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              child: const Text('今天'),
-            ),
-            const Spacer(),
-            _ViewToggle(
-              weekView: _weekView,
-              onChanged: (value) {
-                setState(() => _weekView = value);
-                ref
-                    .read(appSettingsProvider.notifier)
-                    .setTimetableWeekView(value);
-                _persistView();
-              },
-              dense: true,
-            ),
-          ],
-        ),
-      ],
-    );
   }
 
   Widget _buildSummary() {

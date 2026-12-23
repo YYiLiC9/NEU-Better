@@ -283,9 +283,6 @@ Future<void> installUpdate(
   _message(context, '更新失败：$status');
 }
 
-void showWindowsUpdateResult(BuildContext context, String message) =>
-    _message(context, message);
-
 void _message(BuildContext context, String message) =>
     ScaffoldMessenger.maybeOf(context)
         ?.showSnackBar(SnackBar(content: Text(message)));

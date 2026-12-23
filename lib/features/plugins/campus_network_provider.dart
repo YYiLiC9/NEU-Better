@@ -14,9 +14,9 @@ final campusNetworkControllerProvider =
               state is AuthAuthenticated ? state.session.studentId : null,
         ),
       );
-      return CampusNetworkController.forPlatform(
+      return CampusNetworkController.forAndroid(
         readCredentials: ref.watch(credentialStoreProvider).read,
         account: account,
-        platform: defaultTargetPlatform,
+        supported: defaultTargetPlatform == TargetPlatform.android,
       );
     });

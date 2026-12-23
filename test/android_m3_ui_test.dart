@@ -127,7 +127,6 @@ void main() {
         addTearDown(() {
           tester.view.reset();
           AppColors.setDark(false);
-          AppColors.setDesktop(false);
           AppColors.resetMobileSchemes();
           DynamicPalette.resetForTest();
         });

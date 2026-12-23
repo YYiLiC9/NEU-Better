@@ -725,73 +725,45 @@ class _AppearanceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!AppColors.isDesktop) {
-      final scheme = Theme.of(context).colorScheme;
-      final shape = RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(
-          color: selected ? Colors.transparent : scheme.outlineVariant,
+    final scheme = Theme.of(context).colorScheme;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+      side: BorderSide(
+        color: selected ? Colors.transparent : scheme.outlineVariant,
+      ),
+    );
+    return M3Pressable(
+      child: AnimatedContainer(
+        duration: AppMotion.short4,
+        curve: AppMotion.emphasized,
+        decoration: ShapeDecoration(
+          color: selected
+              ? scheme.secondaryContainer
+              : scheme.surfaceContainerLow,
+          shape: shape,
         ),
-      );
-      return M3Pressable(
-        child: AnimatedContainer(
-          duration: AppMotion.short4,
-          curve: AppMotion.emphasized,
-          decoration: ShapeDecoration(
-            color: selected
-                ? scheme.secondaryContainer
-                : scheme.surfaceContainerLow,
-            shape: shape,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            shape: shape,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              customBorder: shape,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? scheme.onSecondaryContainer
-                        : scheme.onSurfaceVariant,
-                  ),
+        child: Material(
+          color: Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: shape,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 8,
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected
+                      ? scheme.onSecondaryContainer
+                      : scheme.onSurfaceVariant,
                 ),
               ),
-            ),
-          ),
-        ),
-      );
-    }
-    return Material(
-      color: selected
-          ? AppColors.campusBlue.withValues(alpha: 0.08)
-          : AppColors.canvas,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(
-          color: selected ? AppColors.campusBlue : AppColors.line,
-        ),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? AppColors.campusBlue : AppColors.muted,
             ),
           ),
         ),

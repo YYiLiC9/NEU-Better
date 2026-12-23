@@ -77,11 +77,9 @@ class _ThemeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final accent = isM3 ? scheme.primary : AppColors.campusBlue;
-    final card = MouseRegion(
-      cursor: SystemMouseCursors.click,
+    final accent = scheme.primary;
+    return M3Pressable(
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
@@ -89,18 +87,12 @@ class _ThemeOption extends StatelessWidget {
           curve: AppMotion.emphasized,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: isM3
-                ? (selected
-                      ? scheme.secondaryContainer
-                      : scheme.surfaceContainerLowest)
-                : (selected
-                      ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
-                      : AppColors.surface),
+            color: selected
+                ? scheme.secondaryContainer
+                : scheme.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(AppRadii.small),
             border: Border.all(
-              color: selected
-                  ? accent
-                  : (isM3 ? scheme.outlineVariant : AppColors.lineSoft),
+              color: selected ? accent : scheme.outlineVariant,
               width: 1.4,
             ),
           ),
@@ -113,7 +105,7 @@ class _ThemeOption extends StatelessWidget {
                     icon,
                     size: 18,
                     color: selected
-                        ? (isM3 ? scheme.onSecondaryContainer : accent)
+                        ? scheme.onSecondaryContainer
                         : AppColors.muted,
                   ),
                   const Spacer(),
@@ -133,7 +125,7 @@ class _ThemeOption extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: selected
-                      ? (isM3 ? scheme.onSecondaryContainer : AppColors.ink)
+                      ? scheme.onSecondaryContainer
                       : AppColors.muted,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -143,11 +135,9 @@ class _ThemeOption extends StatelessWidget {
               Text(
                 hint,
                 style: TextStyle(
-                  color: isM3
-                      ? (selected
-                            ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
-                            : scheme.onSurfaceVariant)
-                      : AppColors.muted,
+                  color: selected
+                      ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                      : scheme.onSurfaceVariant,
                   fontSize: 11,
                 ),
               ),
@@ -156,7 +146,6 @@ class _ThemeOption extends StatelessWidget {
         ),
       ),
     );
-    return isM3 ? M3Pressable(child: card) : card;
   }
 }
 
@@ -232,26 +221,14 @@ class _WeekStartSelector extends StatelessWidget {
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
-                    color: !AppColors.isDesktop
-                        ? (value == options[index].$1
-                              ? Theme.of(context).colorScheme.secondaryContainer
-                              : Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerLowest)
-                        : (value == options[index].$1
-                              ? accent.withValues(
-                                  alpha: AppColors.isDark ? 0.18 : 0.08,
-                                )
-                              : AppColors.surface),
-                    borderRadius: BorderRadius.circular(
-                      !AppColors.isDesktop ? 12 : AppRadii.control,
-                    ),
+                    color: value == options[index].$1
+                        ? Theme.of(context).colorScheme.secondaryContainer
+                        : Theme.of(context).colorScheme.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: value == options[index].$1
                           ? accent
-                          : (!AppColors.isDesktop
-                                ? Theme.of(context).colorScheme.outlineVariant
-                                : AppColors.lineSoft),
+                          : Theme.of(context).colorScheme.outlineVariant,
                       width: 1.4,
                     ),
                   ),
@@ -422,7 +399,7 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
               ),
               const SizedBox(height: 2),
               Text(
-                '长按（手机）/ 右键（电脑）课表格子可新增课程；点开课程可编辑或删除。',
+                '长按课表格子可新增课程；点开课程可编辑或删除。',
                 style: TextStyle(color: AppColors.muted, fontSize: 11),
               ),
               const SizedBox(height: 4),

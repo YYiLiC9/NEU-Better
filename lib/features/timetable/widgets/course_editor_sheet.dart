@@ -62,14 +62,7 @@ Future<CourseEditorResult?> showCourseEditor(
       ),
     );
   }
-  if (!AppColors.isDesktop) {
-    return showM3Dialog<CourseEditorResult>(context: context, builder: content);
-  }
-  return showDialog<CourseEditorResult>(
-    context: context,
-    barrierDismissible: true,
-    builder: content,
-  );
+  return showM3Dialog<CourseEditorResult>(context: context, builder: content);
 }
 
 class _CourseEditorDialog extends StatefulWidget {
@@ -233,14 +226,12 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final weeks = _weekUniverse.toList()..sort();
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: isM3 ? scheme.surfaceContainerHigh : AppColors.surface,
+      backgroundColor: scheme.surfaceContainerHigh,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isM3 ? 28 : 16),
-        side: isM3 ? BorderSide.none : BorderSide(color: AppColors.line),
+        borderRadius: BorderRadius.circular(28),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
@@ -632,7 +623,6 @@ class _WeekChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
@@ -641,26 +631,20 @@ class _WeekChip extends StatelessWidget {
         curve: AppMotion.emphasized,
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
         decoration: BoxDecoration(
-          color: isM3
-              ? (active
-                    ? scheme.secondaryContainer
-                    : scheme.surfaceContainerLow)
-              : (active ? AppColors.campusBlue : AppColors.canvas),
+          color: active
+              ? scheme.secondaryContainer
+              : scheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isM3
-                ? (active ? Colors.transparent : scheme.outlineVariant)
-                : (active ? AppColors.campusBlue : AppColors.line),
+            color: active ? Colors.transparent : scheme.outlineVariant,
           ),
         ),
         child: Text(
           '第$week周',
           style: TextStyle(
-            color: isM3
-                ? (active
-                      ? scheme.onSecondaryContainer
-                      : scheme.onSurfaceVariant)
-                : (active ? Colors.white : AppColors.muted),
+            color: active
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
             fontSize: 11,
             fontWeight: active ? FontWeight.w600 : FontWeight.w500,
           ),
@@ -683,7 +667,6 @@ class _DayPickerChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
@@ -692,26 +675,20 @@ class _DayPickerChip extends StatelessWidget {
         curve: AppMotion.emphasized,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: isM3
-              ? (active
-                    ? scheme.secondaryContainer
-                    : scheme.surfaceContainerLow)
-              : (active ? AppColors.campusBlue : AppColors.canvas),
+          color: active
+              ? scheme.secondaryContainer
+              : scheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isM3
-                ? (active ? Colors.transparent : scheme.outlineVariant)
-                : (active ? AppColors.campusBlue : AppColors.line),
+            color: active ? Colors.transparent : scheme.outlineVariant,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isM3
-                ? (active
-                      ? scheme.onSecondaryContainer
-                      : scheme.onSurfaceVariant)
-                : (active ? Colors.white : AppColors.muted),
+            color: active
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
             fontSize: 11.5,
             fontWeight: active ? FontWeight.w600 : FontWeight.w500,
           ),
@@ -734,7 +711,6 @@ class _ScopeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
@@ -743,31 +719,21 @@ class _ScopeOption extends StatelessWidget {
         curve: AppMotion.emphasized,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: isM3
-              ? (active
-                    ? scheme.secondaryContainer
-                    : scheme.surfaceContainerLow)
-              : (active
-                    ? AppColors.campusBlue.withValues(
-                        alpha: AppColors.isDark ? 0.18 : 0.08,
-                      )
-                    : AppColors.canvas),
-          borderRadius: BorderRadius.circular(isM3 ? 8 : 10),
+          color: active
+              ? scheme.secondaryContainer
+              : scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isM3
-                ? (active ? scheme.primary : scheme.outlineVariant)
-                : (active ? AppColors.campusBlue : AppColors.line),
+            color: active ? scheme.primary : scheme.outlineVariant,
             width: 1.4,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: isM3
-                ? (active
-                      ? scheme.onSecondaryContainer
-                      : scheme.onSurfaceVariant)
-                : (active ? AppColors.ink : AppColors.muted),
+            color: active
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),

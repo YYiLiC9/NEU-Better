@@ -117,7 +117,6 @@ void main() {
   tearDown(() {
     AppColors.resetMobileSchemes();
     AppColors.setDark(false);
-    AppColors.setDesktop(false);
     DynamicPalette.resetForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(dynamicChannel, null);

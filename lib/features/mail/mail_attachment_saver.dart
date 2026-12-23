@@ -126,15 +126,7 @@ Future<String> saveAttachmentStreamToDownloads({
   }
 }
 
-Directory _downloadDirectory() {
-  if (!Platform.isWindows) return Directory.systemTemp;
-  final home =
-      Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
-  if (home == null || home.isEmpty) {
-    throw const MailAttachmentSaveException('找不到用户下载目录');
-  }
-  return Directory('$home\\Downloads');
-}
+Directory _downloadDirectory() => Directory.systemTemp;
 
 Future<File> _reserveDestination(Directory directory, String name) async {
   final dot = name.lastIndexOf('.');

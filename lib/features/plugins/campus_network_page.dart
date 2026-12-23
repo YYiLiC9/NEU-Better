@@ -6,7 +6,6 @@ import '../../app/widgets/secondary_page_header.dart';
 import '../../app/widgets/secondary_page_title.dart';
 import '../../core/network/srun_portal_client.dart';
 import '../../core/platform/external_url.dart';
-import '../../core/settings/app_settings.dart';
 import 'campus_network_controller.dart';
 import 'campus_network_format.dart';
 import 'campus_network_polling.dart';
@@ -25,7 +24,6 @@ class CampusNetworkPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final network = ref.watch(campusNetworkControllerProvider);
-    final settings = ref.watch(appSettingsProvider);
     final canRefresh =
         network.supported && !network.busy && !network.refreshing;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -79,23 +77,6 @@ class CampusNetworkPage extends ConsumerWidget {
           children: [
             _StatusCard(network: network, canRefresh: canRefresh),
             ?usageArea,
-            if (network.desktop && network.supported) ...[
-              const SizedBox(height: 16),
-              _SurfaceCard(
-                child: SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  title: const Text('开机自动连接校园网'),
-                  subtitle: Text(
-                    settings.autoStart
-                        ? '应用随 Windows 启动时，自动检测线路并登录网关。'
-                        : '请先在应用设置中开启「开机自启」。',
-                  ),
-                  value: settings.campusAutoConnect,
-                  onChanged:
-                      settings.autoStart ? settings.setCampusAutoConnect : null,
-                ),
-              ),
-            ],
           ],
         ),
       ),

@@ -33,23 +33,15 @@ class _HomeMasthead extends StatelessWidget {
   }
 
   Widget _buildTitle(BuildContext context, String greeting, String date) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 600;
-    final greetingStyle = isM3
-        ? (Theme.of(context).textTheme.headlineSmall ?? const TextStyle())
-              .copyWith(
-                fontSize: compact ? 24 : 28,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
-              )
-        : TextStyle(
-            fontSize: compact ? 26 : 32,
-            height: 1.12,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.8,
-            color: AppColors.ink,
-          );
+    final greetingStyle =
+        (Theme.of(context).textTheme.headlineSmall ?? const TextStyle())
+            .copyWith(
+              fontSize: compact ? 24 : 28,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            );
     final dateStyle = TextStyle(
       fontSize: 12.5,
       fontWeight: FontWeight.w500,
@@ -67,76 +59,55 @@ class _HomeMasthead extends StatelessWidget {
           style: greetingStyle,
         ),
         const SizedBox(height: 8),
-        if (isM3)
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 4,
+              ),
+              decoration: ShapeDecoration(
+                color: scheme.surfaceContainerHigh,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: Text(
+                date,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (week != null && week! > 0)
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 4,
                 ),
                 decoration: ShapeDecoration(
-                  color: scheme.surfaceContainerHigh,
+                  color: scheme.secondaryContainer,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
                 child: Text(
-                  date,
+                  '第 $week 周',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSecondaryContainer,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
-              if (week != null && week! > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: scheme.secondaryContainer,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  child: Text(
-                    '第 $week 周',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSecondaryContainer,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-            ],
-          )
-        else
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 18,
-                height: 1.2,
-                margin: const EdgeInsets.only(right: 8),
-                color: AppColors.line,
-              ),
-              Flexible(
-                child: Text(
-                  meta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: dateStyle,
-                ),
-              ),
-            ],
-          ),
+          ],
+        ),
       ],
     );
     return LayoutBuilder(
@@ -208,25 +179,17 @@ class _HomeMasthead extends StatelessWidget {
         Expanded(child: _buildTitle(context, '$_greeting，$who', date)),
         const SizedBox(width: 10),
         if (designMode)
-          AppColors.isDesktop
-              ? TextButton(
-                  onPressed: onDone,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.campusBlue,
-                  ),
-                  child: const Text('完成'),
-                )
-              : M3Pressable(
-                  child: FilledButton(
-                    onPressed: onDone,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const Text('完成'),
-                  ),
-                )
-        else if (!AppColors.isDesktop)
+          M3Pressable(
+            child: FilledButton(
+              onPressed: onDone,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                shape: const StadiumBorder(),
+              ),
+              child: const Text('完成'),
+            ),
+          )
+        else
           M3Pressable(
             child: IconButton.filledTonal(
               tooltip: '添加卡片',
@@ -243,20 +206,6 @@ class _HomeMasthead extends StatelessWidget {
               ),
               icon: const Icon(Icons.add_rounded, size: 24),
             ),
-          )
-        else
-          IconButton.filled(
-            onPressed: onAdd,
-            tooltip: '添加卡片',
-            style: IconButton.styleFrom(
-              backgroundColor: AppColors.campusBlue,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(44, 44),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(13),
-              ),
-            ),
-            icon: const Icon(Icons.add_rounded, size: 21),
           ),
       ],
     );
@@ -857,12 +806,17 @@ class _DormCard extends StatelessWidget {
         );
         break;
       case HomeCardSize.s2x2:
-        body = FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 150,
-            child: Column(
+        body = LayoutBuilder(
+          builder: (context, constraints) {
+            final designWidth = constraints.maxWidth > 150
+                ? constraints.maxWidth
+                : 150.0;
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: designWidth,
+                child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -971,6 +925,8 @@ class _DormCard extends StatelessWidget {
               ],
             ),
           ),
+        );
+          },
         );
         break;
       case HomeCardSize.s2x4:
@@ -1129,20 +1085,16 @@ class _DormCard extends StatelessWidget {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.isDesktop
-                              ? AppColors.nowRed.withValues(alpha: 0.08)
-                              : Theme.of(context).colorScheme.errorContainer,
+                          color: Theme.of(context).colorScheme.errorContainer,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           '电量偏低，建议尽快充值',
                           style: TextStyle(
                             fontSize: 11,
-                            color: AppColors.isDesktop
-                                ? AppColors.nowRed
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.onErrorContainer,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onErrorContainer,
                           ),
                         ),
                       ),
@@ -1360,11 +1312,9 @@ class _HomeFeedCard extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.isDesktop
-                              ? AppColors.blueWash
-                              : Theme.of(
-                                  context,
-                                ).colorScheme.secondaryContainer,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.secondaryContainer,
                           borderRadius: BorderRadius.circular(AppRadii.pill),
                         ),
                         child: Text(
@@ -1372,11 +1322,9 @@ class _HomeFeedCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: narrow ? 10 : 11,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.isDesktop
-                                ? AppColors.campusBlue
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.onSecondaryContainer,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSecondaryContainer,
                           ),
                         ),
                       ),
