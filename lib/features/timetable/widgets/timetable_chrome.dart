@@ -15,15 +15,12 @@ class _WeekStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Container(
       height: 36,
       padding: EdgeInsets.symmetric(horizontal: dense ? 2 : 4),
-      decoration: ShapeDecoration(
-        color: scheme.surfaceContainerLow,
-        shape: StadiumBorder(
-          side: BorderSide(color: scheme.outlineVariant),
-        ),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -50,7 +47,7 @@ class _WeekStepper extends StatelessWidget {
                 key: ValueKey<int>(week),
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: scheme.onSurface,
+                  color: AppColors.ink,
                   fontSize: dense ? 11 : 12,
                   fontWeight: FontWeight.w600,
                   fontFeatures: const [FontFeature.tabularFigures()],

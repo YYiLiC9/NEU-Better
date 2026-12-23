@@ -42,18 +42,11 @@ extension _DormPowerCards on _DormPowerPageState {
     return _card(
       child: Row(
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.campusBlue.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              Icons.credit_card_rounded,
-              size: 20,
-              color: AppColors.campusBlue,
-            ),
+          const M3IconBadge(
+            icon: Icons.credit_card_rounded,
+            size: 40,
+            iconSize: 20,
+            radius: 12,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -119,18 +112,11 @@ extension _DormPowerCards on _DormPowerPageState {
     return _card(
       child: Row(
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.campusBlue.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              Icons.wifi_rounded,
-              size: 20,
-              color: AppColors.campusBlue,
-            ),
+          const M3IconBadge(
+            icon: Icons.wifi_rounded,
+            size: 40,
+            iconSize: 20,
+            radius: 12,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -326,15 +312,18 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _campusSegmented() {
-    return M3SegmentedPill<String>(
-      options: [for (final campus in dormCampusNames.keys) (campus, campus)],
-      value: _campus,
-      onChanged: (campus) => _rebuild(() {
-        _campus = campus;
-        _buildingCode = null;
-        _fullCodeController.clear();
-      }),
-      height: 38,
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: M3SegmentedPill<String>(
+        options: [for (final campus in dormCampusNames.keys) (campus, campus)],
+        value: _campus,
+        onChanged: (campus) => _rebuild(() {
+          _campus = campus;
+          _buildingCode = null;
+          _fullCodeController.clear();
+        }),
+        height: 38,
+      ),
     );
   }
 
@@ -532,27 +521,29 @@ extension _DormPowerCards on _DormPowerPageState {
   InputDecoration _fieldDecoration(String label) {
     return InputDecoration(
       labelText: label,
-      labelStyle: TextStyle(fontSize: 11, color: AppColors.muted),
+      labelStyle: TextStyle(fontSize: 11.5, color: AppColors.muted),
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      filled: true,
+      fillColor: AppColors.surfaceAlt,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: AppColors.line),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: AppColors.line),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: AppColors.campusBlue),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: AppColors.campusBlue, width: 1.5),
       ),
     );
   }
 
   Widget _card({required Widget child}) {
     return M3SurfaceCard(
-      radius: 16,
+      radius: 18,
       padding: const EdgeInsets.all(16),
       child: child,
     );
@@ -605,15 +596,12 @@ class _Stepper36 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Container(
       height: 36,
       padding: const EdgeInsets.all(3),
-      decoration: ShapeDecoration(
-        color: scheme.surfaceContainerLow,
-        shape: StadiumBorder(
-          side: BorderSide(color: scheme.outlineVariant),
-        ),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

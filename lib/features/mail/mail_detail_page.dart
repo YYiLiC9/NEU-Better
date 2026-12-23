@@ -133,7 +133,7 @@ class _MailDetailPageState extends State<MailDetailPage> {
             : IconButton(
                 tooltip: '返回',
                 onPressed: widget.onBack,
-                icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
               ),
         title: const Text('邮件详情', style: TextStyle(fontSize: 16)),
         actions: [

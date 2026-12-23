@@ -33,30 +33,21 @@ class _HomeMasthead extends StatelessWidget {
   }
 
   Widget _buildTitle(BuildContext context, String greeting, String date) {
-    final scheme = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 600;
-    final greetingStyle =
-        (Theme.of(context).textTheme.headlineSmall ?? const TextStyle())
-            .copyWith(
-              fontSize: compact ? 24 : 28,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurface,
-            );
-    final dateStyle = TextStyle(
-      fontSize: 12.5,
-      fontWeight: FontWeight.w500,
-      color: AppColors.muted,
-      letterSpacing: 0.1,
-    );
-    final meta = week != null && week! > 0 ? '$date · 第 $week 周' : date;
-    final labels = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           greeting,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: greetingStyle,
+          style: TextStyle(
+            fontSize: compact ? 28 : 30,
+            height: 1.18,
+            letterSpacing: -0.5,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -64,44 +55,30 @@ class _HomeMasthead extends StatelessWidget {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 4,
-              ),
-              decoration: ShapeDecoration(
-                color: scheme.surfaceContainerHigh,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: Text(
-                date,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: scheme.onSurfaceVariant,
-                ),
+            Text(
+              date,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: AppColors.muted,
               ),
             ),
             if (week != null && week! > 0)
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
+                  horizontal: 8,
+                  vertical: 2.5,
                 ),
-                decoration: ShapeDecoration(
-                  color: scheme.secondaryContainer,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                decoration: BoxDecoration(
+                  color: AppColors.blueWash,
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   '第 $week 周',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: scheme.onSecondaryContainer,
+                    color: AppColors.campusBlue,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -109,61 +86,6 @@ class _HomeMasthead extends StatelessWidget {
           ],
         ),
       ],
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final defaultStyle = DefaultTextStyle.of(context).style;
-        final bold = MediaQuery.boldTextOf(context);
-        final direction = Directionality.of(context);
-        final scaler = MediaQuery.textScalerOf(context);
-        final locale = Localizations.maybeLocaleOf(context);
-        double widthOf(String label, TextStyle style) {
-          final textStyle = defaultStyle.merge(style);
-          return TextPainter.computeWidth(
-            text: TextSpan(
-              text: label,
-              style: bold
-                  ? textStyle.copyWith(fontWeight: FontWeight.bold)
-                  : textStyle,
-            ),
-            textDirection: direction,
-            textScaler: scaler,
-            locale: locale,
-          );
-        }
-
-        final greetingWidth = widthOf(greeting, greetingStyle);
-        final dateWidth = widthOf(meta, dateStyle);
-        final textWidth = greetingWidth > dateWidth ? greetingWidth : dateWidth;
-        const gap = 10.0;
-        const endInset = 8.0;
-        final available = constraints.maxWidth - textWidth - gap - endInset;
-        if (available < 52) return labels;
-
-        final wide = constraints.maxWidth >= 560;
-        return Stack(
-          children: [
-            SizedBox(width: double.infinity, child: labels),
-            PositionedDirectional(
-              end: endInset,
-              top: 0,
-              bottom: 0,
-              width: available.clamp(52.0, wide ? 176.0 : 94.0),
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: CustomPaint(
-                    painter: _CampusLinework(
-                      AppColors.campusBlue.withValues(
-                        alpha: wide ? 0.34 : 0.22,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 
@@ -177,13 +99,14 @@ class _HomeMasthead extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: _buildTitle(context, '$_greeting，$who', date)),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         if (designMode)
           M3Pressable(
             child: FilledButton(
               onPressed: onDone,
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 shape: const StadiumBorder(),
               ),
               child: const Text('完成'),
@@ -191,69 +114,20 @@ class _HomeMasthead extends StatelessWidget {
           )
         else
           M3Pressable(
-            child: IconButton.filledTonal(
-              tooltip: '添加卡片',
-              onPressed: onAdd,
-              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-              style: IconButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                foregroundColor: Theme.of(
-                  context,
-                ).colorScheme.onPrimaryContainer,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
+            child: Material(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              child: IconButton(
+                tooltip: '添加卡片',
+                onPressed: onAdd,
+                constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+                icon: Icon(Icons.add_rounded, size: 24, color: AppColors.ink),
               ),
-              icon: const Icon(Icons.add_rounded, size: 24),
             ),
           ),
       ],
     );
   }
-}
-
-/// 从应用图标提炼出的三座山峰和两道水波。
-class _CampusLinework extends CustomPainter {
-  const _CampusLinework(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    const width = 180.0;
-    const height = 80.0;
-    final scale = (size.width / width).clamp(0.0, size.height / height);
-    canvas.save();
-    canvas.translate(size.width - width * scale, size.height - height * scale);
-    canvas.scale(scale);
-
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final outline = Path()
-      ..moveTo(4, 54)
-      ..lineTo(43, 24)
-      ..lineTo(59, 34)
-      ..lineTo(91, 7)
-      ..lineTo(116, 31)
-      ..lineTo(130, 20)
-      ..lineTo(176, 54)
-      ..moveTo(3, 62)
-      ..cubicTo(36, 48, 56, 72, 91, 62)
-      ..cubicTo(123, 51, 145, 71, 177, 59)
-      ..moveTo(20, 73)
-      ..cubicTo(43, 63, 65, 79, 95, 72)
-      ..cubicTo(120, 65, 137, 76, 160, 68);
-    canvas.drawPath(outline, paint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_CampusLinework oldDelegate) => oldDelegate.color != color;
 }
 
 // ─────────────────────────── 卡片网格 ───────────────────────────
@@ -688,30 +562,6 @@ BoxDecoration _homeCardDecoration() => BoxDecoration(
   border: Border.all(color: AppColors.line),
 );
 
-Widget _cardGlyph(String id, IconData icon, double size) {
-  if (id == 'news') {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColors.campusBlue.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(size * 0.28),
-      ),
-      child: Text(
-        '闻',
-        style: TextStyle(
-          fontSize: size * 0.62,
-          height: 1,
-          fontWeight: FontWeight.w700,
-          color: AppColors.campusBlue,
-        ),
-      ),
-    );
-  }
-  return Icon(icon, size: size, color: AppColors.muted);
-}
-
 String _formatKwh(double? value) {
   if (value == null) return '--';
   if (value == value.truncateToDouble()) return value.truncate().toString();
@@ -744,337 +594,275 @@ class _DormCard extends StatelessWidget {
     final cardColor = cardReading != null ? AppColors.ink : AppColors.muted;
     final accent = low ? AppColors.nowRed : AppColors.campusBlue;
 
-    Widget header({required double iconSize, required double titleSize}) => Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: AppColors.campusBlue.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Icon(
-            Icons.account_balance_wallet_outlined,
-            size: iconSize,
-            color: AppColors.campusBlue,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            kBalanceFeatureName,
+    Widget metricRow({
+      required IconData icon,
+      required Color iconColor,
+      required String label,
+      required String value,
+      required Color valueColor,
+      required String? unit,
+    }) {
+      return Row(
+        children: [
+          Icon(icon, size: 15, color: iconColor),
+          const SizedBox(width: 5),
+          Text(
+            label,
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            softWrap: false,
             style: TextStyle(
-              fontSize: titleSize,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.muted,
             ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      value,
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: valueColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (unit != null) ...[
+                      const SizedBox(width: 3),
+                      Text(
+                        unit,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (size == HomeCardSize.s1x1) {
+      return HomeCardSurface(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: const HomeCompactCardBody(
+            icon: Icons.account_balance_wallet_outlined,
+            title: kBalanceFeatureName,
           ),
         ),
-        Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.faint),
-      ],
-    );
+      );
+    }
 
-    Widget body;
-    switch (size) {
-      case HomeCardSize.s1x1:
-        body = FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.center,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.account_balance_wallet_outlined,
-                size: 18,
-                color: AppColors.campusBlue,
-              ),
-              const SizedBox(height: 5),
-              Text(
-                kBalanceFeatureName,
-                maxLines: 1,
-                softWrap: false,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
-              ),
-            ],
-          ),
-        );
-        break;
-      case HomeCardSize.s2x2:
-        body = LayoutBuilder(
-          builder: (context, constraints) {
-            final designWidth = constraints.maxWidth > 150
-                ? constraints.maxWidth
-                : 150.0;
-            return FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: designWidth,
-                child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                header(iconSize: 15, titleSize: 12.5),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Icon(Icons.bolt_rounded, size: 13, color: accent),
-                    const SizedBox(width: 4),
-                    Text(
-                      '电费',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const Spacer(),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          remain,
-                          style: TextStyle(
-                            fontSize: 19.5,
-                            height: 1.05,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.4,
-                            color: accent,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '度',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Divider(height: 1, color: AppColors.lineSoft),
-                ),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.credit_card_rounded,
-                      size: 13,
-                      color: AppColors.campusBlue,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '校园卡',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text(
-                                cardText,
-                                style: TextStyle(
-                                  fontSize: 19.5,
-                                  height: 1.05,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.4,
-                                  color: cardColor,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                              if (showCardUnit) ...[
-                                const SizedBox(width: 3),
-                                Text(
-                                  '元',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-          },
-        );
-        break;
-      case HomeCardSize.s2x4:
-        body = LayoutBuilder(
-          builder: (context, constraints) {
-            final designWidth = constraints.maxWidth > 320
-                ? constraints.maxWidth
-                : 320.0;
-            return FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: designWidth,
-                child: Column(
+    return HomeCardSurface(
+      onTap: onOpen,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final pad = homeCardPadding(size, constraints.maxWidth);
+          final body = size == HomeCardSize.s2x2
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    header(iconSize: 16, titleSize: 13.5),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                    const HomeCardHeader(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: kBalanceFeatureName,
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: Column(
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.bolt_rounded,
-                                      size: 13,
-                                      color: accent,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '电费',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.muted,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 5),
-                                Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.baseline,
-                                  textBaseline: TextBaseline.alphabetic,
-                                  children: [
-                                    Text(
-                                      remain,
-                                      style: TextStyle(
-                                        fontSize: 26,
-                                        height: 1.05,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: -0.6,
-                                        color: accent,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '度',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppColors.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: metricRow(
+                                icon: Icons.bolt_rounded,
+                                iconColor: accent,
+                                label: '电费',
+                                value: remain,
+                                valueColor: accent,
+                                unit: '度',
+                              ),
                             ),
                           ),
-                          Container(
-                            width: 1,
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 2,
-                            ),
+                          Divider(
+                            height: 0.6,
+                            thickness: 0.6,
                             color: AppColors.lineSoft,
                           ),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: metricRow(
+                                icon: Icons.credit_card_rounded,
+                                iconColor: AppColors.campusBlue,
+                                label: '校园卡',
+                                value: cardText,
+                                valueColor: cardColor,
+                                unit: showCardUnit ? '元' : null,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const HomeCardHeader(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: kBalanceFeatureName,
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: Center(
+                        child: IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
-                                      Icons.credit_card_rounded,
-                                      size: 13,
-                                      color: AppColors.campusBlue,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '校园卡',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.muted,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 5),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.baseline,
-                                    textBaseline: TextBaseline.alphabetic,
-                                    children: [
-                                      Text(
-                                        cardText,
-                                        style: TextStyle(
-                                          fontSize: 26,
-                                          height: 1.05,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: -0.6,
-                                          color: cardColor,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.bolt_rounded,
+                                          size: 15,
+                                          color: accent,
                                         ),
-                                      ),
-                                      if (showCardUnit) ...[
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          '电费',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: AppColors.muted,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.baseline,
+                                      textBaseline: TextBaseline.alphabetic,
+                                      children: [
+                                        Text(
+                                          remain,
+                                          style: TextStyle(
+                                            fontSize: 22,
+                                            height: 1.05,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -0.4,
+                                            color: accent,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
                                         const SizedBox(width: 4),
                                         Text(
-                                          '元',
+                                          '度',
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: 12,
                                             color: AppColors.muted,
                                           ),
                                         ),
                                       ],
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              ),
+                              Container(
+                                width: 0.6,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 2,
+                                ),
+                                color: AppColors.lineSoft,
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.credit_card_rounded,
+                                          size: 15,
+                                          color: AppColors.campusBlue,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          '校园卡',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: AppColors.muted,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.baseline,
+                                        textBaseline: TextBaseline.alphabetic,
+                                        children: [
+                                          Text(
+                                            cardText,
+                                            style: TextStyle(
+                                              fontSize: 22,
+                                              height: 1.05,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: -0.4,
+                                              color: cardColor,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                          if (showCardUnit) ...[
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              '元',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: AppColors.muted,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                     if (low) ...[
@@ -1082,7 +870,7 @@ class _DormCard extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
-                          vertical: 6,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
                           color: Theme.of(context).colorScheme.errorContainer,
@@ -1100,19 +888,9 @@ class _DormCard extends StatelessWidget {
                       ),
                     ],
                   ],
-                ),
-              ),
-            );
-          },
-        );
-        break;
-    }
-
-    return HomeCardSurface(
-      onTap: onOpen,
-      child: Padding(
-        padding: EdgeInsets.all(size == HomeCardSize.s1x1 ? 8 : 16),
-        child: body,
+                );
+          return Padding(padding: pad, child: body);
+        },
       ),
     );
   }
@@ -1235,161 +1013,122 @@ class _HomeFeedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = size == HomeCardSize.s1x1;
-    if (compact) {
+    if (size == HomeCardSize.s1x1) {
       return HomeCardSurface(
         onTap: onOpen,
         child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.center,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 18, color: AppColors.muted),
-                const SizedBox(height: 5),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          padding: const EdgeInsets.all(10),
+          child: HomeCompactCardBody(icon: icon, title: title),
         ),
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 200;
-        final pad = narrow ? 14.0 : 18.0;
-        final visible = items.take(2).toList(growable: false);
-        return HomeCardSurface(
-          onTap: onOpen,
-          child: Padding(
-            padding: EdgeInsets.all(pad),
+    return HomeCardSurface(
+      onTap: onOpen,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final pad = homeCardPadding(size, constraints.maxWidth);
+          final visible = items.take(2).toList(growable: false);
+          final compactBadge = unreadCount > 99 ? '99+' : '$unreadCount';
+          final badge = unreadCount > 0
+              ? (size == HomeCardSize.s2x2 ? compactBadge : unreadText)
+              : null;
+          return Padding(
+            padding: pad,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: narrow ? 28 : 32,
-                      height: narrow ? 28 : 32,
-                      decoration: BoxDecoration(
-                        color: AppColors.blueWash,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        icon,
-                        size: narrow ? 15 : 17,
-                        color: AppColors.campusBlue,
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: narrow ? 13.5 : 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ),
-                    if (unreadCount > 0)
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: narrow ? 7 : 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(AppRadii.pill),
-                        ),
-                        child: Text(
-                          unreadText,
-                          style: TextStyle(
-                            fontSize: narrow ? 10 : 11,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
-                          ),
-                        ),
-                      ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 17,
-                      color: AppColors.faint,
-                    ),
-                  ],
+                HomeCardHeader(
+                  icon: icon,
+                  title: title,
+                  badgeText: badge,
                 ),
-                const Spacer(),
-                if (visible.isEmpty)
-                  Text(
-                    emptyText,
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
-                  )
-                else
-                  for (var i = 0; i < visible.length; i++) ...[
-                    if (i > 0) SizedBox(height: narrow ? 10 : 14),
-                    _FeedRow(item: visible[i], narrow: narrow),
-                  ],
-                const Spacer(),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: visible.isEmpty
+                      ? Center(
+                          child: Text(
+                            emptyText,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        )
+                      : visible.length == 1
+                      ? Align(
+                          alignment: Alignment.topLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: _FeedRow(item: visible.first),
+                          ),
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: _FeedRow(item: visible[0]),
+                              ),
+                            ),
+                            Divider(
+                              height: 0.6,
+                              thickness: 0.6,
+                              color: AppColors.lineSoft,
+                            ),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: _FeedRow(item: visible[1]),
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
               ],
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
 
 class _FeedRow extends StatelessWidget {
-  const _FeedRow({required this.item, required this.narrow});
+  const _FeedRow({required this.item});
 
   final _HomeFeedItem item;
-  final bool narrow;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 6,
-          height: 6,
-          margin: EdgeInsets.only(top: narrow ? 5 : 6, right: 8),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: item.unread ? AppColors.campusBlue : Colors.transparent,
+        if (item.unread)
+          Container(
+            width: 6,
+            height: 6,
+            margin: const EdgeInsets.only(top: 5.5, right: 7),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: scheme.primary,
+            ),
           ),
-        ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 item.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: narrow ? 12 : 13.5,
-                  height: 1.35,
-                  fontWeight: item.unread ? FontWeight.w700 : FontWeight.w500,
-                  color: item.unread ? AppColors.ink : AppColors.muted,
+                  fontSize: 13,
+                  height: 1.3,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurface,
                 ),
               ),
               const SizedBox(height: 3),
@@ -1398,9 +1137,9 @@ class _FeedRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: narrow ? 10.5 : 11.5,
-                  height: 1.3,
-                  color: AppColors.faint,
+                  fontSize: 11.5,
+                  height: 1.25,
+                  color: AppColors.muted,
                 ),
               ),
             ],
@@ -1426,69 +1165,46 @@ class _PlaceholderCard extends StatelessWidget {
     final icon = info?.icon ?? Icons.widgets_outlined;
     final compact = size == HomeCardSize.s1x1;
     const subtitle = '功能开发中，敬请期待';
-    final card = Container(
-      padding: EdgeInsets.all(compact ? 8 : 16),
-      decoration: _homeCardDecoration(),
-      child: compact
-          ? FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.center,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _cardGlyph(id, icon, 18),
-                  const SizedBox(height: 5),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ],
+    return HomeCardSurface(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (compact) {
+            return Padding(
+              padding: const EdgeInsets.all(10),
+              child: HomeCompactCardBody(
+                icon: id == 'news' ? null : icon,
+                glyphText: id == 'news' ? '闻' : null,
+                title: name,
               ),
-            )
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                return FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.topLeft,
-                  child: SizedBox(
-                    width: constraints.maxWidth,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _cardGlyph(id, icon, 26),
-                        const SizedBox(height: 14),
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          subtitle,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
+            );
+          }
+          return Padding(
+            padding: homeCardPadding(size, constraints.maxWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                HomeCardHeader(
+                  icon: id == 'news' ? null : icon,
+                  glyphText: id == 'news' ? '闻' : null,
+                  title: name,
+                  showChevron: false,
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 12.5, color: AppColors.muted),
                     ),
                   ),
-                );
-              },
+                ),
+              ],
             ),
+          );
+        },
+      ),
     );
-    return card;
   }
 }
 
@@ -1505,12 +1221,12 @@ class _HomeDormDetail extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+          padding: const EdgeInsets.fromLTRB(8, 10, 16, 6),
           child: Row(
             children: [
               IconButton(
                 onPressed: onBack,
-                icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
                 color: AppColors.ink,
                 tooltip: '返回首页',
               ),
@@ -1519,7 +1235,6 @@ class _HomeDormDetail extends StatelessWidget {
             ],
           ),
         ),
-        Divider(height: 1, color: AppColors.line),
         const Expanded(child: DormPowerPage(embedded: true)),
       ],
     );

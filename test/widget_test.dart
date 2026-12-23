@@ -91,7 +91,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('登录你的校园账号'), findsOneWidget);
-    expect(find.text('NEU·Better·Pro'), findsOneWidget);
+    expect(find.text('NEU Better'), findsOneWidget);
     expect(find.text('使用学校网页登录（验证码 / 二次验证）'), findsNothing);
     expect(find.byIcon(Icons.open_in_browser_rounded), findsNothing);
   });
@@ -117,15 +117,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('自强不息　知行合一'), findsOneWidget);
-    final brand = find.text('NEU·Better·Pro');
+    final title = find.text('登录你的校园账号');
     final password = find.byType(TextFormField).last;
-    final brandTop = tester.getTopLeft(brand).dy;
+    final titleTop = tester.getTopLeft(title).dy;
     final fieldHeight = tester.getRect(password).height;
 
     await tester.showKeyboard(password);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(brand).dy, lessThan(brandTop));
+    expect(tester.getTopLeft(title).dy, lessThan(titleTop));
     expect(tester.getRect(password).height, closeTo(fieldHeight, 0.01));
     expect(password.hitTestable(), findsOneWidget);
 

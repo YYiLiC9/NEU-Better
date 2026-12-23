@@ -27,7 +27,7 @@ class SecondaryPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(8, 10, 16, 6),
       child: Row(
         children: [
           if (onBack != null) ...[
@@ -35,7 +35,7 @@ class SecondaryPageHeader extends StatelessWidget {
               tooltip: '返回',
               onPressed: onBack,
               color: AppColors.ink,
-              icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
             ),
             const SizedBox(width: 2),
           ],

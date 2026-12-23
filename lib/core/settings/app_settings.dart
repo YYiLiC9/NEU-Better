@@ -24,7 +24,7 @@ enum WeekStart { monday, sunday }
 class AppSettings {
   const AppSettings({
     this.themePreference = ThemePreference.system,
-    this.dynamicColor = true,
+    this.dynamicColor = false,
     this.paletteVariant = FlexSchemeVariant.tonalSpot,
     this.themeColorValue = 0,
     this.scheduledTheme = false,
@@ -38,7 +38,7 @@ class AppSettings {
 
   final ThemePreference themePreference;
 
-  /// 移动端是否启用 Android 12+ 系统动态取色（默认开启）。
+  /// 移动端是否启用 Android 12+ 系统动态取色（默认关闭，使用小米蓝强调色）。
   final bool dynamicColor;
 
   /// 移动端调色板生成风格（[FlexSchemeVariant]）。

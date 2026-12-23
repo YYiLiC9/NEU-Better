@@ -1043,126 +1043,138 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
   }
 
-  /// 手机端头部：第一行「学期 + 文字「同步」按钮」（不显示「我的课表」），
-  /// 第二行把周切换 / 今天 / 周-日视图切换压到同一行。
+  /// 手机端头部：MIUIX 大标题「课表」+ 学期副标 + 无描边「同步」胶囊，
+  /// 第二行无描边周切换器 / 今天 / MIUIX 分段视图切换。
   Widget _buildCompactHeader(BuildContext context) {
     final notThisWeek = _week != _nowWeek;
-      final scheme = Theme.of(context).colorScheme;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _data.termName.trim().isEmpty
-                      ? const SizedBox.shrink()
-                      : Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _data.termName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: scheme.onSurfaceVariant,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '课表',
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 26,
+                      height: 1.15,
+                      letterSpacing: -0.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (_data.termName.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      _data.termName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            M3Pressable(
+              child: Material(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _syncTimetable,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.sync_rounded,
+                          size: 16,
+                          color: AppColors.campusBlue,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          '同步',
+                          style: TextStyle(
+                            color: AppColors.campusBlue,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              M3Pressable(
-                child: FilledButton.tonalIcon(
-                  onPressed: _syncTimetable,
-                  icon: const Icon(Icons.sync_rounded, size: 17),
-                  label: const Text('同步'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: const StadiumBorder(),
-                    textStyle: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                      ],
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _WeekStepper(
-                week: _week,
-                totalWeeks: _data.totalWeeks,
-                onChanged: _changeWeek,
-                dense: true,
-              ),
-              const SizedBox(width: 6),
-              Material(
-                color: notThisWeek
-                    ? scheme.secondaryContainer
-                    : scheme.surfaceContainerLow,
-                shape: StadiumBorder(
-                  side: BorderSide(
-                    color: notThisWeek
-                        ? Colors.transparent
-                        : scheme.outlineVariant,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: _goToday,
-                  customBorder: const StadiumBorder(),
-                  child: SizedBox(
-                    height: 36,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Center(
-                        child: Text(
-                          '今天',
-                          style: TextStyle(
-                            color: notThisWeek
-                                ? scheme.onSecondaryContainer
-                                : scheme.onSurface,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            _WeekStepper(
+              week: _week,
+              totalWeeks: _data.totalWeeks,
+              onChanged: _changeWeek,
+              dense: true,
+            ),
+            const SizedBox(width: 8),
+            Material(
+              color: notThisWeek ? AppColors.blueWash : AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _goToday,
+                child: SizedBox(
+                  height: 36,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Center(
+                      child: Text(
+                        '今天',
+                        style: TextStyle(
+                          color: notThisWeek
+                              ? AppColors.campusBlue
+                              : AppColors.ink,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              const Spacer(),
-              _ViewToggle(
-                weekView: _weekView,
-                onChanged: (value) {
-                  setState(() => _weekView = value);
-                  ref
-                      .read(appSettingsProvider.notifier)
-                      .setTimetableWeekView(value);
-                  _persistView();
-                },
-                dense: true,
-              ),
-            ],
-          ),
-        ],
-      );
+            ),
+            const Spacer(),
+            _ViewToggle(
+              weekView: _weekView,
+              onChanged: (value) {
+                setState(() => _weekView = value);
+                ref
+                    .read(appSettingsProvider.notifier)
+                    .setTimetableWeekView(value);
+                _persistView();
+              },
+              dense: true,
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   Widget _buildSummary() {

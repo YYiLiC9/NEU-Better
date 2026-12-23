@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/miuix_widgets.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/update/update_service.dart';
@@ -51,29 +52,17 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
-    final scheme = Theme.of(context).colorScheme;
-
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-          child: Row(
-            children: [
-              Text(
-                '设置',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: scheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+        const MiuixLargeHeader(
+          title: '设置',
+          padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
         ),
         SizedBox(
-          height: 48,
+          height: 46,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
             itemCount: _tabs.length,
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, index) => _MobileSettingsTab(
@@ -141,9 +130,9 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           _SettingsGroupCard(
             title: '系统通知',
             icon: Icons.notifications_active_outlined,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: const NotificationSettingsContent(),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: NotificationSettingsContent(borderless: true),
             ),
           ),
         ];
@@ -202,22 +191,31 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           const SizedBox(height: 28),
           SizedBox(
             width: double.infinity,
-            height: 48,
-            child: OutlinedButton.icon(
-              onPressed: widget.onLogout,
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('退出登录'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-                side: BorderSide(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.error.withValues(alpha: 0.45),
-                ),
-                shape: const StadiumBorder(),
-                textStyle: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
+            height: 50,
+            child: Material(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: widget.onLogout,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.logout_rounded,
+                      size: 18,
+                      color: AppColors.danger,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '退出登录',
+                      style: TextStyle(
+                        color: AppColors.danger,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -244,19 +242,14 @@ class _MobileSettingsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-      side: BorderSide(
-        color: selected ? Colors.transparent : scheme.outlineVariant,
-      ),
+      borderRadius: BorderRadius.circular(12),
     );
     return M3Pressable(
       child: AnimatedContainer(
         duration: AppMotion.short4,
         curve: AppMotion.emphasized,
         decoration: ShapeDecoration(
-          color: selected
-              ? scheme.secondaryContainer
-              : scheme.surfaceContainerLow,
+          color: selected ? scheme.primary : scheme.surfaceContainerLow,
           shape: shape,
         ),
         child: Material(
@@ -276,22 +269,18 @@ class _MobileSettingsTab extends StatelessWidget {
                 children: [
                   Icon(
                     icon,
-                    size: 17,
+                    size: 16,
                     color: selected
-                        ? scheme.onSecondaryContainer
+                        ? scheme.onPrimary
                         : scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 6),
                   Text(
                     label,
                     style: TextStyle(
-                      color: selected
-                          ? scheme.onSecondaryContainer
-                          : scheme.onSurfaceVariant,
+                      color: selected ? scheme.onPrimary : scheme.onSurface,
                       fontSize: 13,
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                 ],

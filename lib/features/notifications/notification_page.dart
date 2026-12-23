@@ -480,7 +480,6 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
             ),
           ],
         ),
-        Divider(height: 1, color: AppColors.line),
         Expanded(child: body),
       ],
     );
@@ -543,7 +542,7 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
         24 + MediaQuery.paddingOf(context).bottom,
       ),
       itemCount: _items.length + (_loadingMore ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 4),
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
         if (index >= _items.length) {
           return const Padding(
@@ -607,7 +606,7 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
         24 + MediaQuery.paddingOf(context).bottom,
       ),
       itemCount: _todos.length + (_todoLoadingMore ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 4),
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
         if (index >= _todos.length) {
           return const Padding(
@@ -646,16 +645,12 @@ class _NotificationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.lineSoft),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

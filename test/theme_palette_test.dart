@@ -7,6 +7,7 @@ import 'package:material_color_utilities/palettes/tonal_palette.dart';
 import 'package:neu_better_pro/app/app.dart';
 import 'package:neu_better_pro/app/theme/app_theme.dart';
 import 'package:neu_better_pro/app/theme/theme_palette.dart';
+import 'package:neu_better_pro/app/widgets/miuix_widgets.dart';
 import 'package:neu_better_pro/core/auth/auth_session.dart';
 import 'package:neu_better_pro/core/auth/credential_store.dart';
 import 'package:neu_better_pro/core/auth/saved_credentials.dart';
@@ -124,17 +125,17 @@ void main() {
 
   test('AppSettings defaults, JSON round-trip, and fallback for palette', () {
     const defaults = AppSettings();
-    expect(defaults.dynamicColor, isTrue);
+    expect(defaults.dynamicColor, isFalse);
     expect(defaults.paletteVariant, FlexSchemeVariant.tonalSpot);
     expect(defaults.themeColorValue, 0);
 
     final custom = defaults.copyWith(
-      dynamicColor: false,
+      dynamicColor: true,
       paletteVariant: FlexSchemeVariant.vibrant,
       themeColorValue: 2,
     );
     final decoded = AppSettings.fromJson(custom.toJson());
-    expect(decoded.dynamicColor, isFalse);
+    expect(decoded.dynamicColor, isTrue);
     expect(decoded.paletteVariant, FlexSchemeVariant.vibrant);
     expect(decoded.themeColorValue, 2);
 
@@ -143,7 +144,7 @@ void main() {
       'paletteVariant': 'unknown_variant',
       'themeColorValue': -5,
     });
-    expect(fallback.dynamicColor, isTrue);
+    expect(fallback.dynamicColor, isFalse);
     expect(fallback.paletteVariant, FlexSchemeVariant.tonalSpot);
     expect(fallback.themeColorValue, 0);
   });
@@ -158,11 +159,86 @@ void main() {
     expect(dark.brightness, Brightness.dark);
     expect(light.primary, isNot(equals(dark.primary)));
     expect(light.surface, isNot(equals(dark.surface)));
-    expect(kThemeColorPresets.length, 20);
-    expect(kThemeColorPresets.first.label, '东大蓝');
-    expect(kThemeColorPresets[1].label, '默认绿');
-    expect(kThemeColorPresets[2].label, '粉红色');
+    expect(kThemeColorPresets.length, 21);
+    expect(kThemeColorPresets.first.label, '小米蓝');
+    expect(kThemeColorPresets[1].label, '东大蓝');
+    expect(kThemeColorPresets[2].label, '默认绿');
+    expect(kThemeColorPresets[3].label, '粉红色');
   });
+
+  test('buildSeedColorScheme memoizes identical inputs', () {
+    final first = buildSeedColorScheme(
+      const Color(0xFF3482FF),
+      FlexSchemeVariant.tonalSpot,
+      Brightness.light,
+    );
+    final second = buildSeedColorScheme(
+      const Color(0xFF3482FF),
+      FlexSchemeVariant.tonalSpot,
+      Brightness.light,
+    );
+    expect(identical(first, second), isTrue);
+  });
+
+  testWidgets(
+    'switching light and dark theme updates colors in place without remounting HomePage',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 844)
+        ..padding = const FakeViewPadding(top: 44, bottom: 28);
+      addTearDown(tester.view.reset);
+
+      final store = _MemorySettingsStore({
+        'autoUpdate': false,
+        'themePreference': ThemePreference.light.name,
+      });
+      final controller = AppSettingsController(
+        store: store,
+        initial: await store.read(),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appSettingsProvider.overrideWith((_) => controller),
+            homePluginServiceProvider.overrideWithValue(_LocalPluginService()),
+            sessionStoreProvider.overrideWithValue(
+              _TestSessionStore(_sampleSession()),
+            ),
+            credentialStoreProvider.overrideWithValue(_TestCredentialStore()),
+          ],
+          child: const NeuBetterApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final initialHomeState = tester.state(find.byType(HomePage));
+      expect(AppColors.isDark, isFalse);
+
+      // 切换到深色：HomePage State 实例必须保持不变（无卸载重挂载），且配色立即切换。
+      controller.setThemePreference(ThemePreference.dark);
+      await tester.pump();
+      expect(identical(tester.state(find.byType(HomePage)), initialHomeState), isTrue);
+      expect(AppColors.isDark, isTrue);
+      expect(
+        Theme.of(tester.element(find.byType(MiuixBottomNavBar))).colorScheme.surface,
+        const Color(0xFF000000),
+      );
+
+      // 切回浅色：同样保持同一 State 实例。
+      controller.setThemePreference(ThemePreference.light);
+      await tester.pump();
+      expect(identical(tester.state(find.byType(HomePage)), initialHomeState), isTrue);
+      expect(AppColors.isDark, isFalse);
+      expect(
+        Theme.of(tester.element(find.byType(MiuixBottomNavBar))).colorScheme.surface,
+        const Color(0xFFF7F7F7),
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
 
   testWidgets(
     'Android applies dynamic wallpaper palette by default and switches styles/colors',
@@ -210,22 +286,41 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 默认动态取色生效：应用主题主色应与壁纸 CorePalette 一致。
-      final navContext = tester.element(find.byType(NavigationBar));
-      expect(Theme.of(navContext).colorScheme.primary, expectedDynamicLight.primary);
-      expect(AppColors.campusBlue, expectedDynamicLight.primary);
+      // 默认关闭动态取色，使用小米蓝强调色 + 纯净 MIUIX 中性背景。
+      final navContext = tester.element(find.byType(MiuixBottomNavBar));
+      expect(Theme.of(navContext).colorScheme.primary, const Color(0xFF3482FF));
+      expect(Theme.of(navContext).colorScheme.surface, const Color(0xFFF7F7F7));
+      expect(
+        Theme.of(navContext).colorScheme.surfaceContainerLow,
+        const Color(0xFFFFFFFF),
+      );
+      expect(AppColors.campusBlue, const Color(0xFF3482FF));
 
-      // 进入「设置」页。
+      // 进入「设置」页，验证开关初始关闭，且可开启壁纸动态取色（仅改强调色）。
       await tester.tap(find.text('设置'));
       await tester.pumpAndSettle();
       expect(find.text('动态取色'), findsOneWidget);
       expect(find.text('调色板风格'), findsOneWidget);
-      expect(find.text('已启用 · 跟随系统壁纸主题色'), findsOneWidget);
+      await tester.tap(find.text('动态取色'));
+      await tester.pumpAndSettle();
+      expect(controller.dynamicColor, isTrue);
+      expect(find.text('已启用 · 提取壁纸强调色（保持 MIUIX 纯净背景）'), findsOneWidget);
+      final dynContext = tester.element(find.byType(ThemePaletteSection));
+      expect(
+        Theme.of(dynContext).colorScheme.primary,
+        expectedDynamicLight.primary,
+      );
+      expect(Theme.of(dynContext).colorScheme.surface, const Color(0xFFF7F7F7));
+      expect(
+        Theme.of(dynContext).colorScheme.surfaceContainerLow,
+        const Color(0xFFFFFFFF),
+      );
 
-      // 关闭「动态取色」，展开 PiliPlus 内置主题色与调色板风格。
+      // 关闭「动态取色」，展开内置主题色与调色板风格。
       await tester.tap(find.text('动态取色'));
       await tester.pumpAndSettle();
       expect(controller.dynamicColor, isFalse);
+      expect(find.text('小米蓝'), findsOneWidget);
       expect(find.text('东大蓝'), findsOneWidget);
       expect(find.text('默认绿'), findsOneWidget);
       expect(find.text('粉红色'), findsOneWidget);
@@ -245,9 +340,12 @@ void main() {
       await tester.ensureVisible(pinkSwatch);
       await tester.tap(pinkSwatch);
       await tester.pumpAndSettle();
-      final expectedPink = buildSeedColorScheme(
-        kThemeColorPresets[2].color,
-        FlexSchemeVariant.vibrant,
+      final expectedPink = applyMiuixNeutralSurfaces(
+        buildSeedColorScheme(
+          kThemeColorPresets[3].color,
+          FlexSchemeVariant.vibrant,
+          Brightness.light,
+        ),
         Brightness.light,
       );
       final settingsContext = tester.element(find.byType(ThemePaletteSection));
@@ -264,9 +362,12 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('确定'));
       await tester.pumpAndSettle();
-      final expectedCustom = buildSeedColorScheme(
-        const Color(0xFF00AA88),
-        FlexSchemeVariant.vibrant,
+      final expectedCustom = applyMiuixNeutralSurfaces(
+        buildSeedColorScheme(
+          const Color(0xFF00AA88),
+          FlexSchemeVariant.vibrant,
+          Brightness.light,
+        ),
         Brightness.light,
       );
       expect(controller.themeColorValue, 0xFF00AA88);

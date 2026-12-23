@@ -14,10 +14,16 @@ class _ExamColors {
 }
 
 class _ExamCard extends StatelessWidget {
-  const _ExamCard({required this.exam, this.compact = false, this.onTap});
+  const _ExamCard({
+    required this.exam,
+    this.compact = false,
+    this.dense = false,
+    this.onTap,
+  });
 
   final ExamEntry exam;
   final bool compact;
+  final bool dense;
   final VoidCallback? onTap;
 
   TextStyle _timeStyle(double size) => TextStyle(
@@ -38,7 +44,7 @@ class _ExamCard extends StatelessWidget {
     ].join(' · ');
     final typeLabel = exam.type.trim().isEmpty ? '考试' : exam.type.trim();
     final card = ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(compact && dense ? 10 : 8),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // 周视图用 Positioned 给了固定高度，Stack 必须撑满这格；
@@ -50,9 +56,9 @@ class _ExamCard extends StatelessWidget {
             children: [
               Container(
                 padding: EdgeInsets.fromLTRB(
-                  compact ? 6 : 13,
-                  compact ? 4 : 11,
-                  compact ? 5 : 13,
+                  compact ? (dense ? 4.5 : 6) : 13,
+                  compact ? 6 : 11,
+                  compact ? (dense ? 4.5 : 6) : 13,
                   compact ? 3 : 11,
                 ),
                 decoration: BoxDecoration(color: _ExamColors.background),
@@ -67,11 +73,11 @@ class _ExamCard extends StatelessWidget {
                               (constraints.maxWidth / 3.2).clamp(7.0, 11.0);
                           return FittedBox(
                             fit: BoxFit.scaleDown,
-                            alignment: Alignment.topLeft,
+                            alignment: Alignment.center,
                             child: SizedBox(
                               width: constraints.maxWidth,
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.center,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   SizedBox(
@@ -92,36 +98,48 @@ class _ExamCard extends StatelessWidget {
                                   ),
                                   if (exam.startTime != null) ...[
                                     const SizedBox(height: 2),
-                                    Text(
-                                      exam.startTime!,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      overflow: TextOverflow.clip,
-                                      style: _timeStyle(8),
-                                    ),
-                                    if (exam.endTime != null &&
-                                        exam.endTime!.isNotEmpty)
-                                      Text(
-                                        exam.endTime!,
+                                    SizedBox(
+                                      width: constraints.maxWidth,
+                                      child: Text(
+                                        exam.startTime!,
+                                        textAlign: TextAlign.center,
                                         maxLines: 1,
                                         softWrap: false,
                                         overflow: TextOverflow.clip,
                                         style: _timeStyle(8),
                                       ),
+                                    ),
+                                    if (exam.endTime != null &&
+                                        exam.endTime!.isNotEmpty)
+                                      SizedBox(
+                                        width: constraints.maxWidth,
+                                        child: Text(
+                                          exam.endTime!,
+                                          textAlign: TextAlign.center,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          overflow: TextOverflow.clip,
+                                          style: _timeStyle(8),
+                                        ),
+                                      ),
                                   ],
                                   if (detail.isNotEmpty) ...[
                                     const SizedBox(height: 1),
-                                    Text(
-                                      detail,
-                                      maxLines: 2,
-                                      softWrap: true,
-                                      overflow: TextOverflow.clip,
-                                      style: TextStyle(
-                                        color: _ExamColors.accent.withValues(
-                                          alpha: 0.78,
+                                    SizedBox(
+                                      width: constraints.maxWidth,
+                                      child: Text(
+                                        detail,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        softWrap: true,
+                                        overflow: TextOverflow.clip,
+                                        style: TextStyle(
+                                          color: _ExamColors.accent.withValues(
+                                            alpha: 0.78,
+                                          ),
+                                          fontSize: 8,
+                                          height: 1.2,
                                         ),
-                                        fontSize: 8,
-                                        height: 1.2,
                                       ),
                                     ),
                                   ],

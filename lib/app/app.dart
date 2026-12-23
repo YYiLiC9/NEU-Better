@@ -11,7 +11,6 @@ import '../core/update/update_installer.dart';
 import '../core/update/update_manager.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/auth_gate.dart';
-import 'theme/app_motion.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_palette.dart';
 
@@ -29,7 +28,10 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     with WidgetsBindingObserver {
   final UpdateManager _updates = UpdateManager.instance;
   final GlobalKey _authGateKey = GlobalKey();
-  String? _lastPaletteSignature;
+  String? _lastThemeSignature;
+  String? _cachedThemeDataKey;
+  ThemeData? _cachedLightTheme;
+  ThemeData? _cachedDarkTheme;
 
   @override
   void initState() {
@@ -44,6 +46,16 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     controller.updatePlatformBrightness(
       WidgetsBinding.instance.platformDispatcher.platformBrightness,
     );
+    _lastThemeSignature = _syncThemeTokens(controller);
+    ref.listenManual(appSettingsProvider, (_, settings) {
+      final sig = _syncThemeTokens(settings);
+      if (_lastThemeSignature != null && _lastThemeSignature != sig) {
+        _lastThemeSignature = sig;
+        // 在下一帧 build 前同步标记子树为脏，使所有读取静态 AppColors 的
+        // 组件（含 const 组件）在同一帧内直接刷新，不再卸载重挂载整个应用。
+        _markSubtreeNeedsBuild();
+      }
+    });
     if (defaultTargetPlatform == TargetPlatform.android) {
       unawaited(_refreshDynamicPalette());
     }
@@ -116,6 +128,24 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
         );
   }
 
+  String _syncThemeTokens(AppSettingsController settings) {
+    final isDark = settings.isDarkNow;
+    AppColors.setDark(isDark);
+    final mobileSchemes = resolveMobileSchemes(
+      dynamicColor: settings.dynamicColor,
+      variant: settings.paletteVariant,
+      themeColorValue: settings.themeColorValue,
+    );
+    AppColors.setMobileSchemes(mobileSchemes.light, mobileSchemes.dark);
+    return '$isDark-'
+        '${mobileSchemes.light.primary.toARGB32()}-'
+        '${mobileSchemes.dark.primary.toARGB32()}-'
+        '${settings.dynamicColor}-'
+        '${settings.paletteVariant.name}-'
+        '${settings.themeColorValue}-'
+        '${DynamicPalette.version}';
+  }
+
   Future<void> _refreshDynamicPalette({bool force = false}) async {
     final prevVersion = DynamicPalette.version;
     final prevSupported = DynamicPalette.isSupported;
@@ -127,6 +157,9 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     if (!mounted) return;
     if (DynamicPalette.version != prevVersion ||
         DynamicPalette.isSupported != prevSupported) {
+      final sig = _syncThemeTokens(ref.read(appSettingsProvider));
+      _lastThemeSignature = sig;
+      _markSubtreeNeedsBuild();
       setState(() {});
     }
   }
@@ -135,12 +168,16 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     final root = _authGateKey.currentContext;
     if (root is! Element || !root.mounted) return;
     void visitor(Element element) {
-      element.markNeedsBuild();
+      if (element is ComponentElement) {
+        element.markNeedsBuild();
+      }
       element.visitChildren(visitor);
     }
 
     root.visitChildren(visitor);
-    root.markNeedsBuild();
+    if (root is ComponentElement) {
+      root.markNeedsBuild();
+    }
   }
 
   @override
@@ -164,57 +201,46 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
     final isDark = settings.isDarkNow;
-    AppColors.setDark(isDark);
-    final mobileSchemes = resolveMobileSchemes(
-      dynamicColor: settings.dynamicColor,
-      variant: settings.paletteVariant,
-      themeColorValue: settings.themeColorValue,
-    );
-    AppColors.setMobileSchemes(mobileSchemes.light, mobileSchemes.dark);
-    final paletteSignature =
-        '${mobileSchemes.light.primary.toARGB32()}-'
-        '${mobileSchemes.dark.primary.toARGB32()}-'
+    final sig = _syncThemeTokens(settings);
+    _lastThemeSignature = sig;
+    final themeDataKey =
         '${settings.dynamicColor}-'
-        '${settings.paletteVariant.name}-'
+        '${settings.paletteVariant.index}-'
         '${settings.themeColorValue}-'
         '${DynamicPalette.version}';
-    if (_lastPaletteSignature != null &&
-        _lastPaletteSignature != paletteSignature) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _markSubtreeNeedsBuild(),
+    if (_cachedThemeDataKey != themeDataKey ||
+        _cachedLightTheme == null ||
+        _cachedDarkTheme == null) {
+      _cachedThemeDataKey = themeDataKey;
+      _cachedLightTheme = AppTheme.forBrightness(
+        Brightness.light,
+        mobileColorScheme: AppColors.m3LightScheme,
+      );
+      _cachedDarkTheme = AppTheme.forBrightness(
+        Brightness.dark,
+        mobileColorScheme: AppColors.m3DarkScheme,
       );
     }
-    _lastPaletteSignature = paletteSignature;
 
     return MaterialApp(
       navigatorKey: _rootNavigatorKey,
       title: 'NEU Better',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.forBrightness(
-        Brightness.light,
-        mobileColorScheme: mobileSchemes.light,
-      ),
-      darkTheme: AppTheme.forBrightness(
-        Brightness.dark,
-        mobileColorScheme: mobileSchemes.dark,
-      ),
+      theme: _cachedLightTheme,
+      darkTheme: _cachedDarkTheme,
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-      themeAnimationDuration: AppMotion.medium2,
-      themeAnimationCurve: AppMotion.emphasized,
+      // 关闭全局 300ms ThemeData.lerp 动画：避免切换主题/动态取色时
+      // 对全部已挂载标签页连续插值重建十几到几十帧；局部控件仍保留丝滑过渡。
+      themeAnimationDuration: Duration.zero,
       builder: (context, child) {
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: AppTheme.edgeToEdgeOverlayStyle(isDark: isDark),
           child: child!,
         );
       },
-      // 界面取色走 AppColors 静态令牌（不是 Theme.of），而大量子树以 const
-      // 实例化——明暗切换时 Element 因 widget identical 被跳过，烘焙在
-      // build 里的旧颜色不会刷新。用随明暗变化的 key 强制重挂载根子树，
-      // 让所有静态取色重新求值。
-      home: KeyedSubtree(
-        key: ValueKey<String>('root-$isDark'),
-        child: KeyedSubtree(key: _authGateKey, child: const AuthGate()),
-      ),
+      // 保留固定 Key：明暗切换与调色板切换均通过 _markSubtreeNeedsBuild
+      // 在单帧内原地刷新，不再销毁/重建 HomePage 及全部缓存与轮询器。
+      home: KeyedSubtree(key: _authGateKey, child: const AuthGate()),
     );
   }
 }

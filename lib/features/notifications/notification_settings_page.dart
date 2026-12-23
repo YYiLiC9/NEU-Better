@@ -212,15 +212,19 @@ class _NotificationSettingsContentState
           shape: widget.borderless
               ? null
               : RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: AppColors.line),
+                  borderRadius: BorderRadius.circular(18),
                 ),
           clipBehavior: widget.borderless ? Clip.none : Clip.antiAlias,
           child: Column(
             children: [
               for (var i = 0; i < sources.length; i++) ...[
-                if (i > 0 && !widget.borderless)
-                  Divider(height: 1, color: AppColors.line),
+                if (i > 0)
+                  Divider(
+                    height: 0.6,
+                    thickness: 0.6,
+                    indent: 56,
+                    color: AppColors.lineSoft,
+                  ),
                 SwitchListTile.adaptive(
                   value: controller.notifyEnabled(sources[i].key),
                   onChanged: (value) =>

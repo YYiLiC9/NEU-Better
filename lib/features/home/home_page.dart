@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/miuix_widgets.dart';
 import '../../app/widgets/secondary_page_header.dart';
 import '../../app/widgets/secondary_page_title.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
@@ -1098,31 +1099,30 @@ class _HomePageState extends ConsumerState<HomePage>
     ),
   );
 
-  /// 底部导航栏：遵循纯正 Material Design 3 [NavigationBar]。
+  /// 底部导航栏：HyperOS / MIUIX 极简底栏。
   Widget _buildMobileNav(BuildContext context) {
-    return NavigationBar(
+    return MiuixBottomNavBar(
       selectedIndex: _tab,
       onDestinationSelected: _selectTab,
-      animationDuration: AppMotion.medium2,
       destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded),
+        MiuixBottomNavDestination(
+          icon: Icons.home_outlined,
+          selectedIcon: Icons.home_rounded,
           label: '首页',
         ),
-        NavigationDestination(
-          icon: Icon(Icons.calendar_month_outlined),
-          selectedIcon: Icon(Icons.calendar_month),
+        MiuixBottomNavDestination(
+          icon: Icons.calendar_month_outlined,
+          selectedIcon: Icons.calendar_month_rounded,
           label: '课表',
         ),
-        NavigationDestination(
-          icon: Icon(Icons.qr_code_2_outlined),
-          selectedIcon: Icon(Icons.qr_code_2),
+        MiuixBottomNavDestination(
+          icon: Icons.qr_code_2_outlined,
+          selectedIcon: Icons.qr_code_2_rounded,
           label: 'e码通',
         ),
-        NavigationDestination(
-          icon: Icon(Icons.settings_outlined),
-          selectedIcon: Icon(Icons.settings),
+        MiuixBottomNavDestination(
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings_rounded,
           label: '设置',
         ),
       ],
@@ -1430,17 +1430,12 @@ class _HomePageState extends ConsumerState<HomePage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
+              Padding(
                 padding: EdgeInsets.fromLTRB(
-                  isWide ? 24 : 18,
-                  isWide ? 22 : 18,
-                  isWide ? 20 : 14,
-                  isWide ? 22 : 18,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.blueWash,
-                  borderRadius: BorderRadius.circular(AppRadii.card),
-                  border: Border.all(color: AppColors.line),
+                  isWide ? 4 : 2,
+                  isWide ? 4 : 4,
+                  isWide ? 4 : 2,
+                  0,
                 ),
                 child: _HomeMasthead(
                   accountLabel: widget.session.accountLabel,

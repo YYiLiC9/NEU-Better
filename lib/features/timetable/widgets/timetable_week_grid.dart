@@ -59,13 +59,11 @@ class _WeekGrid extends StatelessWidget {
         day == now.weekday &&
         !now.isBefore(todayWeekStart) &&
         now.isBefore(todayWeekStart.add(const Duration(days: 7)));
-    final scheme = Theme.of(context).colorScheme;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
@@ -232,7 +230,7 @@ class _BreakBand extends StatelessWidget {
       decoration: BoxDecoration(
         color: bandColor,
         border: Border.symmetric(
-          horizontal: BorderSide(color: AppColors.line.withValues(alpha: 0.6)),
+          horizontal: BorderSide(color: AppColors.lineSoft, width: 0.5),
         ),
       ),
       alignment: Alignment.center,
@@ -271,7 +269,7 @@ class _DayHeader extends StatelessWidget {
                 alpha: AppColors.isDark ? 0.14 : 0.08,
               )
             : null,
-        border: Border(left: BorderSide(color: AppColors.line)),
+        border: Border(left: BorderSide(color: AppColors.lineSoft, width: 0.5)),
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -364,10 +362,10 @@ class _DayColumn extends StatelessWidget {
       decoration: BoxDecoration(
         color: isToday
             ? AppColors.campusBlue.withValues(
-                alpha: AppColors.isDark ? 0.18 : 0.10,
+                alpha: AppColors.isDark ? 0.18 : 0.08,
               )
             : null,
-        border: Border(left: BorderSide(color: AppColors.line)),
+        border: Border(left: BorderSide(color: AppColors.lineSoft, width: 0.5)),
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -469,7 +467,8 @@ class _DayColumn extends StatelessWidget {
     );
     final top = _slotTopFor(slotHeight, startPeriod) + 3;
     final cardHeight =
-        _slotSpanHeightFor(slotHeight, startPeriod, endPeriod) - 6;
+        _slotSpanHeightFor(slotHeight, startPeriod, endPeriod) -
+        (dense ? 4 : 6);
     var safeTop = top;
     if (safeTop < 4) safeTop = 4;
     if (safeTop + cardHeight > gridHeight) {
@@ -477,12 +476,13 @@ class _DayColumn extends StatelessWidget {
     }
     return Positioned(
       top: safeTop,
-      left: 4,
-      right: 4,
+      left: dense ? 2 : 4,
+      right: dense ? 2 : 4,
       height: cardHeight,
       child: _ExamCard(
         exam: exam,
         compact: true,
+        dense: dense,
         onTap: onOpenExam == null ? null : () => onOpenExam!(exam),
       ),
     );
@@ -528,14 +528,8 @@ class _CourseCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: tint,
               borderRadius: BorderRadius.circular(dense ? 10 : 8),
-              // 手机端（dense）去掉左侧 3px 深色竖条，改用与底色同系的极淡
-              // 1px 描边；桌面端保持原有的深色左边条。
               border: dense
-                  ? Border.all(
-                      color: inkColor.withValues(
-                        alpha: AppColors.isDark ? 0.16 : 0.10,
-                      ),
-                    )
+                  ? null
                   : Border(left: BorderSide(color: inkColor, width: 3)),
             ),
             // 课名 / 地点 / 教师都【完整显示】：不再用省略号，允许换行；

@@ -184,9 +184,9 @@ class HomeCardGallery extends StatelessWidget {
             _addedButton()
           else
             _primaryAddButton(onPressed: () => onAdd(info.id)),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           SizedBox(
-            width: 64,
+            width: 54,
             // 常驻内置插件不可卸载：删除按钮恒置灰。
             child: onDeleteBuiltin != null
                 ? _deleteAction(null, key: ValueKey('delete-builtin-${info.id}'))
@@ -217,7 +217,7 @@ class HomeCardGallery extends StatelessWidget {
         description: '${manifest.description} · 已下架',
         trailing: _actionColumns(
           SizedBox(
-            width: 96,
+            width: 68,
             child: Text(
               '已下架',
               textAlign: TextAlign.center,
@@ -254,10 +254,10 @@ class HomeCardGallery extends StatelessWidget {
               label: '更新',
               onPressed: () => onUpdate?.call(manifest),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
           ],
           SizedBox(
-            width: 64,
+            width: 54,
             child: onDeletePlugin != null
                 ? _deleteAction(
                     () => _confirmUninstall(context, manifest),
@@ -280,21 +280,21 @@ class HomeCardGallery extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            width: 96,
+            width: 68,
             child: Text(
               '需更新App',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppColors.faint),
             ),
           ),
-          const SizedBox(width: 8),
-          const SizedBox(width: 64),
+          const SizedBox(width: 6),
+          const SizedBox(width: 54),
         ],
       );
     } else if (progress != null) {
       trailing = _actionColumns(
         SizedBox(
-          width: 96,
+          width: 68,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -404,19 +404,23 @@ Widget _actionColumns(Widget primary, {Widget? delete}) {
     mainAxisSize: MainAxisSize.min,
     children: [
       primary,
-      const SizedBox(width: 8),
-      SizedBox(width: 64, child: delete ?? const SizedBox.shrink()),
+      const SizedBox(width: 6),
+      SizedBox(width: 54, child: delete ?? const SizedBox.shrink()),
     ],
   );
 }
 
 Widget _actionButton({required String label, VoidCallback? onPressed}) {
   return SizedBox(
-    width: 96,
-    height: 40,
+    width: 68,
+    height: 34,
     child: FilledButton(
       onPressed: onPressed,
-      style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+      style: FilledButton.styleFrom(
+        padding: EdgeInsets.zero,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
       child: Text(label),
     ),
   );
@@ -424,22 +428,31 @@ Widget _actionButton({required String label, VoidCallback? onPressed}) {
 
 Widget _primaryAddButton({VoidCallback? onPressed}) {
   return SizedBox(
-    width: 96,
-    height: 40,
+    width: 68,
+    height: 34,
     child: FilledButton(
       onPressed: onPressed,
-      style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+      style: FilledButton.styleFrom(
+        padding: EdgeInsets.zero,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
       child: const Text('添加'),
     ),
   );
 }
 
 Widget _addedButton() => SizedBox(
-  width: 96,
-  height: 40,
-  child: const FilledButton(
+  width: 68,
+  height: 34,
+  child: FilledButton(
     onPressed: null,
-    child: Text('已添加'),
+    style: FilledButton.styleFrom(
+      padding: EdgeInsets.zero,
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+    child: const Text('已添加'),
   ),
 );
 
@@ -454,10 +467,10 @@ Widget _deleteAction(VoidCallback? onPressed, {Key? key}) {
             ? AppColors.line
             : AppColors.nowRed.withValues(alpha: 0.55),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      minimumSize: const Size(64, 40),
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(54, 34),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       disabledForegroundColor: AppColors.faint,
     ),
@@ -484,48 +497,52 @@ class _GalleryItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final iconBox = Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: badge != null
+          ? Center(
+              child: Text(
+                badge!,
+                style: TextStyle(
+                  fontSize: 18,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary,
+                ),
+              ),
+            )
+          : Icon(icon, size: 20, color: scheme.primary),
+    );
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.campusBlue.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: badge != null
-                    ? Center(
-                        child: Text(
-                          badge!,
-                          style: TextStyle(
-                            fontSize: 18,
-                            height: 1,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.campusBlue,
-                          ),
-                        ),
-                      )
-                    : Icon(icon, size: 22, color: AppColors.campusBlue),
-              ),
-              const SizedBox(width: 14),
+              Padding(padding: const EdgeInsets.only(top: 1), child: iconBox),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
                       ),
@@ -533,13 +550,22 @@ class _GalleryItem extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       description,
-                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              trailing,
+              const SizedBox(width: 10),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: trailing,
+              ),
             ],
           ),
           ?footer,

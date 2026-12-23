@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/miuix_widgets.dart';
 import '../../core/auth/auth_session.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/network/ecode_client.dart';
@@ -272,50 +273,48 @@ class _EcodePageState extends State<EcodePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: AppColors.canvas,
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 16, 4),
-              child: Row(
-                children: [
-                  Text(
-                    'e码通',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: scheme.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  M3Pressable(
-                    enabled: !_busy,
-                    child: IconButton.filledTonal(
-                      tooltip: '刷新二维码',
-                      onPressed: _busy ? null : _manualRefresh,
-                      icon: _busy
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh_rounded),
-                    ),
-                  ),
-                ],
+            MiuixLargeHeader(
+              title: 'e码通',
+              subtitle: Text(
+                '校园通行二维码 · 自动刷新',
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 20, bottom: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '校园通行二维码 · 自动刷新',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+              trailing: M3Pressable(
+                enabled: !_busy,
+                child: Material(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: IconButton(
+                    tooltip: '刷新二维码',
+                    onPressed: _busy ? null : _manualRefresh,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 44,
+                      height: 44,
+                    ),
+                    icon: _busy
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.campusBlue,
+                            ),
+                          )
+                        : Icon(
+                            Icons.refresh_rounded,
+                            color: AppColors.campusBlue,
+                          ),
                   ),
                 ),
               ),
@@ -376,11 +375,11 @@ class _EcodePageState extends State<EcodePage> with WidgetsBindingObserver {
         ],
       );
     }
-    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
       key: ValueKey('ecode-qr-${_qr!.code}'),
       builder: (context, constraints) {
-        final qrSize = (constraints.maxWidth - 96).clamp(180.0, 260.0);
+        final qrSize = (constraints.maxWidth - 104).clamp(180.0, 256.0);
         return M3Pressable(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -389,27 +388,41 @@ class _EcodePageState extends State<EcodePage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: ShapeDecoration(
-                    color: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      side: BorderSide(color: scheme.outlineVariant),
+                  padding: EdgeInsets.all(isDark ? 16 : 22),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: isDark
+                        ? null
+                        : const [
+                            BoxShadow(
+                              color: Color(0x0D000000),
+                              blurRadius: 24,
+                              offset: Offset(0, 8),
+                            ),
+                          ],
+                  ),
+                  child: Container(
+                    padding: EdgeInsets.all(isDark ? 14 : 0),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: QrImageView(
+                      data: _qr!.code,
+                      version: QrVersions.auto,
+                      size: qrSize,
+                      backgroundColor: Colors.white,
                     ),
                   ),
-                  child: QrImageView(
-                    data: _qr!.code,
-                    version: QrVersions.auto,
-                    size: qrSize,
-                    backgroundColor: Colors.white,
-                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 Text(
                   '点按二维码可手动刷新',
                   style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 12,
+                    color: AppColors.muted,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
