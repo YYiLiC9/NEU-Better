@@ -19,8 +19,8 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdgeWindow()
-        notificationBridge = NotificationBridge(this)
-        updateBridge = UpdateInstallerBridge(this)
+        if (!::notificationBridge.isInitialized) notificationBridge = NotificationBridge(this)
+        if (!::updateBridge.isInitialized) updateBridge = UpdateInstallerBridge(this)
         notificationBridge.ensureChannels()
         notificationBridge.requestPermissionIfNeeded()
     }
