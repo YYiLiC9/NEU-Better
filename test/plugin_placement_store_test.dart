@@ -100,6 +100,25 @@ void main() {
     expect(store.sidebarIds, isEmpty);
   });
 
+  test('recordHomeFor fills missing records and keeps explicit ones', () async {
+    final dir = await Directory.systemTemp.createTemp('placement_record_home_');
+    final file = File('${dir.path}/plugin_placements.json');
+    final store = PluginPlacementStore(candidates: <File>[file]);
+    await store.load();
+    await store.setAppearance('sidebar', const PluginAppearance(sidebar: true));
+
+    await store.recordHomeFor(<String>['dorm', 'sidebar']);
+    expect(store.appearanceOf('dorm').home, isTrue);
+    expect(store.appearanceOf('sidebar').home, isFalse);
+    expect(store.appearanceOf('sidebar').sidebar, isTrue);
+
+    final reloaded = PluginPlacementStore(candidates: <File>[file]);
+    await reloaded.load();
+    expect(reloaded.appearanceOf('dorm').home, isTrue);
+    expect(reloaded.appearanceOf('sidebar').sidebar, isTrue);
+    await dir.delete(recursive: true);
+  });
+
   test('legacy string placements migrate to PluginAppearance', () async {
     final dir = await Directory.systemTemp.createTemp('placement_legacy_');
     final file = File('${dir.path}/plugin_placements.json');
