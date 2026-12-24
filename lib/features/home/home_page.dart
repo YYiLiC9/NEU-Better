@@ -342,12 +342,16 @@ class _HomePageState extends ConsumerState<HomePage>
     final allowed = _allowedCardIds;
     final nextCards = <HomeCardLayout>[...cards];
     var layoutChanged = false;
+    final recorded = _placementStore.appearances;
     for (final id in <String>{
       ...homeCardCatalog.map((e) => e.id),
       ..._installedPlugins.map((e) => e.id),
     }) {
       if (!allowed.contains(id)) continue;
-      final appearance = _placementStore.appearanceOf(id);
+      // 只有明确记录过外观的卡片才按记录校正首页布局。没有记录时以已保存
+      // 的首页布局为准，避免手机端只写布局后重启又被默认外观覆盖。
+      final appearance = recorded[id];
+      if (appearance == null) continue;
       final hasCard = nextCards.any((card) => card.id == id);
       if (appearance.none && hasCard) {
         nextCards.removeWhere((card) => card.id == id);
@@ -356,6 +360,18 @@ class _HomePageState extends ConsumerState<HomePage>
         nextCards.add(HomeCardLayout(id: id, size: HomeCardSize.s1x1));
         layoutChanged = true;
       }
+    }
+    // 旧版手机端在首页添加插件时只保存了 home_layout；非内置卡的默认外观
+    // 是“不添加”，这里把仍在首页的远程插件补登记为仅首页，保持状态一致。
+    final unrecordedHomeIds = <String>[
+      for (final card in nextCards)
+        if (allowed.contains(card.id) &&
+            !recorded.containsKey(card.id) &&
+            !defaultPluginAppearance(card.id).home)
+          card.id,
+    ];
+    if (unrecordedHomeIds.isNotEmpty) {
+      await _placementStore.recordHomeFor(unrecordedHomeIds);
     }
     if (!mounted) return;
     setState(() {
@@ -561,22 +577,36 @@ class _HomePageState extends ConsumerState<HomePage>
 
   void _addCard(String id) {
     if (_homeCards.any((card) => card.id == id)) return;
+    final appearance = _appearanceOf(id).copyWith(home: true);
+    unawaited(_placementStore.setAppearance(id, appearance));
     setState(() {
       _homeCards = <HomeCardLayout>[
         ..._homeCards,
         HomeCardLayout(id: id, size: HomeCardSize.s1x1),
       ];
+      _appearances = Map<String, PluginAppearance>.from(
+        _placementStore.appearances,
+      );
     });
     unawaited(_saveHomeLayout());
   }
 
   void _deleteCard(String id) {
     if (!_homeCards.any((card) => card.id == id)) return;
+    final appearance = _appearanceOf(id);
+    final nextAppearance = PluginAppearance(
+      home: false,
+      sidebar: _allowSidebar && appearance.sidebar,
+    );
+    unawaited(_placementStore.setAppearance(id, nextAppearance));
     setState(() {
       _homeCards = <HomeCardLayout>[
         for (final card in _homeCards)
           if (card.id != id) card,
       ];
+      _appearances = Map<String, PluginAppearance>.from(
+        _placementStore.appearances,
+      );
     });
     unawaited(_saveHomeLayout());
   }

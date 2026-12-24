@@ -178,6 +178,18 @@ class PluginPlacementStore {
     await save();
   }
 
+  /// 将已有卡片（但缺少 placement 记录，例如旧版手机端只写入过首页布局）
+  /// 补登记为仅首页，使两份持久化状态一致。
+  Future<void> recordHomeFor(Iterable<String> ids) async {
+    var changed = false;
+    for (final id in ids) {
+      if (id.isEmpty || _appearances.containsKey(id)) continue;
+      _appearances[id] = const PluginAppearance(home: true);
+      changed = true;
+    }
+    if (changed) await save();
+  }
+
   /// 用户拖动侧栏后写入自定义顺序并持久化。
   Future<void> reorderSidebar(List<String> ids) async {
     final next = <String>[];
