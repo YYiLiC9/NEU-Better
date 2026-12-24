@@ -593,6 +593,9 @@ class _DormCard extends StatelessWidget {
     final showCardUnit = cardReading == null || !cardReading!.isMasked;
     final cardColor = cardReading != null ? AppColors.ink : AppColors.muted;
     final accent = low ? AppColors.nowRed : AppColors.campusBlue;
+    final powerColor = low
+        ? AppColors.nowRed
+        : (reading != null ? AppColors.ink : AppColors.muted);
 
     Widget metricRow({
       required IconData icon,
@@ -629,10 +632,9 @@ class _DormCard extends StatelessWidget {
                     Text(
                       value,
                       style: TextStyle(
-                        fontSize: 16,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
+                        fontSize: 15,
+                        height: 1.15,
+                        fontWeight: FontWeight.w600,
                         color: valueColor,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -694,7 +696,7 @@ class _DormCard extends StatelessWidget {
                                 iconColor: accent,
                                 label: '电费',
                                 value: remain,
-                                valueColor: accent,
+                                valueColor: powerColor,
                                 unit: '度',
                               ),
                             ),
@@ -760,33 +762,36 @@ class _DormCard extends StatelessWidget {
                                       ],
                                     ),
                                     const SizedBox(height: 6),
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.baseline,
-                                      textBaseline: TextBaseline.alphabetic,
-                                      children: [
-                                        Text(
-                                          remain,
-                                          style: TextStyle(
-                                            fontSize: 22,
-                                            height: 1.05,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: -0.4,
-                                            color: accent,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.baseline,
+                                        textBaseline: TextBaseline.alphabetic,
+                                        children: [
+                                          Text(
+                                            remain,
+                                            style: TextStyle(
+                                              fontSize: 20,
+                                              height: 1.1,
+                                              fontWeight: FontWeight.w600,
+                                              color: powerColor,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          '度',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.muted,
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '度',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.muted,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -834,10 +839,9 @@ class _DormCard extends StatelessWidget {
                                           Text(
                                             cardText,
                                             style: TextStyle(
-                                              fontSize: 22,
-                                              height: 1.05,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: -0.4,
+                                              fontSize: 20,
+                                              height: 1.1,
+                                              fontWeight: FontWeight.w600,
                                               color: cardColor,
                                               fontFeatures: const [
                                                 FontFeature.tabularFigures(),

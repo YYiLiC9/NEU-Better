@@ -52,6 +52,7 @@ extension _DormPowerCards on _DormPowerPageState {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   '校园卡余额',
@@ -61,15 +62,15 @@ extension _DormPowerCards on _DormPowerPageState {
                     color: AppColors.ink,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  _cardError != null && reading == null
-                      ? _cardError!
-                      : '一号通 · 进入自动刷新',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-                ),
+                if (_cardError != null && reading == null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    _cardError!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  ),
+                ],
               ],
             ),
           ),
@@ -85,7 +86,7 @@ extension _DormPowerCards on _DormPowerPageState {
               valueText ?? '—',
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: reading != null ? AppColors.ink : AppColors.muted,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -122,6 +123,7 @@ extension _DormPowerCards on _DormPowerPageState {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   '网费余额',
@@ -131,13 +133,15 @@ extension _DormPowerCards on _DormPowerPageState {
                     color: AppColors.ink,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  _netError != null && _netBalance == null
-                      ? _netError!
-                      : '缴费服务大厅 · 进入自动刷新',
-                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-                ),
+                if (_netError != null && _netBalance == null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    _netError!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  ),
+                ],
               ],
             ),
           ),
@@ -152,7 +156,7 @@ extension _DormPowerCards on _DormPowerPageState {
               valueText ?? '—',
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: _netBalance != null ? AppColors.ink : AppColors.muted,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -331,7 +335,7 @@ extension _DormPowerCards on _DormPowerPageState {
 
   Widget _buildReadingCard(ElectricityReading reading) {
     final low = _isLow;
-    final accent = low ? AppColors.nowRed : AppColors.campusBlue;
+    final valueColor = low ? AppColors.nowRed : AppColors.ink;
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -371,11 +375,10 @@ extension _DormPowerCards on _DormPowerPageState {
                     ? reading.remainKwh.truncate().toString()
                     : reading.remainKwh.toStringAsFixed(1),
                 style: TextStyle(
-                  fontSize: 44,
+                  fontSize: 36,
                   height: 1.1,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
-                  color: accent,
+                  fontWeight: FontWeight.w600,
+                  color: valueColor,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),

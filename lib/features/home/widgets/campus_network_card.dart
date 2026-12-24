@@ -56,7 +56,7 @@ class _CampusNetworkDetails extends ConsumerWidget {
     );
     final valueStyle = TextStyle(
       fontSize: wide ? 16 : 13.5,
-      height: 1.2,
+      height: 1.15,
       fontWeight: FontWeight.w600,
       color: AppColors.ink,
       fontFeatures: const [FontFeature.tabularFigures()],
