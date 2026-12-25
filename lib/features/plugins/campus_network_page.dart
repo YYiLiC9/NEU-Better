@@ -70,7 +70,12 @@ class CampusNetworkPage extends ConsumerWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            24 + MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             _StatusCard(network: network, canRefresh: canRefresh),
             ?usageArea,

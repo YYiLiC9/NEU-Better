@@ -33,26 +33,30 @@ Future<void> showCourseDetail(
   VoidCallback? onDeleteThisCourse,
   VoidCallback? onDeleteThisWeek,
 }) {
+  Widget content(BuildContext ctx) {
+    final bottom = MediaQuery.viewInsetsOf(ctx).bottom;
+    return AnimatedPadding(
+      duration: AppMotion.short4,
+      curve: AppMotion.emphasizedDecelerate,
+      padding: EdgeInsets.only(bottom: bottom),
+      child: _CourseDetailDialog(
+        session: session,
+        exam: exam,
+        initialNote: initialNote,
+        onNoteChanged: onNoteChanged,
+        onEdit: onEdit,
+        onDeleteThisCourse: onDeleteThisCourse,
+        onDeleteThisWeek: onDeleteThisWeek,
+      ),
+    );
+  }
+  if (!AppColors.isDesktop) {
+    return showM3Dialog<void>(context: context, builder: content);
+  }
   return showDialog<void>(
     context: context,
     barrierDismissible: true,
-    builder: (ctx) {
-      final bottom = MediaQuery.viewInsetsOf(ctx).bottom;
-      return AnimatedPadding(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-        padding: EdgeInsets.only(bottom: bottom),
-        child: _CourseDetailDialog(
-          session: session,
-          exam: exam,
-          initialNote: initialNote,
-          onNoteChanged: onNoteChanged,
-          onEdit: onEdit,
-          onDeleteThisCourse: onDeleteThisCourse,
-          onDeleteThisWeek: onDeleteThisWeek,
-        ),
-      );
-    },
+    builder: content,
   );
 }
 
@@ -150,12 +154,14 @@ class _CourseDetailDialogState extends State<_CourseDetailDialog> {
       _addRow(rows, '类型', exam.type.isEmpty ? '考试' : exam.type);
     }
 
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: AppColors.surface,
+      backgroundColor: isM3 ? scheme.surfaceContainerHigh : AppColors.surface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.line),
+        borderRadius: BorderRadius.circular(isM3 ? 28 : 16),
+        side: isM3 ? BorderSide.none : BorderSide(color: AppColors.line),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 430),

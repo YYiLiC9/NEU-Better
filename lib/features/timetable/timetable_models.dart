@@ -284,11 +284,21 @@ class TimetableData {
     return day.subtract(Duration(days: date.weekday - 1));
   }
 
+  /// Sunday of the logic week containing [date].
+  ///
+  /// 软件逻辑上的一周固定为「周日～周六」（周日为一周第一天）。
+  static DateTime sundayOf(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    return day.subtract(Duration(days: date.weekday % 7));
+  }
+
   /// The teaching week [date] falls into, clamped to 1..totalWeeks.
+  ///
+  /// 固定按周日起算，与界面「每周起始日」的显示顺序无关。
   int weekFor(DateTime date) {
     final start = termStartDate;
     if (start == null) return currentWeek.clamp(1, totalWeeks);
-    final diff = mondayOf(date).difference(mondayOf(start)).inDays;
+    final diff = sundayOf(date).difference(sundayOf(start)).inDays;
     final week = diff ~/ 7 + 1;
     return week.clamp(1, totalWeeks);
   }
@@ -296,7 +306,7 @@ class TimetableData {
   List<ExamEntry> examsForWeek(int week) {
     final start = termStartDate;
     if (start == null) return const [];
-    final first = mondayOf(start).add(Duration(days: (week - 1) * 7));
+    final first = sundayOf(start).add(Duration(days: (week - 1) * 7));
     final last = first.add(const Duration(days: 6));
     return UnmodifiableListView(
       exams

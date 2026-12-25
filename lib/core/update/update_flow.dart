@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../platform/external_url.dart';
 import 'update_manager.dart';
-import 'update_manifest.dart';
 import 'update_service.dart';
 
 bool _showingUpdate = false;
@@ -20,7 +19,7 @@ Future<void> checkForUpdates(
     await manager.refreshAndroid();
     if (!context.mounted) return;
     if (manager.downloading) {
-      if (manual) await _showDownloadProgress(context);
+      if (manual) await _showProgressDialog(context);
       return;
     }
     if (manager.ready) {
@@ -33,11 +32,7 @@ Future<void> checkForUpdates(
     if (!context.mounted) return;
     switch (check.status) {
       case UpdateCheckStatus.available:
-        if (manager.ready) {
-          await showUpdateReadyDialog(context);
-        } else {
-          await _showAvailable(context, check.manifest!);
-        }
+        await _showAvailable(context, check.manifest!);
       case UpdateCheckStatus.noPackage:
         if (manual) await _showMissingPackage(context, check.manifest!);
       case UpdateCheckStatus.failed:
@@ -52,7 +47,36 @@ Future<void> checkForUpdates(
   }
 }
 
-Future<void> _showDownloadProgress(BuildContext context) => showDialog<void>(
+Future<String?> _ask(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmText,
+  String? secondaryText,
+}) => showDialog<String>(
+  context: context,
+  builder: (dialogContext) => AlertDialog(
+    title: Text(title),
+    content: SingleChildScrollView(child: Text(message)),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(dialogContext).pop(),
+        child: const Text('稍后'),
+      ),
+      if (secondaryText != null)
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop('secondary'),
+          child: Text(secondaryText),
+        ),
+      FilledButton(
+        onPressed: () => Navigator.of(dialogContext).pop('primary'),
+        child: Text(confirmText),
+      ),
+    ],
+  ),
+);
+
+Future<void> _showProgressDialog(BuildContext context) => showDialog<void>(
   context: context,
   builder: (dialogContext) => AlertDialog(
     title: const Text('更新下载进度'),
@@ -117,37 +141,20 @@ Future<void> _showMissingPackage(BuildContext context, UpdateManifest info) =>
 
 Future<void> _showAvailable(BuildContext context, UpdateManifest info) async {
   final manager = UpdateManager.instance;
-  final choice = await showDialog<String>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text('发现新版本 ${info.tagName}'),
-      content: SingleChildScrollView(
-        child: Text(
-          '当前版本 ${UpdateService.currentVersion} → ${info.version}'
-          '${info.notes.isEmpty ? '' : '\n\n${info.notes}'}',
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('稍后'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop('background'),
-          child: const Text('后台下载'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop('now'),
-          child: const Text('立即更新'),
-        ),
-      ],
-    ),
+  final choice = await _ask(
+    context,
+    title: '发现新版本 ${info.tagName}',
+    message:
+        '当前版本 ${UpdateService.currentVersion} → ${info.version}'
+        '${info.notes.isEmpty ? '' : '\n\n${info.notes}'}',
+    confirmText: '立即更新',
+    secondaryText: '后台下载',
   );
-  if (!context.mounted) return;
-  if (choice == 'background') {
+  if (!context.mounted || choice == null) return;
+  if (choice == 'secondary') {
     unawaited(_downloadInBackground(context, manager));
     _message(context, '已开始后台下载');
-  } else if (choice == 'now') {
+  } else {
     await _downloadWithRetry(context);
   }
 }
@@ -156,24 +163,13 @@ Future<void> showUpdateReadyDialog(BuildContext context) async {
   final manager = UpdateManager.instance;
   if (!manager.ready || manager.downloading) return;
   manager.promptedReady = true;
-  final install = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('更新已下载完成'),
-      content: Text('版本 ${manager.readyVersion} 已就绪，是否立即更新？'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('稍后'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('立即更新'),
-        ),
-      ],
-    ),
+  final confirmed = await _ask(
+    context,
+    title: '更新已下载完成',
+    message: '版本 ${manager.readyVersion} 已就绪，是否立即更新？',
+    confirmText: '立即更新',
   );
-  if (install == true && context.mounted) await installUpdate(context);
+  if (confirmed == 'primary' && context.mounted) await installUpdate(context);
 }
 
 Future<void> _downloadInBackground(
@@ -220,24 +216,13 @@ Future<void> _downloadWithRetry(BuildContext context) async {
       await installUpdate(context);
       return;
     }
-    final retry = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('更新包下载未完成'),
-        content: Text(manager.error ?? '可以重试下载。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('稍后'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('重试'),
-          ),
-        ],
-      ),
+    final retry = await _ask(
+      context,
+      title: '更新包下载未完成',
+      message: manager.error ?? '可以重试下载。',
+      confirmText: '重试',
     );
-    if (retry != true) return;
+    if (retry != 'primary') return;
   }
 }
 
@@ -254,24 +239,13 @@ Future<void> installUpdate(
     return;
   }
   if (status == 'need_permission') {
-    final open = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('需要允许安装应用'),
-        content: const Text('请在系统设置中允许 NEU Better 安装应用，返回后会继续。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('稍后'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('去授权'),
-          ),
-        ],
-      ),
+    final open = await _ask(
+      context,
+      title: '需要允许安装应用',
+      message: '请在系统设置中允许 NEU Better 安装应用，返回后会继续。',
+      confirmText: '去授权',
     );
-    if (open == true && context.mounted) {
+    if (open == 'primary' && context.mounted) {
       try {
         await manager.openInstallPermission();
       } catch (_) {

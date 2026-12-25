@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/auth/credential_store.dart';
 import 'auth_controller.dart';
@@ -73,25 +75,32 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final message = authState is AuthUnauthenticated ? authState.message : null;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
 
-    return Scaffold(
+    final insets = MediaQuery.paddingOf(context);
+    final isWideViewport = MediaQuery.sizeOf(context).width >= 900;
+    final scaffold = Scaffold(
       backgroundColor: AppColors.canvas,
       body: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              AppColors.canvas,
-              AppColors.isDark ? const Color(0xFF101A27) : AppColors.surface,
-            ],
-          ),
+          gradient: AppColors.isDesktop
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppColors.canvas,
+                    AppColors.isDark
+                        ? const Color(0xFF101A27)
+                        : AppColors.surface,
+                  ],
+                )
+              : null,
+          color: AppColors.isDesktop ? null : AppColors.canvas,
         ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 900;
-              if (wide) {
-                return Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 900;
+            if (wide) {
+              return SafeArea(
+                child: Row(
                   children: [
                     const Expanded(flex: 5, child: _BrandPanel()),
                     Expanded(
@@ -115,66 +124,88 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ),
                     ),
                   ],
-                );
-              }
-
-              final heroHeight = keyboardVisible
-                  ? 72.0
-                  : (constraints.maxHeight * 0.25).clamp(184.0, 232.0);
-              final cardTop = keyboardVisible ? 12.0 : heroHeight - 16;
-              return SingleChildScrollView(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        height: heroHeight,
-                        child: _MobileHero(showMotto: !keyboardVisible),
-                      ),
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(12, cardTop, 12, 0),
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 460,
-                                ),
-                                child: _buildCard(
-                                  context,
-                                  compact: true,
-                                  busy: busy,
-                                  message: message,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
-                            child: Text(
-                              '非官方 · 开源 · AGPL-3.0',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: AppColors.faint,
-                                fontSize: 10,
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
                 ),
               );
-            },
-          ),
+            }
+
+            final usableHeight = (constraints.maxHeight - insets.top).clamp(
+              0.0,
+              constraints.maxHeight,
+            );
+            final heroHeight = keyboardVisible
+                ? 72.0 + insets.top
+                : (usableHeight * 0.25).clamp(184.0, 232.0) + insets.top;
+            final cardTop = keyboardVisible ? 12.0 + insets.top : heroHeight - 16;
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Stack(
+                  children: [
+                    AnimatedPositioned(
+                      duration: AppMotion.medium2,
+                      curve: AppMotion.emphasizedDecelerate,
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: heroHeight,
+                      child: _MobileHero(
+                        showMotto: !keyboardVisible,
+                        topInset: insets.top,
+                      ),
+                    ),
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        AnimatedPadding(
+                          duration: AppMotion.medium2,
+                          curve: AppMotion.emphasizedDecelerate,
+                          padding: EdgeInsets.fromLTRB(16, cardTop, 16, 0),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 460),
+                              child: _buildCard(
+                                context,
+                                compact: true,
+                                busy: busy,
+                                message: message,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            12,
+                            12,
+                            14 + insets.bottom,
+                          ),
+                          child: Text(
+                            '非官方 · 开源 · AGPL-3.0',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.faint,
+                              fontSize: 10,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
+    );
+    if (isWideViewport || AppColors.isDesktop) return scaffold;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.edgeToEdgeOverlayStyle(
+        isDark: AppColors.isDark,
+        statusBarDarkIcons: false,
+      ),
+      child: scaffold,
     );
   }
 
@@ -184,6 +215,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     required bool busy,
     required String? message,
   }) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       padding: EdgeInsets.fromLTRB(
         compact ? 22 : 34,
@@ -191,24 +224,34 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         compact ? 22 : 34,
         compact ? 22 : 30,
       ),
-      decoration: BoxDecoration(
-        color: AppColors.surface.withValues(
-          alpha: AppColors.isDark ? 0.98 : 0.96,
-        ),
-        borderRadius: BorderRadius.circular(compact ? 22 : 24),
-        border: Border.all(
-          color: AppColors.isDark ? AppColors.line : Colors.white,
-        ),
-        boxShadow: AppColors.isDark
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x1A0B2E5C),
-                  blurRadius: 42,
-                  offset: Offset(0, 18),
+      decoration: isM3
+          ? ShapeDecoration(
+              color: scheme.surfaceContainerLow,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.7),
                 ),
-              ],
-      ),
+              ),
+            )
+          : BoxDecoration(
+              color: AppColors.surface.withValues(
+                alpha: AppColors.isDark ? 0.98 : 0.96,
+              ),
+              borderRadius: BorderRadius.circular(compact ? 22 : 24),
+              border: Border.all(
+                color: AppColors.isDark ? AppColors.line : Colors.white,
+              ),
+              boxShadow: AppColors.isDark
+                  ? null
+                  : const [
+                      BoxShadow(
+                        color: Color(0x1A0B2E5C),
+                        blurRadius: 42,
+                        offset: Offset(0, 18),
+                      ),
+                    ],
+            ),
       child: Form(
         key: _formKey,
         child: Column(
@@ -378,33 +421,50 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
               ],
             ),
-            if (message != null && message.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              _ErrorBanner(message: message),
-            ],
+            AnimatedSize(
+              duration: AppMotion.short4,
+              curve: AppMotion.emphasizedDecelerate,
+              alignment: Alignment.topCenter,
+              child: (message != null && message.isNotEmpty)
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: _ErrorBanner(message: message),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              height: compact ? 46 : 48,
-              child: FilledButton(
-                onPressed: busy ? null : _submit,
-                child: busy
-                    ? SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: Theme.of(context).colorScheme.onPrimary,
-                        ),
-                      )
-                    : const Text(
-                        '登录',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
+            M3Pressable(
+              enabled: !busy && !AppColors.isDesktop,
+              child: SizedBox(
+                width: double.infinity,
+                height: compact ? 48 : 48,
+                child: FilledButton(
+                  onPressed: busy ? null : _submit,
+                  child: AnimatedSwitcher(
+                    duration: AppMotion.short4,
+                    switchInCurve: AppMotion.emphasizedDecelerate,
+                    switchOutCurve: AppMotion.emphasizedAccelerate,
+                    child: busy
+                        ? SizedBox(
+                            key: const ValueKey('login-busy'),
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                            ),
+                          )
+                        : const Text(
+                            '登录',
+                            key: ValueKey('login-idle'),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 12),

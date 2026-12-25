@@ -15,45 +15,79 @@ class _WeekStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      height: dense ? 34 : 36,
+      height: dense ? (isM3 ? 36 : 34) : 36,
       padding: EdgeInsets.symmetric(horizontal: dense ? 2 : 4),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.line),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: isM3
+          ? ShapeDecoration(
+              color: scheme.surfaceContainerLow,
+              shape: StadiumBorder(
+                side: BorderSide(color: scheme.outlineVariant),
+              ),
+            )
+          : BoxDecoration(
+              color: AppColors.surface,
+              border: Border.all(color: AppColors.line),
+              borderRadius: BorderRadius.circular(8),
+            ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
             onPressed: week <= 1 ? null : () => onChanged(week - 1),
-            icon: Icon(Icons.chevron_left_rounded, size: dense ? 16 : 18),
+            icon: Icon(
+              Icons.chevron_left_rounded,
+              size: dense ? (isM3 ? 18 : 16) : 18,
+            ),
             padding: EdgeInsets.zero,
             constraints: BoxConstraints.tightFor(
-              width: dense ? 24 : 28,
-              height: dense ? 26 : 28,
+              width: dense ? (isM3 ? 26 : 24) : 28,
+              height: dense ? (isM3 ? 28 : 26) : 28,
             ),
           ),
-          SizedBox(
-            width: dense ? 44 : 58,
-            child: Text(
-              '第 $week 周',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppColors.ink,
-                fontSize: dense ? 10.5 : 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+          ConstrainedBox(
+            constraints: BoxConstraints(minWidth: dense ? 46 : 58),
+            child: isM3
+                ? AnimatedSwitcher(
+                    duration: AppMotion.short4,
+                    switchInCurve: AppMotion.emphasizedDecelerate,
+                    switchOutCurve: AppMotion.emphasizedAccelerate,
+                    transitionBuilder: (child, animation) =>
+                        FadeTransition(opacity: animation, child: child),
+                    child: Text(
+                      '第 $week 周',
+                      key: ValueKey<int>(week),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        fontSize: dense ? 11 : 12,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  )
+                : Text(
+                    '第 $week 周',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontSize: dense ? 10.5 : 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
           ),
           IconButton(
             onPressed: week >= totalWeeks ? null : () => onChanged(week + 1),
-            icon: Icon(Icons.chevron_right_rounded, size: dense ? 16 : 18),
+            icon: Icon(
+              Icons.chevron_right_rounded,
+              size: dense ? (isM3 ? 18 : 16) : 18,
+            ),
             padding: EdgeInsets.zero,
             constraints: BoxConstraints.tightFor(
-              width: dense ? 24 : 28,
-              height: dense ? 26 : 28,
+              width: dense ? (isM3 ? 26 : 24) : 28,
+              height: dense ? (isM3 ? 28 : 26) : 28,
             ),
           ),
         ],
@@ -75,6 +109,15 @@ class _ViewToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!AppColors.isDesktop) {
+      return M3SegmentedPill<bool>(
+        options: const [(true, '周视图'), (false, '日视图')],
+        value: weekView,
+        onChanged: onChanged,
+        height: 36,
+        compact: dense,
+      );
+    }
     return Container(
       height: dense ? 34 : 36,
       padding: EdgeInsets.all(dense ? 2 : 3),
@@ -170,7 +213,7 @@ class _WeekPagerState extends State<_WeekPager>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: AppMotion.medium2,
   );
   late int _previousWeek = widget.week;
   late int _previousDirection = widget.direction;
@@ -225,7 +268,9 @@ class _WeekPagerState extends State<_WeekPager>
             animation: _controller,
             builder: (context, _) {
               if (!_animating || outgoingPage == null) return incomingPage;
-              final t = Curves.easeOutCubic.transform(_controller.value);
+              final t = AppMotion.emphasizedDecelerate.transform(
+                _controller.value,
+              );
               final outgoingShift = -_previousDirection * width * t;
               final incomingShift = _previousDirection > 0
                   ? width * (1 - t)
@@ -236,9 +281,12 @@ class _WeekPagerState extends State<_WeekPager>
                 children: [
                   Transform.translate(
                     offset: Offset(outgoingShift, 0),
-                    child: SizedBox(
-                      width: width,
-                      child: IgnorePointer(child: outgoingPage),
+                    child: Opacity(
+                      opacity: (1.0 - 0.45 * t).clamp(0.0, 1.0),
+                      child: SizedBox(
+                        width: width,
+                        child: IgnorePointer(child: outgoingPage),
+                      ),
                     ),
                   ),
                   Transform.translate(

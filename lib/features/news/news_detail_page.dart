@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
+import '../../app/theme/app_theme.dart';
 import '../../core/models/news_models.dart';
 import '../../core/platform/external_url.dart';
 import '../../core/network/news_client.dart';
@@ -76,35 +78,43 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
-    return Scaffold(
-      backgroundColor: NewsPalette.paper,
-      appBar: AppBar(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
+      child: Scaffold(
         backgroundColor: NewsPalette.paper,
-        foregroundColor: NewsPalette.ink,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        actions: [
-          if (detail != null && detail.url.isNotEmpty)
-            TextButton(
-              key: const Key('news-open-original'),
-              onPressed: () => _openOriginal(detail),
-              child: Text(
-                '查看原文',
-                style: newsSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: NewsPalette.blue,
+        appBar: AppBar(
+          backgroundColor: NewsPalette.paper,
+          foregroundColor: NewsPalette.ink,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          systemOverlayStyle: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          actions: [
+            if (detail != null && detail.url.isNotEmpty)
+              TextButton(
+                key: const Key('news-open-original'),
+                onPressed: () => _openOriginal(detail),
+                child: Text(
+                  '查看原文',
+                  style: newsSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: NewsPalette.blue,
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          ],
+        ),
+        body: ListView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            8,
+            20,
+            40 + MediaQuery.paddingOf(context).bottom,
+          ),
         children: [
           if (detail != null) ..._buildMeta(detail),
           if (_loading)
@@ -137,6 +147,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
           ],
         ],
       ),
+    ),
     );
   }
 

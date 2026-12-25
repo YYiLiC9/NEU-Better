@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/platform/app_launch.dart';
@@ -14,7 +15,9 @@ import '../core/update/update_installer.dart';
 import '../core/update/update_manager.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/auth_gate.dart';
+import 'theme/app_motion.dart';
 import 'theme/app_theme.dart';
+import 'theme/theme_palette.dart';
 import 'theme/windows_font_library.dart';
 
 /// 根导航 key：供启动时的自动更新检查在没有 BuildContext 的情况下弹窗。
@@ -30,6 +33,8 @@ class NeuBetterApp extends ConsumerStatefulWidget {
 class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     with WidgetsBindingObserver {
   final UpdateManager _updates = UpdateManager.instance;
+  final GlobalKey _authGateKey = GlobalKey();
+  String? _lastPaletteSignature;
   Future<bool>? _previousWindowsUpdate;
 
   @override
@@ -54,6 +59,9 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     if (Platform.isWindows) {
       unawaited(WindowsWindow.setMinimumSize(780, 520));
     }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(_refreshDynamicPalette());
+    }
     ref.listenManual(authControllerProvider, (_, state) {
       if (_updateCheckQueued || state is AuthInitial || state is AuthBusy) {
         return;
@@ -77,12 +85,12 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     await checkForUpdates(ctx);
   }
 
-  /// 后台下载完成且在应用前台时弹「立即更新 / 下次重启更新」。
+  /// 更新包就绪且需要自动安装/提示安装时统一处理。
   void _onUpdateChanged() {
     unawaited(_handleReadyUpdate());
   }
 
-  Future<void> _handleReadyUpdate({bool afterPermission = false}) async {
+  Future<void> _handleReadyUpdate() async {
     if (!mounted ||
         !_updates.ready ||
         _updates.downloading ||
@@ -95,9 +103,9 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     if (ctx == null || !ctx.mounted) return;
     _handlingReady = true;
     try {
-      if (Platform.isAndroid && (afterPermission || _updates.automaticReady)) {
+      if (Platform.isAndroid && _updates.automaticReady) {
         _updates.promptedReady = true;
-        await installUpdate(ctx, automatic: !afterPermission);
+        await installUpdate(ctx, automatic: true);
       } else if (Platform.isWindows &&
           _updates.background &&
           !_updates.promptedReady) {
@@ -110,9 +118,8 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
 
   Future<void> _resumeUpdate() async {
     try {
-      final afterPermission = await _updates.shouldInstallAfterPermission();
       await _updates.refreshAndroid();
-      await _handleReadyUpdate(afterPermission: afterPermission);
+      await _handleReadyUpdate();
     } catch (error) {
       debugPrint('[update] resume failed: $error');
     }
@@ -161,10 +168,40 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
         );
   }
 
+  Future<void> _refreshDynamicPalette({bool force = false}) async {
+    final prevVersion = DynamicPalette.version;
+    final prevSupported = DynamicPalette.isSupported;
+    if (force) {
+      await DynamicPalette.refresh();
+    } else {
+      await DynamicPalette.init();
+    }
+    if (!mounted) return;
+    if (DynamicPalette.version != prevVersion ||
+        DynamicPalette.isSupported != prevSupported) {
+      setState(() {});
+    }
+  }
+
+  void _markSubtreeNeedsBuild() {
+    final root = _authGateKey.currentContext;
+    if (root is! Element || !root.mounted) return;
+    void visitor(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(visitor);
+    }
+
+    root.visitChildren(visitor);
+    root.markNeedsBuild();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     unawaited(_resumeUpdate());
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(_refreshDynamicPalette(force: true));
+    }
   }
 
   @override
@@ -179,9 +216,10 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
     final isDark = settings.isDarkNow;
+    final isDesktop = defaultTargetPlatform == TargetPlatform.windows;
     final importedFont = settings.importedFont;
     String? windowsFontFamily;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
+    if (isDesktop) {
       windowsFontFamily = switch (settings.fontPreference) {
         AppFontPreference.system => AppTheme.windowsSystemFontFamily,
         AppFontPreference.imported when importedFont != null =>
@@ -190,6 +228,31 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
       };
     }
     AppColors.setDark(isDark);
+    AppColors.setDesktop(isDesktop);
+    final mobileSchemes = isDesktop
+        ? null
+        : resolveMobileSchemes(
+            dynamicColor: settings.dynamicColor,
+            variant: settings.paletteVariant,
+            themeColorValue: settings.themeColorValue,
+          );
+    if (mobileSchemes != null) {
+      AppColors.setMobileSchemes(mobileSchemes.light, mobileSchemes.dark);
+      final paletteSignature =
+          '${mobileSchemes.light.primary.toARGB32()}-'
+          '${mobileSchemes.dark.primary.toARGB32()}-'
+          '${settings.dynamicColor}-'
+          '${settings.paletteVariant.name}-'
+          '${settings.themeColorValue}-'
+          '${DynamicPalette.version}';
+      if (_lastPaletteSignature != null &&
+          _lastPaletteSignature != paletteSignature) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _markSubtreeNeedsBuild(),
+        );
+      }
+      _lastPaletteSignature = paletteSignature;
+    }
 
     ref.listen<AppSettingsController>(
       appSettingsProvider,
@@ -203,26 +266,35 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
       theme: AppTheme.forBrightness(
         Brightness.light,
         windowsFontFamily: windowsFontFamily,
+        mobileColorScheme: mobileSchemes?.light,
       ),
       darkTheme: AppTheme.forBrightness(
         Brightness.dark,
         windowsFontFamily: windowsFontFamily,
+        mobileColorScheme: mobileSchemes?.dark,
       ),
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-      themeAnimationDuration: const Duration(milliseconds: 200),
-      themeAnimationCurve: Curves.easeOutCubic,
+      themeAnimationDuration: AppMotion.medium2,
+      themeAnimationCurve: AppMotion.emphasized,
       builder: (context, child) {
+        final content = child!;
+        final isWindows = Theme.of(context).platform == TargetPlatform.windows;
         final scale = settings.fontSizePreference.scale;
-        if (Theme.of(context).platform != TargetPlatform.windows ||
-            scale == 1) {
-          return child!;
+        if (!isWindows) {
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: AppTheme.edgeToEdgeOverlayStyle(isDark: isDark),
+            child: content,
+          );
+        }
+        if (scale == 1) {
+          return content;
         }
         final media = MediaQuery.of(context);
         return MediaQuery(
           data: media.copyWith(
             textScaler: _AppTextScaler(media.textScaler, scale),
           ),
-          child: child!,
+          child: content,
         );
       },
       // 界面取色走 AppColors 静态令牌（不是 Theme.of），而大量子树以 const
@@ -231,7 +303,7 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
       // 让所有静态取色重新求值。
       home: KeyedSubtree(
         key: ValueKey<String>('root-$isDark'),
-        child: const AuthGate(),
+        child: KeyedSubtree(key: _authGateKey, child: const AuthGate()),
       ),
     );
   }

@@ -52,6 +52,18 @@ void main() {
 
     test('写入后读出，total/noRead/items 一致', () async {
       final store = NotificationCacheStore(candidates: [file]);
+      final todo = AppNotification(
+        logId: -101,
+        read: false,
+        time: DateTime(2026, 3, 5, 9, 0),
+        title: '待办审批',
+        content: '当前节点：学院审核\n办理进度：50%',
+        sourceName: '一号通 · 我的待办',
+        url: 'https://personal.neu.edu.cn/portal/',
+        typeName: '学院审核',
+        category: NotificationCategory.todo,
+        progress: 50,
+      );
       await store.write(
         NotificationCacheData(
           studentId: '20260001',
@@ -59,6 +71,8 @@ void main() {
           total: 12,
           noRead: 3,
           items: [_item(1), _item(2, read: true)],
+          todos: [todo],
+          todoTotal: 1,
         ),
       );
       final data = await store.read();
@@ -68,6 +82,10 @@ void main() {
       expect(data.noRead, 3);
       expect(data.items, hasLength(2));
       expect(data.items[1].read, isTrue);
+      expect(data.todos, hasLength(1));
+      expect(data.todos.first.isTodo, isTrue);
+      expect(data.todos.first.progress, 50);
+      expect(data.todoTotal, 1);
     });
 
     test('文件缺失返回 null', () async {

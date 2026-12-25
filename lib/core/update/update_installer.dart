@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-import 'update_manifest.dart';
+import 'update_service.dart';
 
 abstract final class UpdateInstaller {
   static const _channel = MethodChannel('neu_better/updater');
@@ -24,12 +24,16 @@ abstract final class UpdateInstaller {
 
   static bool isSetupInstalledIn(String directory) {
     if (!Platform.isWindows) return false;
-    return Directory(directory).listSync().whereType<File>().any(
-      (file) => RegExp(
-        r'[\\/]unins\d{3}\.exe$',
-        caseSensitive: false,
-      ).hasMatch(file.path),
-    );
+    try {
+      return Directory(directory).listSync().whereType<File>().any(
+        (file) => RegExp(
+          r'[\\/]unins\d{3}\.exe$',
+          caseSensitive: false,
+        ).hasMatch(file.path),
+      );
+    } on FileSystemException {
+      return false;
+    }
   }
 
   static Future<void> startAndroid(
@@ -121,13 +125,40 @@ abstract final class UpdateInstaller {
   }
 
   static Future<String?> takeWindowsResult() async {
-    final file = File(
-      '${Directory.systemTemp.path}\\neu_better_updates\\result.json',
-    );
+    final root = Directory(UpdateService.windowsDownloadDirectory().path);
+    final file = File('${root.path}${Platform.pathSeparator}result.json');
+    // 顺带清理历史更新遗留的临时工作目录与过期安装包（只保留最近 7 天内的）。
+    if (await root.exists()) {
+      final cutoff = DateTime.now().subtract(const Duration(days: 7));
+      await for (final entry in root.list()) {
+        try {
+          final stat = await entry.stat();
+          if (stat.modified.isBefore(cutoff)) {
+            if (entry is Directory && entry.path.contains('apply_')) {
+              await entry.delete(recursive: true);
+            } else if (entry is File &&
+                (entry.path.endsWith('.exe') || entry.path.endsWith('.zip'))) {
+              await entry.delete();
+            }
+          }
+        } catch (_) {
+          // 清理失败不影响主流程。
+        }
+      }
+    }
     if (!await file.exists()) return null;
-    final result =
-        jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    await file.delete();
-    return result['message'] as String?;
+    String? message;
+    try {
+      final result =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      message = result['message'] as String?;
+    } catch (_) {
+      // 损坏的回执直接丢弃，避免每次启动重复报错。
+    } finally {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
+    return message;
   }
 }

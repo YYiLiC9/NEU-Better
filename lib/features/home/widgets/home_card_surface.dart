@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../app/widgets/m3_surfaces.dart';
 
 /// 首页卡片的统一交互面：同一套描边、悬浮、聚焦与按压反馈。
 class HomeCardSurface extends StatelessWidget {
@@ -13,6 +14,9 @@ class HomeCardSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!AppColors.isDesktop) {
+      return M3SurfaceCard(radius: _radius, onTap: onTap, child: child);
+    }
     final borderRadius = BorderRadius.circular(_radius);
     final interactive = onTap != null;
     return Material(

@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
 
-/// 两段式（先退出、再进入）的水平平移转场。
+import '../theme/app_motion.dart';
+
+/// 两段式（先退出、再进入）的水平平移转场（Material Design 3 Shared Axis X）。
 ///
-/// 与普通 AnimatedSwitcher 的交叉淡入不同，这里把时间轴分成两段：
-/// 前 45% 只显示旧页面滑出，后 55% 只显示新页面滑入，因此新旧页面的
-/// 文字不会在同一时刻叠在一起。`forward=true` 表示进入下一层（旧页向左、
-/// 新页从右来）；`forward=false` 表示返回上一层（方向相反）。
+/// 前 35% 旧页面快速滑出淡出（emphasizedAccelerate），
+/// 后 65% 新页面滑入淡入（emphasizedDecelerate），避免文字叠影。
+/// `forward=true` 表示进入下一层（旧页向左、新页从右来）；`forward=false` 相反。
 class SharedAxisSwitcher extends StatefulWidget {
   const SharedAxisSwitcher({
     super.key,
     required this.child,
     required this.forward,
-    this.duration = const Duration(milliseconds: 320),
+    this.duration = AppMotion.medium2,
   });
 
   final Widget child;
@@ -24,8 +25,8 @@ class SharedAxisSwitcher extends StatefulWidget {
 
 class _SharedAxisSwitcherState extends State<SharedAxisSwitcher>
     with SingleTickerProviderStateMixin {
-  static const double _slide = 0.06;
-  static const double _split = 0.45;
+  static const double _slide = 0.05;
+  static const double _split = 0.35;
 
   late final AnimationController _controller = AnimationController(
     vsync: this,
@@ -80,13 +81,15 @@ class _SharedAxisSwitcherState extends State<SharedAxisSwitcher>
         double dx;
         final exiting = _previous != null && t < _split;
         if (exiting) {
-          final u = Curves.easeInCubic.transform((t / _split).clamp(0.0, 1.0));
+          final u = AppMotion.emphasizedAccelerate.transform(
+            (t / _split).clamp(0.0, 1.0),
+          );
           page = _previous!;
           opacity = 1.0 - u;
           dx = (_forward ? -_slide : _slide) * u;
         } else if (_previous != null) {
           final raw = ((t - _split) / (1 - _split)).clamp(0.0, 1.0);
-          final u = Curves.easeOutCubic.transform(raw);
+          final u = AppMotion.emphasizedDecelerate.transform(raw);
           page = _current;
           opacity = u;
           dx = (_forward ? _slide : -_slide) * (1.0 - u);
@@ -97,7 +100,7 @@ class _SharedAxisSwitcherState extends State<SharedAxisSwitcher>
         }
         return ClipRect(
           child: Stack(
-            fit: StackFit.expand,
+            fit: StackFit.passthrough,
             alignment: Alignment.topLeft,
             children: [
               FractionalTranslation(
