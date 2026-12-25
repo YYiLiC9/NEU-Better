@@ -1,3 +1,4 @@
+import 'package:neu_better_pro/core/settings/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/features/timetable/timetable_import.dart';
 import 'package:neu_better_pro/features/timetable/timetable_models.dart';
@@ -166,23 +167,29 @@ void main() {
   });
 
   group('TimetableData.examsForWeek', () {
-    test('includes both Monday and Sunday boundaries of the week', () {
+    test('logic weeks run from Sunday through Saturday', () {
       final data = TimetableData(
         termName: '2026-2027秋季学期',
         totalWeeks: 16,
         termStartDate: DateTime(2026, 8, 31),
         sessions: const [],
         exams: [
-          ExamEntry(id: 'a', name: '周一考试', date: DateTime(2026, 8, 31)),
-          ExamEntry(id: 'b', name: '周日考试', date: DateTime(2026, 9, 6)),
-          ExamEntry(id: 'c', name: '第二周考试', date: DateTime(2026, 9, 7)),
-          ExamEntry(id: 'd', name: '第三周考试', date: DateTime(2026, 9, 14)),
+          ExamEntry(id: 'sun1', name: '第1周周日考试', date: DateTime(2026, 8, 30)),
+          ExamEntry(id: 'mon1', name: '第1周周一考试', date: DateTime(2026, 8, 31)),
+          ExamEntry(id: 'sat1', name: '第1周周六考试', date: DateTime(2026, 9, 5)),
+          ExamEntry(id: 'sun2', name: '第2周周日考试', date: DateTime(2026, 9, 6)),
         ],
       );
 
-      expect(data.examsForWeek(1).map((exam) => exam.id), ['a', 'b']);
-      expect(data.examsForWeek(2).map((exam) => exam.id), ['c']);
-      expect(data.examsForWeek(3).map((exam) => exam.id), ['d']);
+      expect(data.examsForWeek(1).map((exam) => exam.id), [
+        'sun1',
+        'mon1',
+        'sat1',
+      ]);
+      expect(data.examsForWeek(2).map((exam) => exam.id), ['sun2']);
+      expect(data.weekFor(DateTime(2026, 8, 30)), 1);
+      expect(data.weekFor(DateTime(2026, 9, 5)), 1);
+      expect(data.weekFor(DateTime(2026, 9, 6)), 2);
     });
 
     test('returns empty when term start is unknown', () {
@@ -231,24 +238,54 @@ void main() {
       final schedule = TimetableSchedule(data);
       expect(schedule.weekStartFor(1), DateTime(2026, 8, 31));
       expect(schedule.weekStartFor(11), DateTime(2026, 11, 9));
+      expect(schedule.logicWeekStartFor(1), DateTime(2026, 8, 30));
+      expect(schedule.logicWeekStartFor(11), DateTime(2026, 11, 8));
       expect(schedule.nowWeek(DateTime(2026, 11, 11)), 11);
+      expect(schedule.nowWeek(DateTime(2026, 11, 8)), 11);
+      expect(schedule.nowWeek(DateTime(2026, 11, 7)), 10);
       expect(schedule.isWeekToday(11, now: DateTime(2026, 11, 11)), isTrue);
       expect(schedule.isWeekToday(10, now: DateTime(2026, 11, 11)), isFalse);
+
+      final sundayDisplay = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.sunday,
+      );
+      expect(sundayDisplay.weekStartFor(1), DateTime(2026, 8, 30));
     });
 
-    test('filters weekly exams with a fallback-free term start', () {
-      final schedule = TimetableSchedule(data);
-      expect(schedule.examsForWeek(11).map((e) => e.id), ['e1']);
-      expect(schedule.examsForWeek(12).map((e) => e.id), ['e2']);
-      expect(schedule.allExams.map((e) => e.id), ['e1', 'e2']);
+    test('logic week exams and page window exams are consistent', () {
+      final mondaySchedule = TimetableSchedule(data);
+      expect(mondaySchedule.examsForLogicWeek(11).map((e) => e.id), ['e1']);
+      expect(mondaySchedule.examsForLogicWeek(12).map((e) => e.id), ['e2']);
+      // 周一起始显示页：第 11 周窗口为 11/9（周一）～11/15（周日），e1(11/11) 在内。
+      expect(mondaySchedule.examsForPage(11).map((e) => e.id), ['e1']);
+      expect(mondaySchedule.allExams.map((e) => e.id), ['e1', 'e2']);
     });
 
-    test('selects the next session for the displayed week', () {
+    test('last Sunday column in Monday display belongs to next logic week', () {
+      final schedule = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.monday,
+      );
+      final dates = schedule.datesForPage(11);
+      expect(dates.first, DateTime(2026, 11, 9)); // 周一
+      expect(dates.last, DateTime(2026, 11, 15)); // 周日（下一逻辑周第一天）
+      for (var i = 1; i < dates.length; i++) {
+        expect(dates[i].difference(dates[i - 1]).inDays, 1);
+      }
+      expect(schedule.logicWeekOf(dates.first), 11);
+      expect(schedule.logicWeekOf(dates.last), 12);
+      expect(schedule.dateForWeekDay(12, 7), DateTime(2026, 11, 15));
+      expect(schedule.dateForWeekDay(11, 7), DateTime(2026, 11, 8));
+    });
+
+    test('selects the next session by logic week boundary', () {
       final schedule = TimetableSchedule(data);
-      final next = schedule.nextSession(11, now: DateTime(2026, 11, 11, 9));
+      final next = schedule.nextSession(now: DateTime(2026, 11, 11, 9));
       expect(next?.$1.name, '测试课程');
       expect(next?.$2, '');
-      expect(schedule.nextSession(11, now: DateTime(2026, 11, 12)), isNull);
+      // 周四课后，第 11 逻辑周（周日 11/8～周六 11/14）已无其它课，返回 null。
+      expect(schedule.nextSession(now: DateTime(2026, 11, 12, 9)), isNull);
     });
   });
 }

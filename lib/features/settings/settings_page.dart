@@ -280,6 +280,11 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
               value: controller.weekStart,
               onChanged: controller.setWeekStart,
             ),
+            const SizedBox(height: 8),
+            Text(
+              '学校默认周日为起始日，此处只修改课表显示逻辑',
+              style: TextStyle(color: AppColors.muted, fontSize: 11),
+            ),
             const SizedBox(height: 24),
             const _CourseOverlaySection(),
           ],
@@ -565,9 +570,19 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
             icon: Icons.calendar_today_outlined,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
-              child: _WeekStartSelector(
-                value: settings.weekStart,
-                onChanged: controller.setWeekStart,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _WeekStartSelector(
+                    value: settings.weekStart,
+                    onChanged: controller.setWeekStart,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '学校默认周日为起始日，此处只修改课表显示逻辑',
+                    style: TextStyle(color: AppColors.muted, fontSize: 11),
+                  ),
+                ],
               ),
             ),
           ),

@@ -3,121 +3,157 @@ import 'timetable_models.dart';
 
 /// Pure, UI-free view over a [TimetableData] snapshot.
 ///
-/// Keeps calendar/week calculations and ordering rules in one place so the
-/// timetable page only renders state and forwards user intents.
+/// 底层逻辑周固定为「周日～周六」（周日是一周的第一天）。
+/// [weekStartSetting]（周一 / 周日）只控制课表显示页的起始星期：
+/// - 选周日：显示页就是周日～周六（与逻辑周完全重合）；
+/// - 选周一：显示页从该逻辑周的周一开始、到下一逻辑周的周日结束，
+///   7 列日期连续递增，最后一列周日属于下一逻辑周。
+///
+/// 每个格子的课程与考试都按该格的真实日期读取；课程数据里
+/// [CourseSession.day] 恒为 1=周一 … 7=周日。
 class TimetableSchedule {
   TimetableSchedule(this.data, {this.weekStartSetting = WeekStart.monday});
 
   final TimetableData data;
   final _weekSessions = <int, List<CourseSession>>{};
-  final _daySessions = <(int, int), List<CourseSession>>{};
-  final _weekExams = <DateTime, List<ExamEntry>>{};
-  final _dayExams = <DateTime, List<ExamEntry>>{};
+  final _dateSessions = <DateTime, List<CourseSession>>{};
+  final _dateExams = <DateTime, List<ExamEntry>>{};
   late final List<ExamEntry> allExams = List<ExamEntry>.unmodifiable(
     data.exams.toList()..sort(examOrder),
   );
 
-  /// 每周起始日（周一 / 周日）。它只改变“周的日期边界与列日期”，
-  /// 数据里 [CourseSession.day] 恒为 1=周一 … 7=周日，语义不变。
+  /// 显示页的起始星期（周一 / 周日），不改变逻辑周的日期边界。
   final WeekStart weekStartSetting;
 
-  /// [date] 所在教学周的起始日（按 [weekStartSetting] 对齐到周一或周日）。
-  DateTime _startOfWeek(DateTime date) {
-    final weekday = date.weekday; // 1=周一 … 7=周日
-    final back = weekStartSetting == WeekStart.sunday
-        ? weekday % 7
-        : weekday - 1;
-    return DateTime(
-      date.year,
-      date.month,
-      date.day,
-    ).subtract(Duration(days: back));
-  }
+  /// [date] 在软件逻辑（周日起算）下所属的 [CourseSession.weeks] 周次。
+  int logicWeekOf(DateTime date) => data.weekFor(date);
 
-  int nowWeek([DateTime? now]) {
-    final clock = now ?? DateTime.now();
-    final termStart = data.termStartDate;
-    if (termStart == null) return data.weekFor(clock);
-    final base = _startOfWeek(termStart);
-    final diff = _startOfWeek(clock).difference(base).inDays ~/ 7;
-    final week = diff + 1;
-    if (week < 1) return 1;
-    if (week > data.totalWeeks) return data.totalWeeks;
-    return week;
-  }
+  /// [date] 所在逻辑周（周日～周六）的周日（逻辑周第一天）。
+  static DateTime logicWeekStartOf(DateTime date) =>
+      TimetableData.sundayOf(date);
 
-  /// [week] 教学周的起始日（周日或周一，取决于 [weekStartSetting]），
-  /// 或 null（term start 未知）。
-  ///
-  /// Legacy caches may not contain `termStartDate`; derive it from the stored
-  /// current week as a best-effort fallback.
-  DateTime? weekStartFor(int week) {
+  int nowWeek([DateTime? now]) => data.weekFor(now ?? DateTime.now());
+
+  DateTime? get _baseSunday {
     final start = data.termStartDate ?? _inferTermStartFromCurrentWeek();
     if (start == null) return null;
-    return _startOfWeek(start).add(Duration(days: (week - 1) * 7));
+    return TimetableData.sundayOf(start);
+  }
+
+  /// 逻辑周 [week] 的周日（该逻辑周第一天）日期，或 null（term start 未知）。
+  DateTime? logicWeekStartFor(int week) {
+    final base = _baseSunday;
+    if (base == null) return null;
+    return base.add(Duration(days: (week - 1) * 7));
+  }
+
+  /// 显示页 [pageWeek] 窗口的第一天日期：
+  /// 周日起始为逻辑周周日，周一起始为逻辑周周一（日期向后推 1 天）。
+  DateTime? weekStartFor(int pageWeek) {
+    final sunday = logicWeekStartFor(pageWeek);
+    if (sunday == null) return null;
+    return weekStartSetting == WeekStart.sunday
+        ? sunday
+        : sunday.add(const Duration(days: 1));
   }
 
   DateTime? get weekStart => weekStartFor(data.currentWeek);
 
-  bool isWeekToday(int week, {DateTime? now}) {
-    final today = now ?? DateTime.now();
-    final start = weekStartFor(week);
-    if (start == null) return false;
-    final end = start.add(const Duration(days: 6));
-    return !today.isBefore(start) && !today.isAfter(end);
+  bool isWeekToday(int week, {DateTime? now}) => nowWeek(now) == week;
+
+  /// 逻辑周 [week] 内星期 [day]（1=周一 … 7=周日）对应的真实日期。
+  /// 逻辑周为周日～周六：周日偏移 0（本周第一天），周一偏移 1，…，周六偏移 6。
+  DateTime? dateForWeekDay(int week, int day) {
+    final start = logicWeekStartFor(week);
+    if (start == null || day < 1 || day > 7) return null;
+    return start.add(Duration(days: day % 7));
+  }
+
+  /// 显示页 [pageWeek] 窗口内的所有日期（连续 7 天，升序）。
+  List<DateTime> datesForPage(int pageWeek) {
+    final start = weekStartFor(pageWeek);
+    if (start == null) return const [];
+    return List.unmodifiable([
+      for (var i = 0; i < 7; i++) start.add(Duration(days: i)),
+    ]);
   }
 
   List<CourseSession> weekSessions(int week) =>
       _weekSessions.putIfAbsent(week, () => data.forWeek(week));
 
-  List<ExamEntry> examsForWeek(int week) {
-    final start = weekStartFor(week);
-    if (start == null) return const [];
-    return _weekExams.putIfAbsent(start, () {
-      final end = start.add(const Duration(days: 7));
-      return List.unmodifiable(
-        allExams.where(
-          (exam) => !exam.date.isBefore(start) && exam.date.isBefore(end),
-        ),
-      );
-    });
-  }
-
-  List<CourseSession> daySessions(int day, int week) =>
-      _daySessions.putIfAbsent((week, day), () => data.forDay(day, week));
-
-  List<ExamEntry> dayExams(int day, int week) {
-    final start = weekStartFor(week);
-    if (start == null) return const [];
-    // 列内偏移：周一开头时 day-1；周日开头时 周日=0、周一..周六=1..6。
-    final offset = weekStartSetting == WeekStart.sunday ? day % 7 : day - 1;
-    final date = start.add(Duration(days: offset));
-    return _dayExams.putIfAbsent(
-      date,
-      () => List.unmodifiable(data.examsOn(date).toList()..sort(examOrder)),
+  /// 具体某一天 [date] 的课程（按这一天所属的逻辑周过滤 `weeks`）。
+  List<CourseSession> sessionsOnDate(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    final week = data.weekFor(day);
+    return _dateSessions.putIfAbsent(
+      day,
+      () => List.unmodifiable(data.forDay(day.weekday, week)),
     );
   }
 
-  /// The next class in [week]: still upcoming today, later this week, or the
-  /// first class of the following week (prefixed with `下`).
-  (CourseSession, String)? nextSession(int week, {DateTime? now}) {
-    final clock = now ?? DateTime.now();
-    final sessions = weekSessions(week);
-    if (sessions.isEmpty) return null;
-    if (week != nowWeek(clock)) return (sessions.first, '');
+  /// 具体某一天 [date] 的考试。
+  List<ExamEntry> examsOnDate(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    return _dateExams.putIfAbsent(
+      day,
+      () => List.unmodifiable(data.examsOn(day).toList()..sort(examOrder)),
+    );
+  }
 
+  List<CourseSession> daySessions(int day, int week) =>
+      _weekSessions.putIfAbsent(week, () => data.forWeek(week));
+
+  List<ExamEntry> dayExams(int day, int week) {
+    final date = dateForWeekDay(week, day);
+    if (date == null) return const [];
+    return examsOnDate(date);
+  }
+
+  /// 逻辑上属于 [week] 这一逻辑周（周日～周六）的全部考试。
+  List<ExamEntry> examsForLogicWeek(int week) {
+    final start = logicWeekStartFor(week);
+    if (start == null) return const [];
+    final end = start.add(const Duration(days: 7));
+    return List.unmodifiable(
+      allExams.where(
+        (exam) => !exam.date.isBefore(start) && exam.date.isBefore(end),
+      ),
+    );
+  }
+
+  /// 显示页 [pageWeek] 窗口内出现的全部考试（按日期升序）。
+  List<ExamEntry> examsForPage(int pageWeek) {
+    final start = weekStartFor(pageWeek);
+    if (start == null) return const [];
+    final end = start.add(const Duration(days: 7));
+    return List.unmodifiable(
+      allExams.where(
+        (exam) => !exam.date.isBefore(start) && exam.date.isBefore(end),
+      ),
+    );
+  }
+
+  /// The next class after [now]: still upcoming today, later in the current
+  /// logic week, or in the next logic week (prefixed with `下`).
+  (CourseSession, String)? nextSession({DateTime? now}) {
+    final clock = now ?? DateTime.now();
+    final today = DateTime(clock.year, clock.month, clock.day);
     final minutesNow = clock.hour * 60 + clock.minute;
-    for (final session in daySessions(clock.weekday, week)) {
-      if (PeriodTimes.startMinutes(session.startPeriod) > minutesNow) {
-        return (session, '');
+    final thisLogicWeek = data.weekFor(today);
+    for (var offset = 0; offset < 14; offset++) {
+      final date = today.add(Duration(days: offset));
+      final weekForDay = data.weekFor(date);
+      final sessions = data.forDay(date.weekday, weekForDay).toList()
+        ..sort((a, b) => a.startPeriod.compareTo(b.startPeriod));
+      for (final session in sessions) {
+        if (offset > 0 ||
+            PeriodTimes.startMinutes(session.startPeriod) > minutesNow) {
+          final isNextWeek = weekForDay > thisLogicWeek;
+          return (session, isNextWeek ? '下' : '');
+        }
       }
     }
-    for (final session in sessions) {
-      if (session.day > clock.weekday) return (session, '');
-    }
-    final nextWeek = weekSessions(week + 1);
-    if (nextWeek.isEmpty) return null;
-    return (nextWeek.first, '下');
+    return null;
   }
 
   static int sessionOrder(CourseSession a, CourseSession b) {
@@ -137,7 +173,7 @@ class TimetableSchedule {
   DateTime? _inferTermStartFromCurrentWeek() {
     final week = data.currentWeek;
     if (week <= 0 || week > 40) return null;
-    return TimetableData.mondayOf(DateTime.now())
+    return TimetableData.sundayOf(DateTime.now())
         .subtract(Duration(days: (week - 1) * 7));
   }
 }
