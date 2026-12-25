@@ -10,11 +10,23 @@ class ExternalUrl {
   static const MethodChannel _channel = MethodChannel('neu_better/notifications');
 
   static Future<void> open(String url) async {
-    if (url.trim().isEmpty || kIsWeb || !Platform.isAndroid) return;
+    if (url.trim().isEmpty) return;
+    if (kIsWeb) return;
     try {
-      await _channel.invokeMethod<bool>('openUrl', <String, dynamic>{
-        'url': url,
-      });
+      if (Platform.isWindows) {
+        await Process.start(
+          'cmd',
+          <String>['/c', 'start', '', url],
+          mode: ProcessStartMode.detached,
+        );
+        return;
+      }
+      if (Platform.isAndroid) {
+        await _channel.invokeMethod<bool>('openUrl', <String, dynamic>{
+          'url': url,
+        });
+        return;
+      }
     } catch (error) {
       debugPrint('[url] open failed: $error');
     }

@@ -427,10 +427,10 @@ List<CourseConflict> findConflicts({
   }
 
   if (termStartDate != null) {
-    final base = TimetableData.mondayOf(termStartDate);
+    final base = TimetableData.sundayOf(termStartDate);
     for (final exam in exams) {
       final week =
-          TimetableData.mondayOf(exam.date).difference(base).inDays ~/ 7 + 1;
+          TimetableData.sundayOf(exam.date).difference(base).inDays ~/ 7 + 1;
       if (week < 1 || week > totalWeeks) continue;
       if (!candidate.weeks.contains(week)) continue;
       if (exam.date.weekday != candidate.day) continue;

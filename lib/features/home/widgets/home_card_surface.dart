@@ -4,18 +4,46 @@ import '../../../app/theme/app_theme.dart';
 import '../../../app/widgets/m3_surfaces.dart';
 import '../home_card_layout.dart';
 
-/// 首页卡片的统一交互面：HyperOS / MIUIX 纯净无描边卡片。
+/// 首页卡片的统一交互面：桌面端保留描边/悬浮反馈，移动端采用 HyperOS / MIUIX 无描边卡片。
 class HomeCardSurface extends StatelessWidget {
   const HomeCardSurface({super.key, required this.child, this.onTap});
 
   final Widget child;
   final VoidCallback? onTap;
 
-  static const double _radius = 20;
+  static const double _desktopRadius = 16;
+  static const double _mobileRadius = 20;
 
   @override
   Widget build(BuildContext context) {
-    return M3SurfaceCard(radius: _radius, onTap: onTap, child: child);
+    if (!AppColors.isDesktop) {
+      return M3SurfaceCard(radius: _mobileRadius, onTap: onTap, child: child);
+    }
+    final borderRadius = BorderRadius.circular(_desktopRadius);
+    final interactive = onTap != null;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: borderRadius,
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: borderRadius,
+          border: Border.all(color: AppColors.line),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          mouseCursor: interactive
+              ? SystemMouseCursors.click
+              : MouseCursor.defer,
+          hoverColor: AppColors.blueWash,
+          focusColor: AppColors.blueWash,
+          highlightColor: AppColors.blueWash,
+          splashColor: AppColors.campusBlue.withValues(alpha: 0.10),
+          child: child,
+        ),
+      ),
+    );
   }
 }
 
@@ -61,7 +89,7 @@ class HomeCardHeader extends StatelessWidget {
               fontSize: 14,
               height: 1.2,
               fontWeight: FontWeight.w700,
-              color: scheme.onSurface,
+              color: AppColors.ink,
             ),
           ),
         ),
@@ -70,7 +98,9 @@ class HomeCardHeader extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
             decoration: BoxDecoration(
-              color: scheme.primaryContainer,
+              color: AppColors.isDesktop
+                  ? AppColors.blueWash
+                  : scheme.primaryContainer,
               borderRadius: BorderRadius.circular(AppRadii.pill),
             ),
             child: Text(
@@ -81,7 +111,7 @@ class HomeCardHeader extends StatelessWidget {
                 fontSize: 10.5,
                 height: 1.1,
                 fontWeight: FontWeight.w600,
-                color: scheme.primary,
+                color: AppColors.campusBlue,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -93,7 +123,7 @@ class HomeCardHeader extends StatelessWidget {
             width: 7,
             height: 7,
             decoration: BoxDecoration(
-              color: scheme.error,
+              color: AppColors.nowRed,
               shape: BoxShape.circle,
             ),
           ),
@@ -126,7 +156,6 @@ class HomeCompactCardBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Center(
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -144,7 +173,7 @@ class HomeCompactCardBody extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
+                color: AppColors.ink,
               ),
             ),
           ],
@@ -163,12 +192,16 @@ class _HomeIconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final bg = AppColors.isDesktop
+        ? AppColors.campusBlue.withValues(alpha: 0.12)
+        : scheme.primaryContainer;
+    final fg = AppColors.isDesktop ? AppColors.campusBlue : scheme.primary;
     return Container(
       width: 32,
       height: 32,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: scheme.primaryContainer,
+        color: bg,
         borderRadius: BorderRadius.circular(10),
       ),
       child: glyphText != null
@@ -178,10 +211,10 @@ class _HomeIconBadge extends StatelessWidget {
                 fontSize: 16,
                 height: 1,
                 fontWeight: FontWeight.w700,
-                color: scheme.primary,
+                color: fg,
               ),
             )
-          : Icon(icon, size: 18, color: scheme.primary),
+          : Icon(icon, size: 18, color: fg),
     );
   }
 }

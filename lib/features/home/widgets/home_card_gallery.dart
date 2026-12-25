@@ -184,9 +184,9 @@ class HomeCardGallery extends StatelessWidget {
             _addedButton()
           else
             _primaryAddButton(onPressed: () => onAdd(info.id)),
-          const SizedBox(width: 6),
+          SizedBox(width: AppColors.isDesktop ? 8 : 6),
           SizedBox(
-            width: 54,
+            width: AppColors.isDesktop ? 64 : 54,
             // 常驻内置插件不可卸载：删除按钮恒置灰。
             child: onDeleteBuiltin != null
                 ? _deleteAction(null, key: ValueKey('delete-builtin-${info.id}'))
@@ -217,7 +217,7 @@ class HomeCardGallery extends StatelessWidget {
         description: '${manifest.description} · 已下架',
         trailing: _actionColumns(
           SizedBox(
-            width: 68,
+            width: AppColors.isDesktop ? 96 : 68,
             child: Text(
               '已下架',
               textAlign: TextAlign.center,
@@ -254,10 +254,10 @@ class HomeCardGallery extends StatelessWidget {
               label: '更新',
               onPressed: () => onUpdate?.call(manifest),
             ),
-            const SizedBox(width: 6),
+            SizedBox(width: AppColors.isDesktop ? 8 : 6),
           ],
           SizedBox(
-            width: 54,
+            width: AppColors.isDesktop ? 64 : 54,
             child: onDeletePlugin != null
                 ? _deleteAction(
                     () => _confirmUninstall(context, manifest),
@@ -280,21 +280,21 @@ class HomeCardGallery extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            width: 68,
+            width: AppColors.isDesktop ? 96 : 68,
             child: Text(
               '需更新App',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppColors.faint),
             ),
           ),
-          const SizedBox(width: 6),
-          const SizedBox(width: 54),
+          SizedBox(width: AppColors.isDesktop ? 8 : 6),
+          SizedBox(width: AppColors.isDesktop ? 64 : 54),
         ],
       );
     } else if (progress != null) {
       trailing = _actionColumns(
         SizedBox(
-          width: 68,
+          width: AppColors.isDesktop ? 96 : 68,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -400,63 +400,82 @@ class HomeCardGallery extends StatelessWidget {
 }
 
 Widget _actionColumns(Widget primary, {Widget? delete}) {
+  final isDesktop = AppColors.isDesktop;
   return Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       primary,
-      const SizedBox(width: 6),
-      SizedBox(width: 54, child: delete ?? const SizedBox.shrink()),
+      SizedBox(width: isDesktop ? 8 : 6),
+      SizedBox(width: isDesktop ? 64 : 54, child: delete ?? const SizedBox.shrink()),
     ],
   );
 }
 
 Widget _actionButton({required String label, VoidCallback? onPressed}) {
+  final isDesktop = AppColors.isDesktop;
   return SizedBox(
-    width: 68,
-    height: 34,
+    width: isDesktop ? 96 : 68,
+    height: isDesktop ? 40 : 34,
     child: FilledButton(
       onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        padding: EdgeInsets.zero,
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
+      style: isDesktop
+          ? FilledButton.styleFrom(padding: EdgeInsets.zero)
+          : FilledButton.styleFrom(
+              padding: EdgeInsets.zero,
+              textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
       child: Text(label),
     ),
   );
 }
 
 Widget _primaryAddButton({VoidCallback? onPressed}) {
+  final isDesktop = AppColors.isDesktop;
   return SizedBox(
-    width: 68,
-    height: 34,
+    width: isDesktop ? 96 : 68,
+    height: isDesktop ? 40 : 34,
     child: FilledButton(
       onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        padding: EdgeInsets.zero,
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
+      style: isDesktop
+          ? FilledButton.styleFrom(padding: EdgeInsets.zero)
+          : FilledButton.styleFrom(
+              padding: EdgeInsets.zero,
+              textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
       child: const Text('添加'),
     ),
   );
 }
 
-Widget _addedButton() => SizedBox(
-  width: 68,
-  height: 34,
-  child: FilledButton(
-    onPressed: null,
-    style: FilledButton.styleFrom(
-      padding: EdgeInsets.zero,
-      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+Widget _addedButton() {
+  final isDesktop = AppColors.isDesktop;
+  return SizedBox(
+    width: isDesktop ? 96 : 68,
+    height: isDesktop ? 40 : 34,
+    child: FilledButton(
+      onPressed: null,
+      style: isDesktop
+          ? null
+          : FilledButton.styleFrom(
+              padding: EdgeInsets.zero,
+              textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+      child: const Text('已添加'),
     ),
-    child: const Text('已添加'),
-  ),
-);
+  );
+}
 
 Widget _deleteAction(VoidCallback? onPressed, {Key? key}) {
+  final isDesktop = AppColors.isDesktop;
   return OutlinedButton(
     key: key,
     onPressed: onPressed,
@@ -467,10 +486,14 @@ Widget _deleteAction(VoidCallback? onPressed, {Key? key}) {
             ? AppColors.line
             : AppColors.nowRed.withValues(alpha: 0.55),
       ),
-      padding: EdgeInsets.zero,
-      minimumSize: const Size(54, 34),
+      padding: isDesktop
+          ? const EdgeInsets.symmetric(horizontal: 16)
+          : EdgeInsets.zero,
+      minimumSize: Size(isDesktop ? 64 : 54, isDesktop ? 40 : 34),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(isDesktop ? 8 : 10),
+      ),
       textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       disabledForegroundColor: AppColors.faint,
     ),
@@ -497,6 +520,71 @@ class _GalleryItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = AppColors.isDesktop;
+    if (isDesktop) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppColors.campusBlue.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: badge != null
+                      ? Center(
+                          child: Text(
+                            badge!,
+                            style: TextStyle(
+                              fontSize: 18,
+                              height: 1,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.campusBlue,
+                            ),
+                          ),
+                        )
+                      : Icon(icon, size: 22, color: AppColors.campusBlue),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        description,
+                        style: TextStyle(fontSize: 11, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                trailing,
+              ],
+            ),
+            ?footer,
+          ],
+        ),
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     final iconBox = Container(
       width: 40,
@@ -751,45 +839,73 @@ class _AppearanceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-      side: BorderSide(
-        color: selected ? Colors.transparent : scheme.outlineVariant,
-      ),
-    );
-    return M3Pressable(
-      child: AnimatedContainer(
-        duration: AppMotion.short4,
-        curve: AppMotion.emphasized,
-        decoration: ShapeDecoration(
-          color: selected
-              ? scheme.secondaryContainer
-              : scheme.surfaceContainerLow,
-          shape: shape,
+    if (!AppColors.isDesktop) {
+      final scheme = Theme.of(context).colorScheme;
+      final shape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: selected ? Colors.transparent : scheme.outlineVariant,
         ),
-        child: Material(
-          color: Colors.transparent,
-          shape: shape,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            customBorder: shape,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 8,
-              ),
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected
-                      ? scheme.onSecondaryContainer
-                      : scheme.onSurfaceVariant,
+      );
+      return M3Pressable(
+        child: AnimatedContainer(
+          duration: AppMotion.short4,
+          curve: AppMotion.emphasized,
+          decoration: ShapeDecoration(
+            color: selected
+                ? scheme.secondaryContainer
+                : scheme.surfaceContainerLow,
+            shape: shape,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: shape,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected
+                        ? scheme.onSecondaryContainer
+                        : scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
+            ),
+          ),
+        ),
+      );
+    }
+    return Material(
+      color: selected
+          ? AppColors.campusBlue.withValues(alpha: 0.08)
+          : AppColors.canvas,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: selected ? AppColors.campusBlue : AppColors.line,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? AppColors.campusBlue : AppColors.muted,
             ),
           ),
         ),

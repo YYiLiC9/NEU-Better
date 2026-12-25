@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -41,6 +42,44 @@ class _Palette {
   final Color nowRed;
   final Color cardShadow;
 }
+
+const _lightPalette = _Palette(
+  campusBlue: Color(0xFF0B4F9C),
+  campusBlueDeep: Color(0xFF083B75),
+  ink: Color(0xFF14243B),
+  muted: Color(0xFF5D7392),
+  faint: Color(0xFF829AB1),
+  canvas: Color(0xFFF6F8FB),
+  line: Color(0xFFD9E2EE),
+  lineSoft: Color(0xFFD9E2EE),
+  surface: Colors.white,
+  surfaceAlt: Color(0xFFF6F8FB),
+  blueWash: Color(0xFFEAF2FA),
+  accent: Color(0xFF2CB1BC),
+  danger: Color(0xFFB42318),
+  nowRed: Color(0xFFC2402A),
+  cardShadow: Color(0x10000000),
+);
+
+/// 深色令牌：深蓝灰底 + 克制的亮蓝强调色。
+/// 文字使用近白而不是纯白，减少长时间阅读的眩光。
+const _darkPalette = _Palette(
+  campusBlue: Color(0xFF5A97D6),
+  campusBlueDeep: Color(0xFF2F6BA8),
+  ink: Color(0xFFE6EDF6),
+  muted: Color(0xFF9CAFC6),
+  faint: Color(0xFF7589A2),
+  canvas: Color(0xFF0D1520),
+  line: Color(0xFF2A3A4E),
+  lineSoft: Color(0xFF2A3A4E),
+  surface: Color(0xFF161F2C),
+  surfaceAlt: Color(0xFF111A26),
+  blueWash: Color(0xFF1B2B3F),
+  accent: Color(0xFF4CC8D1),
+  danger: Color(0xFFF08A80),
+  nowRed: Color(0xFFE46A52),
+  cardShadow: Color(0x00000000),
+);
 
 /// MIUIX / HyperOS 默认强调色（小米蓝）。
 const Color _miuixLightPrimary = Color(0xFF3482FF);
@@ -93,8 +132,9 @@ _Palette _m3DarkPalette = _paletteFromM3(_m3DarkScheme);
 
 abstract final class AppColors {
   static bool _isDark = false;
+  static bool _isDesktop = false;
 
-  /// Android 端使用的纯正 Material Design 3 色彩方案。
+  /// Android / Mobile 使用的纯正 Material Design 3 色彩方案。
   static ColorScheme get m3LightScheme => _m3LightScheme;
   static ColorScheme get m3DarkScheme => _m3DarkScheme;
   static ColorScheme get colorScheme =>
@@ -120,11 +160,20 @@ abstract final class AppColors {
   /// 当前是否处于深色模式。由 [AppColors.setDark] 在应用根组件中维护。
   static bool get isDark => _isDark;
 
+  /// 当前是否为桌面端（Windows）。由 [AppColors.setDesktop] 维护。
+  static bool get isDesktop => _isDesktop;
+
   static void setDark(bool value) {
     _isDark = value;
   }
 
-  static _Palette get _palette => _isDark ? _m3DarkPalette : _m3LightPalette;
+  static void setDesktop(bool value) {
+    _isDesktop = value;
+  }
+
+  static _Palette get _palette => _isDesktop
+      ? (_isDark ? _darkPalette : _lightPalette)
+      : (_isDark ? _m3DarkPalette : _m3LightPalette);
 
   static Color get campusBlue => _palette.campusBlue;
   static Color get campusBlueDeep => _palette.campusBlueDeep;
@@ -149,6 +198,28 @@ abstract final class AppColors {
 
   /// 品牌蓝的极淡洗色：选中态、未读胶囊、焦点卡底色。
   static Color get blueWash => _palette.blueWash;
+
+  /// 传统色课程墨色组：每门课从这一组里按稳定哈希取色，
+  /// 背景为同色纸调淡染，前景为对应墨色。整组在同一色温体系内，
+  /// 避免随机色相造成的花哨感。
+  static const _lightCoursePigments = <(Color, Color)>[
+    (Color(0xFFEDF3FA), Color(0xFF2E5E8F)), // 靛蓝
+    (Color(0xFFEAF4EE), Color(0xFF31734F)), // 竹青
+    (Color(0xFFF7EFE7), Color(0xFF9A5A2B)), // 赭石
+    (Color(0xFFF1ECF7), Color(0xFF6E4E8E)), // 绛紫
+    (Color(0xFFF8ECE8), Color(0xFFA8432F)), // 砖红
+    (Color(0xFFEAF0F6), Color(0xFF34506B)), // 黛青
+  ];
+
+  /// 深色课程卡：深色低饱和底 + 同色系浅墨字，保持六组色的辨识度。
+  static const _darkCoursePigments = <(Color, Color)>[
+    (Color(0xFF1E2F45), Color(0xFFA8C8F0)), // 靛蓝
+    (Color(0xFF1C3328), Color(0xFF8FD0AB)), // 竹青
+    (Color(0xFF362A1F), Color(0xFFE0B27C)), // 赭石
+    (Color(0xFF2C2438), Color(0xFFC3A8E8)), // 绛紫
+    (Color(0xFF382322), Color(0xFFE89A8A)), // 砖红
+    (Color(0xFF222F3D), Color(0xFFA7BDD4)), // 黛青
+  ];
 
   /// 移动端柔和莫兰迪粉彩课程色板（浅色，高明度低饱和底色 + 同色系温润墨色）。
   static const _m3LightCoursePigments = <(Color, Color)>[
@@ -179,8 +250,9 @@ abstract final class AppColors {
   ];
 
   /// 当前模式下的课程色组。
-  static List<(Color, Color)> get coursePigments =>
-      _isDark ? _m3DarkCoursePigments : _m3LightCoursePigments;
+  static List<(Color, Color)> get coursePigments => _isDesktop
+      ? (_isDark ? _darkCoursePigments : _lightCoursePigments)
+      : (_isDark ? _m3DarkCoursePigments : _m3LightCoursePigments);
 
   /// 按课程名稳定取一组 (背景, 墨色)。
   static (Color, Color) pigmentFor(String key) {
@@ -189,12 +261,13 @@ abstract final class AppColors {
   }
 }
 
-/// 统一的圆角尺度（MIUIX / HyperOS 风格）。
+/// 统一的圆角尺度。控件、内容卡、浮层各有一个档位，避免页面间出现
+/// 8/9/10/11/13/14/16/20/22 等互不相干的数值。
 abstract final class AppRadii {
-  static const double control = 12;
-  static const double small = 14;
+  static const double control = 11;
+  static const double small = 12;
   static const double card = 18;
-  static const double overlay = 26;
+  static const double overlay = 22;
   static const double pill = 999;
 }
 
@@ -210,6 +283,21 @@ abstract final class AppSpacing {
 }
 
 abstract final class AppTheme {
+  static const windowsBundledFontFamily = 'NEU Noto Sans SC';
+  static const windowsSystemFontFamily = 'Segoe UI Variable Text';
+  static const _windowsFontDirectory = 'assets/fonts/noto-sans-sc';
+
+  static Future<void> loadWindowsFont() async {
+    final loader = FontLoader(windowsBundledFontFamily)
+      ..addFont(rootBundle.load('$_windowsFontDirectory/NotoSansSC-VF.ttf'));
+    await loader.load();
+    LicenseRegistry.addLicense(() async* {
+      yield LicenseEntryWithLineBreaks(const [
+        'Noto Sans SC',
+      ], await rootBundle.loadString('$_windowsFontDirectory/OFL.txt'));
+    });
+  }
+
   static ThemeData get light => forBrightness(Brightness.light);
 
   static ThemeData get dark => forBrightness(Brightness.dark);
@@ -235,18 +323,209 @@ abstract final class AppTheme {
 
   static ThemeData forBrightness(
     Brightness brightness, {
+    String? windowsFontFamily,
     ColorScheme? mobileColorScheme,
   }) {
     final isDark = brightness == Brightness.dark;
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
     // 数字统一等宽（tabular figures）：时间、周次、电量等数值在卡片里
     // 不会因比例数字宽度抖动。
     const numericFeatures = <FontFeature>[FontFeature.tabularFigures()];
-    return _buildMobileM3Theme(
+
+    if (!isWindows) {
+      return _buildMobileM3Theme(
+        brightness: brightness,
+        isDark: isDark,
+        numericFeatures: numericFeatures,
+        colorScheme:
+            mobileColorScheme ?? (isDark ? _m3DarkScheme : _m3LightScheme),
+      );
+    }
+
+    final palette = isDark ? _darkPalette : _lightPalette;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: palette.campusBlue,
       brightness: brightness,
-      isDark: isDark,
-      numericFeatures: numericFeatures,
-      colorScheme:
-          mobileColorScheme ?? (isDark ? _m3DarkScheme : _m3LightScheme),
+      surface: palette.surface,
+    );
+
+    final onPrimary = isDark ? const Color(0xFF08131F) : Colors.white;
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: palette.canvas,
+      splashFactory: InkSparkle.splashFactory,
+      hoverColor: Colors.transparent,
+      focusColor: palette.campusBlue.withValues(alpha: 0.10),
+      highlightColor: Colors.transparent,
+      splashColor: palette.campusBlue.withValues(alpha: 0.07),
+      fontFamily: isWindows
+          ? windowsFontFamily ?? windowsBundledFontFamily
+          : null,
+      fontFamilyFallback: isWindows
+          ? const [
+              'Segoe UI',
+              'Microsoft YaHei UI',
+              'Microsoft YaHei',
+              'Segoe UI Emoji',
+            ]
+          : const <String>[],
+      textTheme: TextTheme(
+        displaySmall: TextStyle(
+          color: palette.ink,
+          fontSize: isWindows ? 40 : 42,
+          height: 1.18,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.8,
+          fontFeatures: numericFeatures,
+        ),
+        headlineSmall: TextStyle(
+          color: palette.ink,
+          fontSize: 24,
+          height: 1.3,
+          fontWeight: FontWeight.w700,
+          fontFeatures: numericFeatures,
+        ),
+        titleMedium: TextStyle(
+          color: palette.ink,
+          fontSize: isWindows ? 16 : 15,
+          height: 1.4,
+          fontWeight: FontWeight.w600,
+          fontFeatures: numericFeatures,
+        ),
+        bodyMedium: TextStyle(
+          color: palette.muted,
+          fontSize: 14,
+          height: isWindows ? 1.55 : 1.7,
+          fontWeight: FontWeight.w400,
+          fontFeatures: numericFeatures,
+        ),
+        labelMedium: TextStyle(
+          color: palette.muted,
+          fontSize: 12,
+          height: 1.4,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.3,
+          fontFeatures: numericFeatures,
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: palette.surface,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 15,
+          vertical: 16,
+        ),
+        hintStyle: TextStyle(
+          color: palette.faint,
+          fontSize: 13,
+          fontWeight: FontWeight.w400,
+        ),
+        labelStyle: TextStyle(
+          color: palette.muted,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        ),
+        prefixIconColor: palette.faint,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: BorderSide(color: palette.line),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: BorderSide(color: palette.line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          borderSide: BorderSide(color: palette.campusBlue, width: 1.6),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: BorderSide(color: palette.danger),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: BorderSide(color: palette.danger, width: 1.4),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.campusBlue,
+          foregroundColor: onPrimary,
+          minimumSize: const Size(0, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.control),
+          ),
+          textStyle: TextStyle(
+            fontSize: isWindows ? 14 : 13,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: palette.campusBlue,
+          textStyle: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: palette.campusBlue,
+          minimumSize: const Size(0, 40),
+          side: BorderSide(color: palette.line),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.control),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: palette.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.overlay),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: palette.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: TextStyle(color: palette.ink, fontSize: 13),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: isDark
+            ? const Color(0xFF26384D)
+            : const Color(0xFF17324F),
+        contentTextStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          height: 1.45,
+        ),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      switchTheme: SwitchThemeData(
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return palette.campusBlue;
+          }
+          return palette.line;
+        }),
+        thumbColor: const WidgetStatePropertyAll(Colors.white),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: palette.campusBlue,
+      ),
+      dividerTheme: DividerThemeData(color: palette.line, thickness: 1),
     );
   }
 
@@ -350,7 +629,7 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.card),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide.none,
         ),
       ),
@@ -361,7 +640,7 @@ abstract final class AppTheme {
           minimumSize: const Size(0, 48),
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.small),
+            borderRadius: BorderRadius.circular(14),
           ),
           textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
@@ -373,7 +652,7 @@ abstract final class AppTheme {
           minimumSize: const Size(0, 44),
           side: BorderSide.none,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.small),
+            borderRadius: BorderRadius.circular(14),
           ),
           textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
@@ -381,7 +660,7 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control),
+            borderRadius: BorderRadius.circular(12),
           ),
           textStyle: textTheme.labelLarge,
         ),
@@ -395,7 +674,7 @@ abstract final class AppTheme {
       ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.control),
+          borderRadius: BorderRadius.circular(12),
         ),
         side: BorderSide.none,
         selectedColor: scheme.primaryContainer,
@@ -410,7 +689,7 @@ abstract final class AppTheme {
         style: ButtonStyle(
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadii.control),
+              borderRadius: BorderRadius.circular(12),
             ),
           ),
           side: const WidgetStatePropertyAll(BorderSide.none),
@@ -443,23 +722,23 @@ abstract final class AppTheme {
         ),
         prefixIconColor: scheme.onSurfaceVariant,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadii.small),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadii.small),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadii.small),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: scheme.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadii.small),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: scheme.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadii.small),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: scheme.error, width: 1.5),
         ),
       ),
@@ -468,7 +747,7 @@ abstract final class AppTheme {
         backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.overlay),
+          borderRadius: BorderRadius.circular(26),
         ),
         titleTextStyle: textTheme.headlineSmall?.copyWith(
           color: scheme.onSurface,
@@ -485,7 +764,7 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
-            top: Radius.circular(AppRadii.overlay),
+            top: Radius.circular(26),
           ),
         ),
       ),

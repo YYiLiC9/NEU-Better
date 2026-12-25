@@ -42,12 +42,27 @@ extension _DormPowerCards on _DormPowerPageState {
     return _card(
       child: Row(
         children: [
-          const M3IconBadge(
-            icon: Icons.credit_card_rounded,
-            size: 40,
-            iconSize: 20,
-            radius: 12,
-          ),
+          if (!AppColors.isDesktop)
+            const M3IconBadge(
+              icon: Icons.credit_card_rounded,
+              size: 40,
+              iconSize: 20,
+              radius: 12,
+            )
+          else
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.campusBlue.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.credit_card_rounded,
+                size: 20,
+                color: AppColors.campusBlue,
+              ),
+            ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -62,10 +77,13 @@ extension _DormPowerCards on _DormPowerPageState {
                     color: AppColors.ink,
                   ),
                 ),
-                if (_cardError != null && reading == null) ...[
+                if (AppColors.isDesktop ||
+                    (_cardError != null && reading == null)) ...[
                   const SizedBox(height: 2),
                   Text(
-                    _cardError!,
+                    _cardError != null && reading == null
+                        ? _cardError!
+                        : '一号通 · 进入自动刷新',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 10.5, color: AppColors.muted),
@@ -86,7 +104,9 @@ extension _DormPowerCards on _DormPowerPageState {
               valueText ?? '—',
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w600,
+                fontWeight: AppColors.isDesktop
+                    ? FontWeight.w700
+                    : FontWeight.w600,
                 color: reading != null ? AppColors.ink : AppColors.muted,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -113,12 +133,27 @@ extension _DormPowerCards on _DormPowerPageState {
     return _card(
       child: Row(
         children: [
-          const M3IconBadge(
-            icon: Icons.wifi_rounded,
-            size: 40,
-            iconSize: 20,
-            radius: 12,
-          ),
+          if (!AppColors.isDesktop)
+            const M3IconBadge(
+              icon: Icons.wifi_rounded,
+              size: 40,
+              iconSize: 20,
+              radius: 12,
+            )
+          else
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.campusBlue.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.wifi_rounded,
+                size: 20,
+                color: AppColors.campusBlue,
+              ),
+            ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -133,10 +168,13 @@ extension _DormPowerCards on _DormPowerPageState {
                     color: AppColors.ink,
                   ),
                 ),
-                if (_netError != null && _netBalance == null) ...[
+                if (AppColors.isDesktop ||
+                    (_netError != null && _netBalance == null)) ...[
                   const SizedBox(height: 2),
                   Text(
-                    _netError!,
+                    _netError != null && _netBalance == null
+                        ? _netError!
+                        : '缴费服务大厅 · 进入自动刷新',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 10.5, color: AppColors.muted),
@@ -156,7 +194,9 @@ extension _DormPowerCards on _DormPowerPageState {
               valueText ?? '—',
               style: TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w600,
+                fontWeight: AppColors.isDesktop
+                    ? FontWeight.w700
+                    : FontWeight.w600,
                 color: _netBalance != null ? AppColors.ink : AppColors.muted,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -316,9 +356,8 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _campusSegmented() {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: M3SegmentedPill<String>(
+    if (!AppColors.isDesktop) {
+      return M3SegmentedPill<String>(
         options: [for (final campus in dormCampusNames.keys) (campus, campus)],
         value: _campus,
         onChanged: (campus) => _rebuild(() {
@@ -327,6 +366,54 @@ extension _DormPowerCards on _DormPowerPageState {
           _fullCodeController.clear();
         }),
         height: 38,
+      );
+    }
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.canvas,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: [
+          for (final campus in dormCampusNames.keys)
+            Expanded(
+              child: GestureDetector(
+                onTap: () => _rebuild(() {
+                  _campus = campus;
+                  _buildingCode = null;
+                  _fullCodeController.clear();
+                }),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _campus == campus
+                        ? AppColors.surface
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(7),
+                    border: _campus == campus
+                        ? Border.all(color: AppColors.line)
+                        : null,
+                  ),
+                  child: Text(
+                    campus,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: _campus == campus
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      color: _campus == campus
+                          ? AppColors.ink
+                          : AppColors.muted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -335,7 +422,10 @@ extension _DormPowerCards on _DormPowerPageState {
 
   Widget _buildReadingCard(ElectricityReading reading) {
     final low = _isLow;
-    final valueColor = low ? AppColors.nowRed : AppColors.ink;
+    final isDesktop = AppColors.isDesktop;
+    final valueColor = low
+        ? AppColors.nowRed
+        : (isDesktop ? AppColors.campusBlue : AppColors.ink);
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -375,9 +465,10 @@ extension _DormPowerCards on _DormPowerPageState {
                     ? reading.remainKwh.truncate().toString()
                     : reading.remainKwh.toStringAsFixed(1),
                 style: TextStyle(
-                  fontSize: 36,
+                  fontSize: isDesktop ? 44 : 36,
                   height: 1.1,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: isDesktop ? FontWeight.w700 : FontWeight.w600,
+                  letterSpacing: isDesktop ? -0.5 : null,
                   color: valueColor,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -490,22 +581,31 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _buildErrorBanner(String message) {
+    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final fg = scheme.onErrorContainer;
+    final fg = isM3 ? scheme.onErrorContainer : AppColors.danger;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: isM3 ? 14 : 12,
+        vertical: isM3 ? 12 : 10,
+      ),
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(12),
+        color: isM3
+            ? scheme.errorContainer
+            : AppColors.danger.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(isM3 ? 12 : 10),
+        border: isM3
+            ? null
+            : Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: 18, color: fg),
-          const SizedBox(width: 10),
+          Icon(Icons.error_outline, size: isM3 ? 18 : 16, color: fg),
+          SizedBox(width: isM3 ? 10 : 8),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: 12, color: fg),
+              style: TextStyle(fontSize: isM3 ? 12 : 11, color: fg),
             ),
           ),
         ],
@@ -522,32 +622,49 @@ extension _DormPowerCards on _DormPowerPageState {
   );
 
   InputDecoration _fieldDecoration(String label) {
+    final isDesktop = AppColors.isDesktop;
     return InputDecoration(
       labelText: label,
-      labelStyle: TextStyle(fontSize: 11.5, color: AppColors.muted),
+      labelStyle: TextStyle(fontSize: isDesktop ? 11 : 11.5, color: AppColors.muted),
       isDense: true,
-      filled: true,
-      fillColor: AppColors.surfaceAlt,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      filled: !isDesktop,
+      fillColor: isDesktop ? null : AppColors.surfaceAlt,
+      contentPadding: isDesktop
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 10)
+          : const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
+        borderRadius: BorderRadius.circular(isDesktop ? 8 : 12),
+        borderSide: isDesktop ? BorderSide(color: AppColors.line) : BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
+        borderRadius: BorderRadius.circular(isDesktop ? 8 : 12),
+        borderSide: isDesktop ? BorderSide(color: AppColors.line) : BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: AppColors.campusBlue, width: 1.5),
+        borderRadius: BorderRadius.circular(isDesktop ? 8 : 12),
+        borderSide: BorderSide(
+          color: AppColors.campusBlue,
+          width: isDesktop ? 1 : 1.5,
+        ),
       ),
     );
   }
 
   Widget _card({required Widget child}) {
-    return M3SurfaceCard(
-      radius: 18,
+    if (!AppColors.isDesktop) {
+      return M3SurfaceCard(
+        radius: 18,
+        padding: const EdgeInsets.all(16),
+        child: child,
+      );
+    }
+    return Container(
       padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.line),
+      ),
       child: child,
     );
   }
@@ -599,13 +716,20 @@ class _Stepper36 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
     return Container(
       height: 36,
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      decoration: isM3
+          ? BoxDecoration(
+              color: AppColors.surfaceAlt,
+              borderRadius: BorderRadius.circular(12),
+            )
+          : BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: AppColors.line),
+            ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

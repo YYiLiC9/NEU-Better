@@ -138,6 +138,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   TimetableData _data = TimetableData.empty;
   int _week = 1;
   int _selectedDay = DateTime.now().weekday.clamp(1, 7);
+  late DateTime _selectedDate = DateTime.now();
   int _direction = 1;
   bool _weekView = true;
   int? _selectedCellDay;
@@ -170,11 +171,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       _data = applyOverlay(_officialData, _overlay);
       _week =
           savedView.week ??
-          TimetableSchedule(
-            _officialData,
-            weekStartSetting: ref.read(appSettingsProvider).weekStart,
-          ).nowWeek();
+          TimetableSchedule(_officialData).nowWeek();
       _selectedDay = (savedView.day ?? _selectedDay).clamp(1, 7);
+      _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
       // Provider 里可能只有刚自动同步的官方数据（home 写入），覆盖层需从磁盘补读。
       if (sharedOverlay == null) _bootstrapOverlay();
     } else {
@@ -301,11 +300,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       if (resetView) {
         _week =
             savedView.week ??
-            TimetableSchedule(
-              _officialData,
-              weekStartSetting: ref.read(appSettingsProvider).weekStart,
-            ).nowWeek();
+            TimetableSchedule(_officialData).nowWeek();
         _selectedDay = (savedView.day ?? _selectedDay).clamp(1, 7);
+        _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
       }
     });
     unawaited(_migrateNoteKeys());
@@ -345,16 +342,40 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     unawaited(_migrateNoteKeys());
   }
 
-  Future<void> _openCourse(CourseSession session) {
+  Future<void> _openCourse(CourseSession session, {DateTime? cellDate}) {
+    final effectiveDate = cellDate ?? dateForWeekDayInLogicWeek(_week, session.day);
+    final logicWeek = _logicWeekOfDate(effectiveDate);
     return showCourseDetail(
       context,
       session: session,
       initialNote: _noteFor(session),
       onNoteChanged: (text) => _saveNote(session, text),
-      onEdit: () => _editCourse(session),
+      onEdit: () => _editCourse(session, cellDate: effectiveDate),
       onDeleteThisCourse: () => _deleteCourse(session, allWeeks: true),
-      onDeleteThisWeek: () => _deleteCourse(session, allWeeks: false),
+      onDeleteThisWeek: () =>
+          _deleteCourse(session, allWeeks: false, logicWeek: logicWeek),
     );
+  }
+
+  /// 逻辑周 [logicWeek]（周日～周六）内星期 [day]（1=周一…7=周日）的日期。
+  DateTime? dateForWeekDayInLogicWeek(int logicWeek, int day) =>
+      _schedule.dateForWeekDay(logicWeek, day);
+
+  int _logicWeekOfDate(DateTime? date) {
+    if (date == null) return _week;
+    return _data.weekFor(date).clamp(1, _data.totalWeeks);
+  }
+
+  /// 在显示页 [pageWeek] 中找到星期 [day] 对应的具体日期。
+  DateTime _resolveSelectedDateInPage(int pageWeek, int day) {
+    final days = _orderedDaysFor(ref.read(appSettingsProvider).weekStart);
+    final index = days.indexOf(day).clamp(0, 6);
+    final base = _schedule.weekStartFor(pageWeek);
+    if (base == null) {
+      final now = DateTime.now();
+      return DateTime(now.year, now.month, now.day);
+    }
+    return base.add(Duration(days: index));
   }
 
   /// 备注按「课程名」共享；兼容旧数据里以课程 id 为键的备注。
@@ -387,7 +408,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   }
 
   /// 打开空白格：右键/长按先框选该格，再新增一门课程。
-  Future<void> _openNewCourse(int day, int period) async {
+  ///
+  /// [cellDate] 是该格的真实日期；若最后一列周日属于下一逻辑周，
+  /// 默认勾选的就是下一逻辑周（保存后课程恰好落回这一格）。
+  Future<void> _openNewCourse(int day, int period, [DateTime? cellDate]) async {
     setState(() {
       _selectedCellDay = day;
       _selectedCellPeriod = period;
@@ -397,14 +421,18 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     if (!mounted) return;
     await Future<void>.delayed(const Duration(milliseconds: 60));
     if (!mounted) return;
+    final targetLogicWeek = cellDate != null
+        ? _logicWeekOfDate(cellDate)
+        : _week;
     final result = await showCourseEditor(
       context,
       presetDay: day,
       presetPeriod: period,
-      presetWeek: _week,
+      presetWeek: targetLogicWeek,
       totalWeeks: _data.totalWeeks,
       dayOrder: _orderedDaysFor(ref.read(appSettingsProvider).weekStart),
-      weekStartFor: _weekStartFor,
+      dateForWeekDay: (week, d) =>
+          _schedule.dateForWeekDay(week, d),
       allWeeks: {for (var i = 1; i <= _data.totalWeeks; i++) i},
       validate: (draft, scope, week) => _validateDraft(draft, null),
     );
@@ -418,21 +446,32 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     _commitOverlay(_overlay.addCourse(result.session.copyWith(id: id)));
   }
 
-  Future<void> _editCourse(CourseSession session) async {
+  Future<void> _editCourse(
+    CourseSession session, {
+    DateTime? cellDate,
+  }) async {
     final isUser = session.id.startsWith('user-');
     final targetKey = isUser ? '' : _targetKeyFor(session);
     final allWeeks = isUser ? {...session.weeks} : _officialWeeksFor(targetKey);
     final oldName = session.name.trim();
+    final sourceLogicWeek = cellDate != null
+        ? _logicWeekOfDate(cellDate)
+        : _week;
     final result = await showCourseEditor(
       context,
       editing: session,
-      presetWeek: _week,
+      presetWeek: sourceLogicWeek,
       totalWeeks: _data.totalWeeks,
       dayOrder: _orderedDaysFor(ref.read(appSettingsProvider).weekStart),
-      weekStartFor: _weekStartFor,
+      dateForWeekDay: (week, d) => _schedule.dateForWeekDay(week, d),
       allWeeks: allWeeks.isEmpty ? {...session.weeks} : allWeeks,
       validate: (draft, scope, week) =>
-          _validateDraft(draft, session, scope: scope, sourceWeek: week),
+          _validateDraft(
+            draft,
+            session,
+            scope: scope,
+            sourceWeek: week ?? sourceLogicWeek,
+          ),
     );
     if (result == null || !mounted) return;
     final newName = result.session.name.trim();
@@ -449,7 +488,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
         ),
       );
     } else {
-      final sourceWeek = result.week ?? _week;
+      final sourceWeek = result.week ?? sourceLogicWeek;
       final targetWeek = result.targetWeek ?? sourceWeek;
       _commitOverlay(
         _overlay.modify(
@@ -483,10 +522,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   Future<void> _deleteCourse(
     CourseSession session, {
     required bool allWeeks,
+    int? logicWeek,
   }) async {
+    final targetLogicWeek = logicWeek ?? _logicWeekOfDate(_selectedDate);
     final message = allWeeks
         ? '删除「${session.name}」的全部安排？'
-        : '仅删除「${session.name}」第 $_week 周的安排？';
+        : '仅删除「${session.name}」第 $targetLogicWeek 周的安排？';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -527,12 +568,18 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       return;
     }
     if (session.id.startsWith('user-')) {
-      _commitOverlay(_overlay.removeAddedWeek(session.id, _week));
+      _commitOverlay(
+        _overlay.removeAddedWeek(session.id, targetLogicWeek),
+      );
       return;
     }
     final targetKey = _targetKeyFor(session);
     _commitOverlay(
-      _overlay.delete(targetKey: targetKey, scope: 'week', week: _week),
+      _overlay.delete(
+        targetKey: targetKey,
+        scope: 'week',
+        week: targetLogicWeek,
+      ),
     );
   }
 
@@ -614,24 +661,17 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   int get _nowWeek => _schedule.nowWeek();
 
   /// 「下一节」：当前周里今天还没开始、或本周后续、或下周第一节课。
-  (CourseSession, String)? get _nextSession => _schedule.nextSession(_week);
+  (CourseSession, String)? get _nextSession => _schedule.nextSession();
 
   List<CourseSession> get _weekSessions => _schedule.weekSessions(_week);
 
-  List<ExamEntry> _examsForWeek(int week) => _schedule.examsForWeek(week);
-
   List<ExamEntry> get _allExams => _schedule.allExams;
 
-  List<CourseSession> get _daySessions =>
-      _schedule.daySessions(_selectedDay, _week);
+  List<CourseSession> get _daySessions => _schedule.sessionsOnDate(_selectedDate);
 
-  List<ExamEntry> get _dayExams => _schedule.dayExams(_selectedDay, _week);
+  List<ExamEntry> get _dayExams => _schedule.examsOnDate(_selectedDate);
 
   DateTime? get _weekStart => _schedule.weekStartFor(_week);
-
-  DateTime? _weekStartFor(int week) => _schedule.weekStartFor(week);
-
-  bool _isWeekToday(int week) => _schedule.isWeekToday(week);
 
   void _changeWeek(int value) {
     final next = value.clamp(1, _data.totalWeeks);
@@ -639,11 +679,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     setState(() {
       _direction = next > _week ? 1 : -1;
       _week = next;
+      _selectedDate = _resolveSelectedDateInPage(next, _selectedDay);
     });
     _persistView();
   }
 
-  /// 回到今天：周视图回到当前教学周；日视图还要把选中的星期切回今天。
+  /// 回到今天：周视图回到当前逻辑周；日视图切回今天这一天。
   void _goToday() {
     final todayWeek = _nowWeek;
     setState(() {
@@ -652,6 +693,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
         _week = todayWeek;
       }
       _selectedDay = DateTime.now().weekday.clamp(1, 7);
+      _selectedDate = DateTime.now();
     });
     _persistView();
   }
@@ -666,31 +708,37 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     }
   }
 
-  /// 日视图水平滑动切换星期；按「每周起始日」的显示顺序前进/后退，
-  /// 到序列两端时跨周：最后一天左滑进入下一周第一天，第一天右滑进入
-  /// 上一周最后一天，顶部 7 个日期标签随 _week / _selectedDay 自动更新。
+  /// 日视图水平滑动：按显示顺序前后移动一天；到当前页末尾/开头时跨到下一页
+  /// 第一天 / 上一页最后一天（与顶部 7 个连续日期标签严格一致）。
   void _onDayDrag(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() <= 400) return;
-    final days = _orderedDaysFor(ref.read(appSettingsProvider).weekStart);
-    final index = days.indexOf(_selectedDay);
-    if (index < 0) return;
-    final nextIndex = velocity < 0 ? index + 1 : index - 1;
-    if (nextIndex >= 0 && nextIndex < days.length) {
-      setState(() => _selectedDay = days[nextIndex]);
-    } else if (velocity < 0) {
-      if (_week >= _data.totalWeeks) return;
-      setState(() {
+    final pageStart = _schedule.weekStartFor(_week);
+    if (pageStart == null) return;
+    final startDay = DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+    );
+    var index = startDay.difference(pageStart).inDays + (velocity < 0 ? 1 : -1);
+    setState(() {
+      if (index >= 7 && _week < _data.totalWeeks) {
         _week += 1;
-        _selectedDay = days.first;
-      });
-    } else {
-      if (_week <= 1) return;
-      setState(() {
+        _selectedDate = _resolveSelectedDateInPage(
+          _week,
+          _orderedDaysFor(ref.read(appSettingsProvider).weekStart).first,
+        );
+        _selectedDay = _selectedDate.weekday;
+      } else if (index < 0 && _week > 1) {
         _week -= 1;
-        _selectedDay = days.last;
-      });
-    }
+        final prevStart = _schedule.weekStartFor(_week) ?? pageStart;
+        _selectedDate = prevStart.add(const Duration(days: 6));
+        _selectedDay = _selectedDate.weekday;
+      } else if (index >= 0 && index < 7) {
+        _selectedDate = pageStart.add(Duration(days: index));
+        _selectedDay = _selectedDate.weekday;
+      }
+    });
     _persistView();
   }
 
@@ -892,21 +940,20 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       week: _week,
       direction: _direction,
       pageBuilder: (week) => _WeekGrid(
-        weekStart: _weekStartFor(week),
-        sessions: _data.forWeek(week),
-        exams: _examsForWeek(week),
-        today: _isWeekToday(week),
+        weekStart: _schedule.weekStartFor(week),
+        sessionsForDate: _schedule.sessionsOnDate,
+        examsForDate: _schedule.examsOnDate,
         onWeekDrag: _onWeekDrag,
         slotHeight: slotHeight,
         gutterWidth: gutterWidth,
         dense: dense,
         days: days,
-        onOpenCourse: _openCourse,
+        onOpenCourse: (session, date) => _openCourse(session, cellDate: date),
         onOpenExam: _openExam,
         notedCourseIds: _courseNotes.keys.toSet(),
         onCellLongPress: _openNewCourse,
         onCellSecondaryTap: _openNewCourse,
-        onEditCourse: _editCourse,
+        onEditCourse: (session, date) => _editCourse(session, cellDate: date),
         selectedDay: _selectedCellDay,
         selectedPeriod: _selectedCellPeriod,
       ),
@@ -932,19 +979,22 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       child: SizedBox(
         width: double.infinity,
         child: _DayAgenda(
-          week: _week,
           weekStart: _weekStart,
-          selectedDay: _selectedDay,
+          selectedDate: _selectedDate,
           sessions: _daySessions,
           exams: _dayExams,
           days: days,
-          onOpenCourse: _openCourse,
+          onOpenCourse: (session, date) =>
+              _openCourse(session, cellDate: date),
           onOpenExam: _openExam,
-          onEditCourse: _editCourse,
+          onEditCourse: (session, date) =>
+              _editCourse(session, cellDate: date),
           notedCourseIds: _courseNotes.keys.toSet(),
-          onOpenCourseLongPress: _openCourse,
-          onDayChanged: (day) {
-            setState(() => _selectedDay = day);
+          onDateChanged: (date) {
+            setState(() {
+              _selectedDate = date;
+              _selectedDay = date.weekday;
+            });
             _persistView();
           },
         ),
@@ -1043,87 +1093,185 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
   }
 
-  /// 手机端头部：MIUIX 大标题「课表」+ 学期副标 + 无描边「同步」胶囊，
-  /// 第二行无描边周切换器 / 今天 / MIUIX 分段视图切换。
+  /// 手机端头部：第一行「学期 + 文字「同步」按钮」（不显示「我的课表」），
+  /// 第二行把周切换 / 今天 / 周-日视图切换压到同一行。
   Widget _buildCompactHeader(BuildContext context) {
-    final notThisWeek = _week != _nowWeek;
+    if (!AppColors.isDesktop) {
+      final now = DateTime.now();
+      final isTodayView = _weekView
+          ? _week == _nowWeek
+          : (_selectedDate.year == now.year &&
+                _selectedDate.month == now.month &&
+                _selectedDate.day == now.day);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '课表',
+                      style: TextStyle(
+                        color: AppColors.ink,
+                        fontSize: 26,
+                        height: 1.15,
+                        letterSpacing: -0.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (_data.termName.trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        _data.termName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              M3Pressable(
+                child: Material(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _syncTimetable,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.sync_rounded,
+                            size: 16,
+                            color: AppColors.campusBlue,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '同步',
+                            style: TextStyle(
+                              color: AppColors.campusBlue,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _WeekStepper(
+                week: _week,
+                totalWeeks: _data.totalWeeks,
+                onChanged: _changeWeek,
+                dense: true,
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: isTodayView ? AppColors.blueWash : AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _goToday,
+                  child: SizedBox(
+                    height: 36,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Center(
+                        child: Text(
+                          '今天',
+                          style: TextStyle(
+                            color: isTodayView
+                                ? AppColors.campusBlue
+                                : AppColors.ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              _ViewToggle(
+                weekView: _weekView,
+                onChanged: (value) {
+                  setState(() => _weekView = value);
+                  ref
+                      .read(appSettingsProvider.notifier)
+                      .setTimetableWeekView(value);
+                  _persistView();
+                },
+                dense: true,
+              ),
+            ],
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '课表',
-                    style: TextStyle(
-                      color: AppColors.ink,
-                      fontSize: 26,
-                      height: 1.15,
-                      letterSpacing: -0.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (_data.termName.trim().isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      _data.termName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ],
+              child: Text(
+                _data.termName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 11,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
             const SizedBox(width: 8),
-            M3Pressable(
-              child: Material(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: _syncTimetable,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.sync_rounded,
-                          size: 16,
-                          color: AppColors.campusBlue,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          '同步',
-                          style: TextStyle(
-                            color: AppColors.campusBlue,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+            OutlinedButton.icon(
+              onPressed: _syncTimetable,
+              icon: const Icon(Icons.sync_rounded, size: 14),
+              label: const Text('同步'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.campusBlue,
+                side: BorderSide(color: AppColors.line),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(
           children: [
             _WeekStepper(
@@ -1132,32 +1280,27 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
               onChanged: _changeWeek,
               dense: true,
             ),
-            const SizedBox(width: 8),
-            Material(
-              color: notThisWeek ? AppColors.blueWash : AppColors.surface,
-              borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: _goToday,
-                child: SizedBox(
-                  height: 36,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Center(
-                      child: Text(
-                        '今天',
-                        style: TextStyle(
-                          color: notThisWeek
-                              ? AppColors.campusBlue
-                              : AppColors.ink,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
+            const SizedBox(width: 6),
+            OutlinedButton(
+              onPressed: _goToday,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.ink,
+                side: BorderSide(color: AppColors.line),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                minimumSize: const Size(0, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+              child: const Text('今天'),
             ),
             const Spacer(),
             _ViewToggle(

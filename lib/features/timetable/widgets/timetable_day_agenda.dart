@@ -2,35 +2,30 @@ part of '../timetable_page.dart';
 
 class _DayAgenda extends StatefulWidget {
   const _DayAgenda({
-    required this.week,
     required this.weekStart,
-    required this.selectedDay,
+    required this.selectedDate,
     required this.sessions,
     required this.exams,
     required this.days,
-    required this.onDayChanged,
+    required this.onDateChanged,
     this.onOpenCourse,
     this.onOpenExam,
-    this.onOpenCourseLongPress,
     this.onEditCourse,
     this.notedCourseIds = const <String>{},
   });
 
-  final int week;
   final DateTime? weekStart;
-  final int selectedDay;
+  final DateTime selectedDate;
   final List<CourseSession> sessions;
   final List<ExamEntry> exams;
 
   /// 7 个星期标签的显示顺序（1=周一 … 7=周日），由「每周起始日」决定。
   final List<int> days;
-  final ValueChanged<int> onDayChanged;
-  final void Function(CourseSession session)? onOpenCourse;
+  final ValueChanged<DateTime> onDateChanged;
+  final void Function(CourseSession session, DateTime date)? onOpenCourse;
   final void Function(ExamEntry exam)? onOpenExam;
 
-  /// 卡片长按（手机）/ 右键（电脑）也进详情。
-  final void Function(CourseSession session)? onOpenCourseLongPress;
-  final void Function(CourseSession session)? onEditCourse;
+  final void Function(CourseSession session, DateTime date)? onEditCourse;
   final Set<String> notedCourseIds;
 
   @override
@@ -43,29 +38,29 @@ class _DayAgendaState extends State<_DayAgenda> {
   @override
   void didUpdateWidget(covariant _DayAgenda oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedDay != widget.selectedDay) {
-      final oldIdx = widget.days.indexOf(oldWidget.selectedDay);
-      final newIdx = widget.days.indexOf(widget.selectedDay);
-      _forward = newIdx >= oldIdx;
+    if (!oldWidget.selectedDate.isAtSameMomentAs(widget.selectedDate)) {
+      _forward = widget.selectedDate.isAfter(oldWidget.selectedDate);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final week = widget.week;
+    final isM3 = !AppColors.isDesktop;
     final weekStart = widget.weekStart;
-    final selectedDay = widget.selectedDay;
+    final selectedDate = widget.selectedDate;
     final sessions = widget.sessions;
     final exams = widget.exams;
     final days = widget.days;
-    final onDayChanged = widget.onDayChanged;
+    final onDateChanged = widget.onDateChanged;
     final onOpenCourse = widget.onOpenCourse;
     final onOpenExam = widget.onOpenExam;
     final onEditCourse = widget.onEditCourse;
     final notedCourseIds = widget.notedCourseIds;
 
     final body = Column(
-      key: ValueKey<String>('agenda-$week-$selectedDay'),
+      key: ValueKey<String>(
+        'agenda-${selectedDate.year}-${selectedDate.month}-${selectedDate.day}',
+      ),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -80,30 +75,54 @@ class _DayAgendaState extends State<_DayAgenda> {
           const SizedBox(height: 4),
         ],
         if (sessions.isEmpty && exams.isEmpty)
-          M3SurfaceCard(
-            radius: 18,
-            padding: const EdgeInsets.symmetric(vertical: 46),
-            child: Center(
-              child: Column(
-                children: [
-                  const M3IconBadge(
-                    icon: Icons.coffee_outlined,
-                    size: 46,
-                    iconSize: 22,
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '这一天没有安排',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
+          isM3
+              ? M3SurfaceCard(
+                  radius: 18,
+                  padding: const EdgeInsets.symmetric(vertical: 46),
+                  child: Center(
+                    child: Column(
+                      children: [
+                        const M3IconBadge(
+                          icon: Icons.coffee_outlined,
+                          size: 46,
+                          iconSize: 22,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          '这一天没有安排',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          )
+                )
+              : Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border.all(color: AppColors.line),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.coffee_outlined,
+                        color: AppColors.faint,
+                        size: 26,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '这一天没有安排',
+                        style: TextStyle(color: AppColors.muted, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                )
         else
           for (final session in sessions) ...[
             _AgendaCard(
@@ -111,19 +130,21 @@ class _DayAgendaState extends State<_DayAgenda> {
               hasNote:
                   notedCourseIds.contains(courseNameKey(session)) ||
                   notedCourseIds.contains(session.id),
-              onTap: onOpenCourse == null ? null : () => onOpenCourse(session),
+              onTap: onOpenCourse == null
+                  ? null
+                  : () => onOpenCourse(session, selectedDate),
               onLongPress:
-                  onEditCourse == null ? null : () => onEditCourse(session),
+                  onEditCourse == null
+                      ? null
+                      : () => onEditCourse(session, selectedDate),
               onSecondaryTap:
-                  onEditCourse == null ? null : () => onEditCourse(session),
+                  onEditCourse == null
+                      ? null
+                      : () => onEditCourse(session, selectedDate),
             ),
             const SizedBox(height: 8),
           ],
         const SizedBox(height: 4),
-        Text(
-          '第 $week 周',
-          style: TextStyle(color: AppColors.faint, fontSize: 9),
-        ),
       ],
     );
 
@@ -140,20 +161,31 @@ class _DayAgendaState extends State<_DayAgenda> {
                 _DayChip(
                   label: _weekdays[days[index] - 1],
                   date: weekStart?.add(Duration(days: index)),
-                  active: days[index] == selectedDay,
-                  onTap: () => onDayChanged(days[index]),
+                  active: weekStart != null &&
+                      _sameDay(weekStart.add(Duration(days: index)), selectedDate),
+                  onTap: weekStart == null
+                      ? () {}
+                      : () => onDateChanged(
+                          weekStart.add(Duration(days: index)),
+                        ),
                 ),
-                if (index != days.length - 1) const SizedBox(width: 8),
+                if (index != days.length - 1) SizedBox(width: isM3 ? 8 : 6),
               ],
             ],
           ),
         ),
         const SizedBox(height: 12),
-        SharedAxisSwitcher(forward: _forward, child: body),
+        if (isM3)
+          SharedAxisSwitcher(forward: _forward, child: body)
+        else
+          body,
       ],
     );
   }
 }
+
+bool _sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
 
 class _DayChip extends StatelessWidget {
   const _DayChip({
@@ -170,43 +202,81 @@ class _DayChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return M3Pressable(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: AppMotion.short4,
-          curve: AppMotion.emphasized,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: active ? scheme.primary : scheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  color: active ? scheme.onPrimary : scheme.onSurface,
-                  fontSize: 12,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                ),
-              ),
-              if (date != null) ...[
-                const SizedBox(height: 2),
+    if (!AppColors.isDesktop) {
+      final scheme = Theme.of(context).colorScheme;
+      return M3Pressable(
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: AppMotion.short4,
+            curve: AppMotion.emphasized,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: active ? scheme.primary : scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              children: [
                 Text(
-                  _dateLabel(date!),
+                  label,
                   style: TextStyle(
-                    color: active
-                        ? scheme.onPrimary.withValues(alpha: 0.85)
-                        : scheme.onSurfaceVariant,
-                    fontSize: 10,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: active ? scheme.onPrimary : scheme.onSurface,
+                    fontSize: 12,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
+                if (date != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    _dateLabel(date!),
+                    style: TextStyle(
+                      color: active
+                          ? scheme.onPrimary.withValues(alpha: 0.85)
+                          : scheme.onSurfaceVariant,
+                      fontSize: 10,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
+        ),
+      );
+    }
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? AppColors.campusBlue : AppColors.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: active ? AppColors.campusBlue : AppColors.line,
+          ),
+        ),
+        child: Column(
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: active ? Colors.white : AppColors.muted,
+                fontSize: 10,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+            if (date != null)
+              Text(
+                _dateLabel(date!),
+                style: TextStyle(
+                  color: active
+                      ? Colors.white.withValues(alpha: 0.8)
+                      : AppColors.faint,
+                  fontSize: 8,
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -231,7 +301,8 @@ class _AgendaCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (_, inkColor) = AppColors.pigmentFor(session.name);
-    final card = M3SurfaceCard(
+    final card = !AppColors.isDesktop
+        ? M3SurfaceCard(
             radius: 18,
             onTap: onTap,
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -309,7 +380,88 @@ class _AgendaCard extends StatelessWidget {
                 ),
               ],
             ),
-          );
+          )
+        : Container(
+      padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 78,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 开始 / 结束时间分两行，去掉中间的横杠，避免 78 宽里
+                // 折成「08:30-」/「09:15」的难读断行。
+                Text(
+                  PeriodTimes.startLabel(session.startPeriod),
+                  style: TextStyle(
+                    color: inkColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  PeriodTimes.endLabel(session.endPeriod),
+                  style: TextStyle(
+                    color: inkColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${session.startPeriod}-${session.endPeriod} 节',
+                  style: TextStyle(color: AppColors.faint, fontSize: 8),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: 2,
+            height: 38,
+            color: inkColor.withValues(alpha: 0.28),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  session.name,
+                  softWrap: true,
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 14.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (session.room.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    session.room,
+                    softWrap: true,
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 10,
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,

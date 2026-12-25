@@ -5,115 +5,160 @@ class _BrandPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: AppColors.campusBlue,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final inset = (constraints.maxWidth * 0.12).clamp(38.0, 76.0);
-          final mottoSize = (constraints.maxWidth * 0.10).clamp(40.0, 54.0);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: inset,
-                      vertical: 24,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const _BrandLockup(),
-                        const SizedBox(height: 44),
-                        const Text(
-                          'NORTHEASTERN UNIVERSITY',
-                          style: TextStyle(
-                            color: Color(0xBFFFFFFF),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 2.0,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          '自强不息\n知行合一',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: mottoSize,
-                            height: 1.24,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        const Text(
-                          '一个为东北大学学生做的\n开源校园客户端。',
-                          style: TextStyle(
-                            color: Color(0xCCFFFFFF),
-                            fontSize: 15,
-                            height: 1.65,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        const Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _BrandFeature(
-                              icon: Icons.calendar_month_outlined,
-                              label: '课表',
-                            ),
-                            _BrandFeature(
-                              icon: Icons.bolt_outlined,
-                              label: '寝室用电',
-                            ),
-                            _BrandFeature(
-                              icon: Icons.mail_outline_rounded,
-                              label: '校园邮件',
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+    return ClipRect(
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF0B4F9C), Color(0xFF082E5C)],
+          ),
+        ),
+        child: Stack(
+          children: [
+            Positioned(
+              right: -170,
+              top: 120,
+              child: _Ring(size: 380, opacity: 0.16),
+            ),
+            Positioned(
+              right: -100,
+              top: 180,
+              child: _Ring(size: 260, opacity: 0.11),
+            ),
+            Positioned(
+              left: -30,
+              bottom: -80,
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      Colors.white.withValues(alpha: 0.08),
+                      Colors.transparent,
+                    ],
                   ),
                 ),
               ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(inset, 0, inset, 28),
-                child: const Text(
-                  '非官方 · 开源 · AGPL-3.0',
-                  style: TextStyle(
-                    color: Color(0x80FFFFFF),
-                    fontSize: 9,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+            ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final inset = (constraints.maxWidth * 0.12).clamp(38.0, 76.0);
+                final mottoSize = (constraints.maxWidth * 0.10).clamp(
+                  40.0,
+                  54.0,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: inset,
+                            vertical: 24,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const _BrandLockup(),
+                              const SizedBox(height: 44),
+                              const Text(
+                                'NORTHEASTERN UNIVERSITY',
+                                style: TextStyle(
+                                  color: Color(0xBFFFFFFF),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 2.0,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                '自强不息\n知行合一',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: mottoSize,
+                                  height: 1.24,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.4,
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              const Text(
+                                '一个为东北大学学生做的\n开源校园客户端。',
+                                style: TextStyle(
+                                  color: Color(0xCCFFFFFF),
+                                  fontSize: 15,
+                                  height: 1.65,
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              const Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  _BrandFeature(
+                                    icon: Icons.calendar_month_outlined,
+                                    label: '课表',
+                                  ),
+                                  _BrandFeature(
+                                    icon: Icons.bolt_outlined,
+                                    label: '寝室用电',
+                                  ),
+                                  _BrandFeature(
+                                    icon: Icons.mail_outline_rounded,
+                                    label: '校园邮件',
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(inset, 0, inset, 28),
+                      child: const Text(
+                        '非官方 · 开源 · AGPL-3.0',
+                        style: TextStyle(
+                          color: Color(0x80FFFFFF),
+                          fontSize: 9,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _BrandLockup extends StatelessWidget {
-  const _BrandLockup();
+  const _BrandLockup({this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final tile = compact ? 30.0 : 42.0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 42,
-          height: 42,
-          padding: const EdgeInsets.all(7),
+          width: tile,
+          height: tile,
+          padding: EdgeInsets.all(compact ? 5 : 7),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(compact ? 9 : 12),
             border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
           ),
           child: Image.asset(
@@ -122,16 +167,16 @@ class _BrandLockup extends StatelessWidget {
             excludeFromSemantics: true,
           ),
         ),
-        const SizedBox(width: 11),
+        SizedBox(width: compact ? 8 : 11),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'NEU Better',
+            Text(
+              'NEU Better Pro',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 14,
+                fontSize: compact ? 12 : 14,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.1,
               ),
@@ -141,7 +186,7 @@ class _BrandLockup extends StatelessWidget {
               'CAMPUS CLIENT',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.58),
-                fontSize: 8,
+                fontSize: compact ? 7 : 8,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 1.5,
               ),
@@ -252,6 +297,100 @@ class _MiuixLoginHeader extends StatelessWidget {
   }
 }
 
+class _MobileHero extends StatelessWidget {
+  const _MobileHero({required this.showMotto, this.topInset = 0});
+
+  final bool showMotto;
+  final double topInset;
+
+  @override
+  Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: double.infinity,
+      width: double.infinity,
+      decoration: isM3
+          ? BoxDecoration(color: scheme.primary)
+          : const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF0B4F9C), Color(0xFF082E5C)],
+              ),
+            ),
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        children: [
+          if (isM3)
+            Positioned(
+              left: -60,
+              top: -50,
+              child: Container(
+                width: 210,
+                height: 210,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+              ),
+            ),
+          const Positioned(
+            right: -120,
+            top: 4,
+            child: _Ring(size: 210, opacity: 0.16),
+          ),
+          const Positioned(
+            right: -60,
+            top: 44,
+            child: _Ring(size: 140, opacity: 0.1),
+          ),
+          if (showMotto)
+            Align(
+              alignment: const Alignment(-1, -0.32),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(20, topInset, 20, 0),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _BrandLockup(compact: true),
+                    SizedBox(height: 14),
+                    Text(
+                      'NORTHEASTERN UNIVERSITY',
+                      style: TextStyle(
+                        color: Color(0xB3FFFFFF),
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                    SizedBox(height: 9),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '自强不息　知行合一',
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _FieldLabel extends StatelessWidget {
   const _FieldLabel({required this.label});
 
@@ -283,7 +422,8 @@ class _ErrorBanner extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.danger.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,4 +446,21 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
+class _Ring extends StatelessWidget {
+  const _Ring({required this.size, required this.opacity});
 
+  final double size;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white.withValues(alpha: opacity)),
+      ),
+    );
+  }
+}

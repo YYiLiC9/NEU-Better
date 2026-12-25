@@ -15,53 +15,77 @@ class _WeekStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      height: 36,
+      height: dense ? (isM3 ? 36 : 34) : 36,
       padding: EdgeInsets.symmetric(horizontal: dense ? 2 : 4),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      decoration: isM3
+          ? BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+            )
+          : BoxDecoration(
+              color: AppColors.surface,
+              border: Border.all(color: AppColors.line),
+              borderRadius: BorderRadius.circular(8),
+            ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
             onPressed: week <= 1 ? null : () => onChanged(week - 1),
-            icon: const Icon(Icons.chevron_left_rounded, size: 18),
+            icon: Icon(
+              Icons.chevron_left_rounded,
+              size: dense ? (isM3 ? 18 : 16) : 18,
+            ),
             padding: EdgeInsets.zero,
             constraints: BoxConstraints.tightFor(
-              width: dense ? 26 : 28,
-              height: 28,
+              width: dense ? (isM3 ? 26 : 24) : 28,
+              height: dense ? (isM3 ? 28 : 26) : 28,
             ),
           ),
           ConstrainedBox(
             constraints: BoxConstraints(minWidth: dense ? 46 : 58),
-            child: AnimatedSwitcher(
-              duration: AppMotion.short4,
-              switchInCurve: AppMotion.emphasizedDecelerate,
-              switchOutCurve: AppMotion.emphasizedAccelerate,
-              transitionBuilder: (child, animation) =>
-                  FadeTransition(opacity: animation, child: child),
-              child: Text(
-                '第 $week 周',
-                key: ValueKey<int>(week),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.ink,
-                  fontSize: dense ? 11 : 12,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
+            child: isM3
+                ? AnimatedSwitcher(
+                    duration: AppMotion.short4,
+                    switchInCurve: AppMotion.emphasizedDecelerate,
+                    switchOutCurve: AppMotion.emphasizedAccelerate,
+                    transitionBuilder: (child, animation) =>
+                        FadeTransition(opacity: animation, child: child),
+                    child: Text(
+                      '第 $week 周',
+                      key: ValueKey<int>(week),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        fontSize: dense ? 11 : 12,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  )
+                : Text(
+                    '第 $week 周',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontSize: dense ? 10.5 : 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
           ),
           IconButton(
             onPressed: week >= totalWeeks ? null : () => onChanged(week + 1),
-            icon: const Icon(Icons.chevron_right_rounded, size: 18),
+            icon: Icon(
+              Icons.chevron_right_rounded,
+              size: dense ? (isM3 ? 18 : 16) : 18,
+            ),
             padding: EdgeInsets.zero,
             constraints: BoxConstraints.tightFor(
-              width: dense ? 26 : 28,
-              height: 28,
+              width: dense ? (isM3 ? 26 : 24) : 28,
+              height: dense ? (isM3 ? 28 : 26) : 28,
             ),
           ),
         ],
@@ -83,12 +107,83 @@ class _ViewToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return M3SegmentedPill<bool>(
-      options: const [(true, '周视图'), (false, '日视图')],
-      value: weekView,
-      onChanged: onChanged,
-      height: 36,
-      compact: dense,
+    if (!AppColors.isDesktop) {
+      return M3SegmentedPill<bool>(
+        options: const [(true, '周视图'), (false, '日视图')],
+        value: weekView,
+        onChanged: onChanged,
+        height: 36,
+        compact: dense,
+      );
+    }
+    return Container(
+      height: dense ? 34 : 36,
+      padding: EdgeInsets.all(dense ? 2 : 3),
+      decoration: BoxDecoration(
+        color: AppColors.canvas,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ToggleItem(
+            label: '周视图',
+            active: weekView,
+            onTap: () => onChanged(true),
+            dense: dense,
+          ),
+          _ToggleItem(
+            label: '日视图',
+            active: !weekView,
+            onTap: () => onChanged(false),
+            dense: dense,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToggleItem extends StatelessWidget {
+  const _ToggleItem({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.dense = false,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: EdgeInsets.symmetric(
+          horizontal: dense ? 7 : 10,
+          vertical: dense ? 5 : 6,
+        ),
+        decoration: BoxDecoration(
+          color: active ? AppColors.surface : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: active ? AppColors.line : Colors.transparent,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? AppColors.campusBlue : AppColors.muted,
+            fontSize: dense ? 9.5 : 10,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ),
     );
   }
 }

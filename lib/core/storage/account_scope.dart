@@ -41,20 +41,53 @@ class AccountScope {
 
   /// 数据目录候选顺序（写时逐个尝试；读时同样顺序）。
   ///
-  /// - Android：应用私有 `files/NEU Better` 优先，确保覆盖安装后数据保留；
-  /// - 测试宿主环境：回退至临时目录与工作目录。
+  /// 稳定目录优先，保证应用更新/覆盖安装后数据仍在：
+  /// - Windows：`%LOCALAPPDATA%\NEU Better`（与安装目录无关）；
+  /// - Android：应用私有 `files/NEU Better`（`cache` 会被系统或覆盖安装清理）。
+  /// 其余为历史位置，仅用于读取迁移。
   static List<String> get _dirs {
     final sep = Platform.pathSeparator;
+    final dirs = <String>[];
     if (Platform.isAndroid) {
-      return <String>[
-        '${Directory.systemTemp.parent.path}${sep}files${sep}NEU Better',
-        '${Directory.systemTemp.path}${sep}NEU Better',
-      ];
+      dirs.add(
+        '${Directory.systemTemp.parent.path}$sep'
+        'files$sep'
+        'NEU Better',
+      );
+      dirs.add(
+        '${Directory.systemTemp.path}$sep'
+        'NEU Better',
+      );
+      dirs.add(
+        '${File(Platform.resolvedExecutable).parent.path}$sep'
+        'data',
+      );
+      dirs.add(
+        '${Directory.current.path}$sep'
+        'data',
+      );
+    } else {
+      final local = Platform.environment['LOCALAPPDATA'];
+      if (local != null && local.isNotEmpty) {
+        dirs.add(
+          '$local$sep'
+          'NEU Better',
+        );
+      }
+      dirs.add(
+        '${File(Platform.resolvedExecutable).parent.path}$sep'
+        'data',
+      );
+      dirs.add(
+        '${Directory.current.path}$sep'
+        'data',
+      );
+      dirs.add(
+        '${Directory.systemTemp.path}$sep'
+        'NEU Better',
+      );
     }
-    return <String>[
-      '${Directory.systemTemp.path}${sep}NEU Better',
-      '${Directory.current.path}${sep}data',
-    ];
+    return dirs;
   }
 
   static List<File> scopedFiles(String fileName, {String? account}) {

@@ -15,7 +15,7 @@ class SecondaryPageTitle extends StatelessWidget {
       style: (bodyStyle ?? const TextStyle()).copyWith(
         inherit: false,
         fontSize: 20,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w800,
         letterSpacing: -0.3,
         color: AppColors.ink,
       ),
