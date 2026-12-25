@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/m3_surfaces.dart';
 import '../../core/app_labels.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/network/neu_elec_client.dart' show ElectricityQueryException;
@@ -10,6 +11,7 @@ import '../auth/auth_controller.dart';
 import 'electricity_alert.dart';
 import '../../core/electricity/electricity_models.dart';
 import 'electricity_service.dart';
+import '../../core/network/campus_card_client.dart';
 import '../../core/network/net_fee_client.dart';
 
 part 'widgets/dorm_cards.dart';
@@ -36,6 +38,11 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
   bool _editing = false;
   String? _error;
 
+  // 校园卡余额（进入余额中心自动刷新，优先展示缓存）。
+  CampusCardReading? _cardReading;
+  bool _cardLoading = false;
+  String? _cardError;
+
   // 网费余额（进入余额中心自动刷新）。
   double? _netBalance;
   bool _netLoading = false;
@@ -52,6 +59,8 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
     super.initState();
     _thresholdController.text = '20';
     _loadPrefs();
+    _loadCachedCampusCard();
+    _loadCampusCard();
     _loadNetFee();
     // 后台每日查询完成后自动刷新（home 页每日检查会触发信号）。
     dormPrefsChanged.addListener(_loadPrefs);
@@ -85,6 +94,48 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
   double get _threshold {
     final value = double.tryParse(_thresholdController.text.trim());
     return value == null || value <= 0 ? 20 : value;
+  }
+
+  Future<void> _loadCachedCampusCard() async {
+    final auth = ref.read(authControllerProvider);
+    final session = auth is AuthAuthenticated ? auth.session : null;
+    if (session == null) return;
+    final cached = await CampusCardCache.instance.loadFor(session.studentId);
+    if (!mounted || cached == null) return;
+    setState(() => _cardReading ??= cached);
+  }
+
+  /// 进入余额中心时自动查询一次校园卡余额。
+  Future<void> _loadCampusCard() async {
+    final auth = ref.read(authControllerProvider);
+    final session = auth is AuthAuthenticated ? auth.session : null;
+    if (session == null) return;
+    if (mounted) {
+      setState(() {
+        _cardLoading = true;
+        _cardError = null;
+      });
+    }
+    final client = CampusCardClient(session);
+    try {
+      final reading = await client.fetchBalance();
+      await CampusCardCache.instance.save(session.studentId, reading);
+      if (!mounted) return;
+      setState(() {
+        _cardReading = reading;
+        _cardLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _cardLoading = false;
+        _cardError = error is CampusCardQueryException
+            ? error.message
+            : '校园卡查询失败';
+      });
+    } finally {
+      client.close();
+    }
   }
 
   /// 进入余额中心时自动查询一次网费余额。
@@ -273,7 +324,7 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
         _compact ? 20 : 36,
         _compact ? 8 : 32,
         _compact ? 20 : 36,
-        32,
+        32 + MediaQuery.paddingOf(context).bottom,
       ),
       child: Center(
         child: ConstrainedBox(
@@ -285,6 +336,8 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
                 _buildHeader(),
                 const SizedBox(height: 22),
               ],
+              _buildCampusCardCard(),
+              const SizedBox(height: 16),
               _buildNetFeeCard(),
               const SizedBox(height: 16),
               if (!_prefs.hasRoom || _editing) ...[

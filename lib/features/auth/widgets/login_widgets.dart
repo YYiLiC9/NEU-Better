@@ -233,25 +233,43 @@ class _BrandFeature extends StatelessWidget {
 }
 
 class _MobileHero extends StatelessWidget {
-  const _MobileHero({required this.showMotto});
+  const _MobileHero({required this.showMotto, this.topInset = 0});
 
   final bool showMotto;
+  final double topInset;
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       height: double.infinity,
       width: double.infinity,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF0B4F9C), Color(0xFF082E5C)],
-        ),
-      ),
+      decoration: isM3
+          ? BoxDecoration(color: scheme.primary)
+          : const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF0B4F9C), Color(0xFF082E5C)],
+              ),
+            ),
       child: Stack(
         clipBehavior: Clip.hardEdge,
         children: [
+          if (isM3)
+            Positioned(
+              left: -60,
+              top: -50,
+              child: Container(
+                width: 210,
+                height: 210,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+              ),
+            ),
           const Positioned(
             right: -120,
             top: 4,
@@ -263,11 +281,11 @@ class _MobileHero extends StatelessWidget {
             child: _Ring(size: 140, opacity: 0.1),
           ),
           if (showMotto)
-            const Align(
-              alignment: Alignment(-1, -0.32),
+            Align(
+              alignment: const Alignment(-1, -0.32),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
+                padding: EdgeInsets.fromLTRB(20, topInset, 20, 0),
+                child: const Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [

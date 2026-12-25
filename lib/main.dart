@@ -9,6 +9,7 @@ import 'package:local_notifier/local_notifier.dart';
 
 import 'app/app.dart';
 import 'app/theme/app_theme.dart';
+import 'app/theme/theme_palette.dart';
 import 'core/auth/auth_session.dart';
 import 'core/auth/session_store.dart';
 import 'core/platform/app_launch.dart';
@@ -18,11 +19,13 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   launchedFromWindowsStartup = args.contains('--startup');
   Future<AuthSession?>? startupSession;
-  // 安卓端固定竖屏：手机端只有竖屏操作。
+  // 安卓端固定竖屏并启用全局 Edge-to-Edge（状态栏 + 小白条透明沉浸）。
   if (Platform.isAndroid) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
     ]);
+    await DynamicPalette.init();
   } else if (Platform.isWindows) {
     startupSession = readStartupSession(const SecureSessionStore());
     final task = developer.TimelineTask()..start('Load Windows font');

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/secondary_page_header.dart';
 import '../../app/widgets/secondary_page_title.dart';
@@ -22,6 +23,7 @@ import '../auth/auth_controller.dart';
 import '../dorm/dorm_page.dart';
 import '../dorm/electricity_alert.dart';
 import '../../core/electricity/electricity_models.dart';
+import '../../core/network/campus_card_client.dart';
 import '../../core/network/mail_client.dart';
 import '../../core/plugins/campus_network_plugin.dart';
 import '../../core/network/neu_service_session.dart';
@@ -154,6 +156,9 @@ class _HomePageState extends ConsumerState<HomePage>
 
   final _statusPrefs = ValueNotifier<DormPrefs?>(null);
 
+  /// 首页「余额中心」校园卡余额（best-effort 拉取，失败不影响首页）。
+  final _campusCard = ValueNotifier<CampusCardReading?>(null);
+
   /// 首页「邮件」卡片展示用（best-effort 拉取，失败不影响首页）。
   final _mailSummary = ValueNotifier<(int, List<MailSummary>)>((0, const []));
 
@@ -234,11 +239,22 @@ class _HomePageState extends ConsumerState<HomePage>
     unawaited(NotificationRouter.consumePending());
     _loadStatus();
     dormPrefsChanged.addListener(_loadStatus);
+    campusCardBalanceChanged.addListener(_syncCampusCardFromCache);
+    unawaited(
+      CampusCardCache.instance.loadFor(account).then((reading) {
+        if (_isSessionActive() && reading != null) {
+          _campusCard.value = reading;
+        }
+      }),
+    );
     // 预热通知缓存：进入通知页时可同步命中内存缓存，冷启动也尽量首帧直出。
     unawaited(
       NotificationCache.instance.loadFor(account).then((snapshot) {
         if (_isSessionActive() && snapshot != null) {
-          _showNotifySummary(snapshot.items, snapshot.noRead);
+          _showNotifySummary(
+            [...snapshot.todos, ...snapshot.items],
+            snapshot.noRead + snapshot.todoTotal,
+          );
         }
       }),
     );
@@ -251,6 +267,7 @@ class _HomePageState extends ConsumerState<HomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_runDailyElectricityCheck());
+      unawaited(_loadCampusCardSummary());
       unawaited(_loadMailSummary());
       unawaited(_loadNotifySummary());
       unawaited(
@@ -325,12 +342,16 @@ class _HomePageState extends ConsumerState<HomePage>
     final allowed = _allowedCardIds;
     final nextCards = <HomeCardLayout>[...cards];
     var layoutChanged = false;
+    final recorded = _placementStore.appearances;
     for (final id in <String>{
       ...homeCardCatalog.map((e) => e.id),
       ..._installedPlugins.map((e) => e.id),
     }) {
       if (!allowed.contains(id)) continue;
-      final appearance = _placementStore.appearanceOf(id);
+      // 只有明确记录过外观的卡片才按记录校正首页布局。没有记录时以已保存
+      // 的首页布局为准，避免手机端只写布局后重启又被默认外观覆盖。
+      final appearance = recorded[id];
+      if (appearance == null) continue;
       final hasCard = nextCards.any((card) => card.id == id);
       if (appearance.none && hasCard) {
         nextCards.removeWhere((card) => card.id == id);
@@ -339,6 +360,18 @@ class _HomePageState extends ConsumerState<HomePage>
         nextCards.add(HomeCardLayout(id: id, size: HomeCardSize.s1x1));
         layoutChanged = true;
       }
+    }
+    // 旧版手机端在首页添加插件时只保存了 home_layout；非内置卡的默认外观
+    // 是“不添加”，这里把仍在首页的远程插件补登记为仅首页，保持状态一致。
+    final unrecordedHomeIds = <String>[
+      for (final card in nextCards)
+        if (allowed.contains(card.id) &&
+            !recorded.containsKey(card.id) &&
+            !defaultPluginAppearance(card.id).home)
+          card.id,
+    ];
+    if (unrecordedHomeIds.isNotEmpty) {
+      await _placementStore.recordHomeFor(unrecordedHomeIds);
     }
     if (!mounted) return;
     setState(() {
@@ -544,22 +577,36 @@ class _HomePageState extends ConsumerState<HomePage>
 
   void _addCard(String id) {
     if (_homeCards.any((card) => card.id == id)) return;
+    final appearance = _appearanceOf(id).copyWith(home: true);
+    unawaited(_placementStore.setAppearance(id, appearance));
     setState(() {
       _homeCards = <HomeCardLayout>[
         ..._homeCards,
         HomeCardLayout(id: id, size: HomeCardSize.s1x1),
       ];
+      _appearances = Map<String, PluginAppearance>.from(
+        _placementStore.appearances,
+      );
     });
     unawaited(_saveHomeLayout());
   }
 
   void _deleteCard(String id) {
     if (!_homeCards.any((card) => card.id == id)) return;
+    final appearance = _appearanceOf(id);
+    final nextAppearance = PluginAppearance(
+      home: false,
+      sidebar: _allowSidebar && appearance.sidebar,
+    );
+    unawaited(_placementStore.setAppearance(id, nextAppearance));
     setState(() {
       _homeCards = <HomeCardLayout>[
         for (final card in _homeCards)
           if (card.id != id) card,
       ];
+      _appearances = Map<String, PluginAppearance>.from(
+        _placementStore.appearances,
+      );
     });
     unawaited(_saveHomeLayout());
   }
@@ -786,6 +833,7 @@ class _HomePageState extends ConsumerState<HomePage>
     NotificationRouter.openMailSignal.removeListener(_handleOpenMail);
     WidgetsBinding.instance.removeObserver(this);
     dormPrefsChanged.removeListener(_loadStatus);
+    campusCardBalanceChanged.removeListener(_syncCampusCardFromCache);
     _notifyPoller?.stop();
     _mailPoller?.stop();
     _mailFeed.dispose();
@@ -793,6 +841,7 @@ class _HomePageState extends ConsumerState<HomePage>
     _ecodeFeed?.dispose();
     _sidebarHintTimer?.cancel();
     _statusPrefs.dispose();
+    _campusCard.dispose();
     _mailSummary.dispose();
     _notifySummary.dispose();
     _newsSummary.dispose();
@@ -911,8 +960,8 @@ class _HomePageState extends ConsumerState<HomePage>
       unawaited(
         _tabFade.animateTo(
           1.0,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.medium2,
+          curve: AppMotion.emphasizedDecelerate,
         ),
       );
     } else {
@@ -973,20 +1022,25 @@ class _HomePageState extends ConsumerState<HomePage>
       _tabFade.value = 0.0;
       await _tabFade.animateTo(
         1.0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+        duration: AppMotion.medium2,
+        curve: AppMotion.emphasizedDecelerate,
       );
       if (!mounted) return;
     }
   }
 
   Widget _wrapTabFade(Widget child) => FadeTransition(
-    opacity: _tabFade,
+    opacity: CurvedAnimation(
+      parent: _tabFade,
+      curve: AppMotion.emphasizedDecelerate,
+    ),
     child: ScaleTransition(
-      scale: Tween<double>(
-        begin: 0.96,
-        end: 1.0,
-      ).animate(CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic)),
+      scale: Tween<double>(begin: 0.96, end: 1.0).animate(
+        CurvedAnimation(
+          parent: _tabFade,
+          curve: AppMotion.emphasizedDecelerate,
+        ),
+      ),
       child: child,
     ),
   );
@@ -1031,16 +1085,18 @@ class _HomePageState extends ConsumerState<HomePage>
     final atHomeRoot =
         ref.watch(homeSection) == _HomeSection.overview && !_designMode;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overlayStyle = SystemUiOverlayStyle(
-      statusBarColor: AppColors.canvas,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-      systemNavigationBarColor: AppColors.surface,
-      systemNavigationBarIconBrightness: isDark
-          ? Brightness.light
-          : Brightness.dark,
-      systemNavigationBarDividerColor: Colors.transparent,
-    );
+    final overlayStyle = AppColors.isDesktop
+        ? SystemUiOverlayStyle(
+            statusBarColor: AppColors.canvas,
+            statusBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor: AppColors.surface,
+            systemNavigationBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            systemNavigationBarDividerColor: Colors.transparent,
+          )
+        : AppTheme.edgeToEdgeOverlayStyle(isDark: isDark);
     return PopScope(
       canPop: atHomeRoot,
       onPopInvokedWithResult: (didPop, result) {
@@ -1052,6 +1108,7 @@ class _HomePageState extends ConsumerState<HomePage>
         child: Scaffold(
           backgroundColor: AppColors.canvas,
           body: SafeArea(
+            bottom: isWide,
             child: isWide
                 ? Column(
                     children: [
@@ -1101,10 +1158,37 @@ class _HomePageState extends ConsumerState<HomePage>
     ),
   );
 
-  /// 底部导航栏：首页 / 课表 / e码通 / 设置。
-  /// 用自绘 Row + GestureDetector，彻底去掉 NavigationBar 选中项的胶囊
-  /// 指示器与其切换动画、水波纹；只靠图标/文字变深区分当前项。
+  /// 底部导航栏：移动端遵循纯正 Material Design 3 [NavigationBar]。
   Widget _buildMobileNav(BuildContext context) {
+    if (!AppColors.isDesktop) {
+      return NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: _selectTab,
+        animationDuration: AppMotion.medium2,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: '首页',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month),
+            label: '课表',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.qr_code_2_outlined),
+            selectedIcon: Icon(Icons.qr_code_2),
+            label: 'e码通',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: '设置',
+          ),
+        ],
+      );
+    }
     const items = <(IconData, IconData, String)>[
       (Icons.home_outlined, Icons.home_rounded, '首页'),
       (Icons.calendar_month_outlined, Icons.calendar_month, '课表'),
@@ -1539,11 +1623,12 @@ class _HomePageState extends ConsumerState<HomePage>
     if (id == 'dorm') {
       return KeyedSubtree(
         key: _dormCardKey,
-        child: ValueListenableBuilder(
-          valueListenable: _statusPrefs,
-          builder: (context, prefs, _) => _DormCard(
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_statusPrefs, _campusCard]),
+          builder: (context, _) => _DormCard(
             size: size,
-            prefs: prefs,
+            prefs: _statusPrefs.value,
+            cardReading: _campusCard.value,
             onOpen: () => _openCardFeature('dorm', _openDormDetail),
           ),
         ),
@@ -1621,6 +1706,27 @@ class _HomePageState extends ConsumerState<HomePage>
     return _PlaceholderCard(id: id, size: size);
   }
 
+  void _syncCampusCardFromCache() {
+    if (!_isSessionActive()) return;
+    final latest = CampusCardCache.instance.readingFor(
+      widget.session.studentId,
+    );
+    if (latest != null) _campusCard.value = latest;
+  }
+
+  Future<void> _loadCampusCardSummary() async {
+    final client = CampusCardClient(widget.session);
+    try {
+      final reading = await client.fetchBalance();
+      await CampusCardCache.instance.save(widget.session.studentId, reading);
+      if (_isSessionActive()) _campusCard.value = reading;
+    } catch (_) {
+      // Leave cached campus card balance visible when portal is unavailable.
+    } finally {
+      client.close();
+    }
+  }
+
   void _showMailSummary(List<MailSummary> items) {
     _mailSummary.value = (
       items.take(30).where((item) => !item.read).length,
@@ -1645,6 +1751,12 @@ class _HomePageState extends ConsumerState<HomePage>
     try {
       final counts = await _notifications.counts();
       final items = await _notifications.list();
+      PortalTodoPage todoPage = PortalTodoPage.empty;
+      try {
+        todoPage = await _notifications.allTodos();
+      } catch (_) {
+        // 一号通待办接口异常不影响门户消息摘要展示。
+      }
       final state = await _notificationState;
       if (!_isSessionActive()) return;
       final visible = [
@@ -1655,13 +1767,18 @@ class _HomePageState extends ConsumerState<HomePage>
           visible.where((item) => item.read).length -
           items.where((item) => item.read).length;
       final unread = (counts.noRead - locallyRead).clamp(0, counts.noRead);
-      _showNotifySummary(visible, unread);
+      _showNotifySummary(
+        [...todoPage.items, ...visible],
+        unread + todoPage.total,
+      );
       unawaited(
         NotificationCache.instance.save(
           widget.session.studentId,
           visible,
           counts.total,
           unread,
+          todos: todoPage.items,
+          todoTotal: todoPage.total,
         ),
       );
     } catch (_) {
@@ -1792,6 +1909,7 @@ class _HomePageState extends ConsumerState<HomePage>
     // 清空本地邮件/通知缓存（无需阻塞退出导航）。
     unawaited(MailCache.instance.clear(widget.session.studentId));
     unawaited(NotificationCache.instance.clear(widget.session.studentId));
+    unawaited(CampusCardCache.instance.clear(widget.session.studentId));
     await ref.read(authControllerProvider.notifier).logout();
   }
 }

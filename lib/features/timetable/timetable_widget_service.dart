@@ -36,7 +36,8 @@ class TimetableWidgetService {
     try {
       final schedule = TimetableSchedule(data);
       final week = schedule.nowWeek();
-      final monday = schedule.weekStartFor(week) ?? _mondayOf(DateTime.now());
+      final weekStart =
+          schedule.logicWeekStartFor(week) ?? TimetableData.sundayOf(DateTime.now());
       final courses = data.sessions
           .map(
             (s) => <String, dynamic>{
@@ -63,7 +64,7 @@ class TimetableWidgetService {
           )
           .toList();
       final payload = jsonEncode(<String, dynamic>{
-        'anchorDate': _date(monday),
+        'anchorDate': _date(weekStart),
         'anchorWeek': week,
         'courses': courses,
         'exams': exams,
@@ -74,8 +75,4 @@ class TimetableWidgetService {
     }
   }
 
-  static DateTime _mondayOf(DateTime d) {
-    final day = DateTime(d.year, d.month, d.day);
-    return day.subtract(Duration(days: day.weekday - 1));
-  }
 }

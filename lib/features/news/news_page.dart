@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
+import '../../app/theme/app_theme.dart';
 import '../../core/models/news_models.dart';
 import '../../core/network/news_client.dart';
 import '../../app/widgets/secondary_page_header.dart';
@@ -275,17 +277,21 @@ class _NewsPageState extends State<NewsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: NewsPalette.paper,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildMasthead(),
-            _buildTabs(),
-            const Divider(color: NewsPalette.hairline, height: 1),
-            Expanded(child: _buildBody()),
-          ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
+      child: Scaffold(
+        backgroundColor: NewsPalette.paper,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildMasthead(),
+              _buildTabs(),
+              const Divider(color: NewsPalette.hairline, height: 1),
+              Expanded(child: _buildBody()),
+            ],
+          ),
         ),
       ),
     );
@@ -424,7 +430,12 @@ class _NewsPageState extends State<NewsPage> {
       child: ListView.builder(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          6,
+          20,
+          32 + MediaQuery.paddingOf(context).bottom,
+        ),
         itemCount: items.length + 1,
         itemBuilder: (context, index) {
           if (index == items.length) {

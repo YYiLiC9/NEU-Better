@@ -28,6 +28,86 @@ extension _DormPowerCards on _DormPowerPageState {
     );
   }
 
+  // ---------- 校园卡余额卡片 ----------
+
+  Widget _buildCampusCardCard() {
+    final reading = _cardReading;
+    final valueText = _cardLoading && reading == null
+        ? null
+        : (reading != null
+              ? (reading.isMasked
+                    ? reading.rawValue
+                    : '¥ ${reading.formattedAmount}')
+              : '—');
+    return _card(
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.campusBlue.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              Icons.credit_card_rounded,
+              size: 20,
+              color: AppColors.campusBlue,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '校园卡余额',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _cardError != null && reading == null
+                      ? _cardError!
+                      : '一号通 · 进入自动刷新',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (_cardLoading)
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            Text(
+              valueText ?? '—',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: reading != null ? AppColors.ink : AppColors.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          IconButton(
+            tooltip: '刷新校园卡',
+            onPressed: _cardLoading ? null : _loadCampusCard,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            color: AppColors.muted,
+          ),
+        ],
+      ),
+    );
+  }
+
   // ---------- 网费余额卡片 ----------
 
   Widget _buildNetFeeCard() {
@@ -35,7 +115,7 @@ extension _DormPowerCards on _DormPowerPageState {
         ? null
         : (_netBalance != null
               ? '¥ ${_netBalance!.toStringAsFixed(2)}'
-              : (_netError ?? '—'));
+              : '—');
     return _card(
       child: Row(
         children: [
@@ -246,6 +326,18 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _campusSegmented() {
+    if (!AppColors.isDesktop) {
+      return M3SegmentedPill<String>(
+        options: [for (final campus in dormCampusNames.keys) (campus, campus)],
+        value: _campus,
+        onChanged: (campus) => _rebuild(() {
+          _campus = campus;
+          _buildingCode = null;
+          _fullCodeController.clear();
+        }),
+        height: 38,
+      );
+    }
     return Container(
       height: 36,
       padding: const EdgeInsets.all(3),
@@ -456,21 +548,31 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _buildErrorBanner(String message) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = isM3 ? scheme.onErrorContainer : AppColors.danger;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: EdgeInsets.symmetric(
+        horizontal: isM3 ? 14 : 12,
+        vertical: isM3 ? 12 : 10,
+      ),
       decoration: BoxDecoration(
-        color: AppColors.danger.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
+        color: isM3
+            ? scheme.errorContainer
+            : AppColors.danger.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(isM3 ? 12 : 10),
+        border: isM3
+            ? null
+            : Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: 16, color: AppColors.danger),
-          const SizedBox(width: 8),
+          Icon(Icons.error_outline, size: isM3 ? 18 : 16, color: fg),
+          SizedBox(width: isM3 ? 10 : 8),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: 11, color: AppColors.danger),
+              style: TextStyle(fontSize: isM3 ? 12 : 11, color: fg),
             ),
           ),
         ],
@@ -508,6 +610,13 @@ extension _DormPowerCards on _DormPowerPageState {
   }
 
   Widget _card({required Widget child}) {
+    if (!AppColors.isDesktop) {
+      return M3SurfaceCard(
+        radius: 16,
+        padding: const EdgeInsets.all(16),
+        child: child,
+      );
+    }
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -566,14 +675,23 @@ class _Stepper36 extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       height: 36,
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.line),
-      ),
+      decoration: isM3
+          ? ShapeDecoration(
+              color: scheme.surfaceContainerLow,
+              shape: StadiumBorder(
+                side: BorderSide(color: scheme.outlineVariant),
+              ),
+            )
+          : BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: AppColors.line),
+            ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

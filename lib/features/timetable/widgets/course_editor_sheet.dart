@@ -34,7 +34,8 @@ Future<CourseEditorResult?> showCourseEditor(
   int? presetWeek,
   required int totalWeeks,
   required List<int> dayOrder,
-  required DateTime? Function(int week) weekStartFor,
+  DateTime? Function(int week)? weekStartFor,
+  DateTime? Function(int week, int day)? dateForWeekDay,
   required Set<int> allWeeks,
   required Future<List<CourseConflict>> Function(
     CourseSession draft,
@@ -43,28 +44,33 @@ Future<CourseEditorResult?> showCourseEditor(
   )
   validate,
 }) {
+  Widget content(BuildContext ctx) {
+    final bottom = MediaQuery.viewInsetsOf(ctx).bottom;
+    return AnimatedPadding(
+      duration: AppMotion.short4,
+      curve: AppMotion.emphasizedDecelerate,
+      padding: EdgeInsets.only(bottom: bottom),
+      child: _CourseEditorDialog(
+        editing: editing,
+        presetDay: presetDay,
+        presetPeriod: presetPeriod,
+        presetWeek: presetWeek,
+        totalWeeks: totalWeeks,
+        dayOrder: dayOrder,
+        weekStartFor: weekStartFor,
+        dateForWeekDay: dateForWeekDay,
+        allWeeks: allWeeks,
+        validate: validate,
+      ),
+    );
+  }
+  if (!AppColors.isDesktop) {
+    return showM3Dialog<CourseEditorResult>(context: context, builder: content);
+  }
   return showDialog<CourseEditorResult>(
     context: context,
     barrierDismissible: true,
-    builder: (ctx) {
-      final bottom = MediaQuery.viewInsetsOf(ctx).bottom;
-      return AnimatedPadding(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-        padding: EdgeInsets.only(bottom: bottom),
-        child: _CourseEditorDialog(
-          editing: editing,
-          presetDay: presetDay,
-          presetPeriod: presetPeriod,
-          presetWeek: presetWeek,
-          totalWeeks: totalWeeks,
-          dayOrder: dayOrder,
-          weekStartFor: weekStartFor,
-          allWeeks: allWeeks,
-          validate: validate,
-        ),
-      );
-    },
+    builder: content,
   );
 }
 
@@ -76,7 +82,8 @@ class _CourseEditorDialog extends StatefulWidget {
     this.presetWeek,
     required this.totalWeeks,
     required this.dayOrder,
-    required this.weekStartFor,
+    this.weekStartFor,
+    this.dateForWeekDay,
     required this.allWeeks,
     required this.validate,
   });
@@ -87,7 +94,8 @@ class _CourseEditorDialog extends StatefulWidget {
   final int? presetWeek;
   final int totalWeeks;
   final List<int> dayOrder;
-  final DateTime? Function(int week) weekStartFor;
+  final DateTime? Function(int week)? weekStartFor;
+  final DateTime? Function(int week, int day)? dateForWeekDay;
   final Set<int> allWeeks;
   final Future<List<CourseConflict>> Function(
     CourseSession draft,
@@ -229,12 +237,14 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final weeks = _weekUniverse.toList()..sort();
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: AppColors.surface,
+      backgroundColor: isM3 ? scheme.surfaceContainerHigh : AppColors.surface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.line),
+        borderRadius: BorderRadius.circular(isM3 ? 28 : 16),
+        side: isM3 ? BorderSide.none : BorderSide(color: AppColors.line),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
@@ -281,6 +291,7 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
                     for (final week in weeks)
                       _WeekChip(
                         week: week,
+                        dateLabel: _weekChipDateLabel(week),
                         active: _weeks.contains(week),
                         onTap: () {
                           setState(() {
@@ -328,7 +339,7 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
                 _targetWeekDropdown(),
                 const SizedBox(height: 12),
               ],
-              _label('星期'),
+                _label('星期（软件按周日～周六为一周）'),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
@@ -534,11 +545,24 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
   }
 
   String _weekLabel(int week) {
-    final start = widget.weekStartFor(week);
-    if (start == null) return '第$week周';
-    final end = start.add(const Duration(days: 6));
-    String f(DateTime d) => '${d.month}/${d.day}';
-    return '第$week周（${f(start)}–${f(end)}）';
+    final date = _dateForSelectedDay(week);
+    if (date == null) return '第$week周';
+    return '第$week周（${_weekdays[_day - 1]} ${date.month}/${date.day}）';
+  }
+
+  String? _weekChipDateLabel(int week) {
+    final date = _dateForSelectedDay(week);
+    if (date == null) return null;
+    return '${date.month}/${date.day}';
+  }
+
+  DateTime? _dateForSelectedDay(int week) {
+    final custom = widget.dateForWeekDay;
+    if (custom != null) return custom(week, _day);
+    final start = widget.weekStartFor?.call(week);
+    if (start == null) return null;
+    final offset = start.weekday == DateTime.sunday ? _day % 7 : _day - 1;
+    return start.add(Duration(days: offset));
   }
 
   Widget _conflictPanel() {
@@ -616,35 +640,69 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
 class _WeekChip extends StatelessWidget {
   const _WeekChip({
     required this.week,
+    this.dateLabel,
     required this.active,
     required this.onTap,
   });
 
   final int week;
+  final String? dateLabel;
   final bool active;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: AppMotion.short4,
+        curve: AppMotion.emphasized,
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
         decoration: BoxDecoration(
-          color: active ? AppColors.campusBlue : AppColors.canvas,
+          color: isM3
+              ? (active
+                    ? scheme.secondaryContainer
+                    : scheme.surfaceContainerLow)
+              : (active ? AppColors.campusBlue : AppColors.canvas),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: active ? AppColors.campusBlue : AppColors.line,
+            color: isM3
+                ? (active ? Colors.transparent : scheme.outlineVariant)
+                : (active ? AppColors.campusBlue : AppColors.line),
           ),
         ),
-        child: Text(
-          '第$week周',
-          style: TextStyle(
-            color: active ? Colors.white : AppColors.muted,
-            fontSize: 11,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '第$week周',
+              style: TextStyle(
+                color: isM3
+                    ? (active
+                          ? scheme.onSecondaryContainer
+                          : scheme.onSurfaceVariant)
+                    : (active ? Colors.white : AppColors.muted),
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+            if (dateLabel != null) ...[
+              const SizedBox(height: 1),
+              Text(
+                dateLabel!,
+                style: TextStyle(
+                  color: isM3
+                      ? (active
+                            ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                            : scheme.onSurfaceVariant.withValues(alpha: 0.75))
+                      : (active ? Colors.white70 : AppColors.faint),
+                  fontSize: 9,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -664,22 +722,35 @@ class _DayPickerChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: AppMotion.short4,
+        curve: AppMotion.emphasized,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? AppColors.campusBlue : AppColors.canvas,
+          color: isM3
+              ? (active
+                    ? scheme.secondaryContainer
+                    : scheme.surfaceContainerLow)
+              : (active ? AppColors.campusBlue : AppColors.canvas),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: active ? AppColors.campusBlue : AppColors.line,
+            color: isM3
+                ? (active ? Colors.transparent : scheme.outlineVariant)
+                : (active ? AppColors.campusBlue : AppColors.line),
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: active ? Colors.white : AppColors.muted,
+            color: isM3
+                ? (active
+                      ? scheme.onSecondaryContainer
+                      : scheme.onSurfaceVariant)
+                : (active ? Colors.white : AppColors.muted),
             fontSize: 11.5,
             fontWeight: active ? FontWeight.w600 : FontWeight.w500,
           ),
@@ -702,27 +773,40 @@ class _ScopeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
+    final scheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
+        duration: AppMotion.short4,
+        curve: AppMotion.emphasized,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: active
-              ? AppColors.campusBlue.withValues(
-                  alpha: AppColors.isDark ? 0.18 : 0.08,
-                )
-              : AppColors.canvas,
-          borderRadius: BorderRadius.circular(10),
+          color: isM3
+              ? (active
+                    ? scheme.secondaryContainer
+                    : scheme.surfaceContainerLow)
+              : (active
+                    ? AppColors.campusBlue.withValues(
+                        alpha: AppColors.isDark ? 0.18 : 0.08,
+                      )
+                    : AppColors.canvas),
+          borderRadius: BorderRadius.circular(isM3 ? 8 : 10),
           border: Border.all(
-            color: active ? AppColors.campusBlue : AppColors.line,
+            color: isM3
+                ? (active ? scheme.primary : scheme.outlineVariant)
+                : (active ? AppColors.campusBlue : AppColors.line),
             width: 1.4,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: active ? AppColors.ink : AppColors.muted,
+            color: isM3
+                ? (active
+                      ? scheme.onSecondaryContainer
+                      : scheme.onSurfaceVariant)
+                : (active ? AppColors.ink : AppColors.muted),
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),

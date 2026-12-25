@@ -189,7 +189,12 @@ class _MailDetailPageState extends State<MailDetailPage> {
     final text = (detail?.isHtml ?? false) ? stripHtmlToText(raw) : raw;
     final trimmed = text.trim();
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        28 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: trimmed.isEmpty
           ? Text(
               '（无正文）',

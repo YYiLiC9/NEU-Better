@@ -1,11 +1,14 @@
 param(
   [string]$Version = "",
+  [string]$OutputDirectory = "",
   [switch]$NoBuild
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'dist' }
+$OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 
 if (-not $Version) {
   $line = Select-String -Path "pubspec.yaml" -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
@@ -39,10 +42,10 @@ $iscc = @($isccCandidates) | Select-Object -First 1
 Write-Host "Using ISCC: $iscc"
 
 $iss = Join-Path $root "installer\windows\NEUBetterPro.iss"
-& $iscc "/DMyAppVersion=$Version" "/Qp" $iss
+& $iscc "/DMyAppVersion=$Version" "/O$OutputDirectory" "/Qp" $iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed (exit $LASTEXITCODE)" }
 
-$out = Join-Path $root "dist\NEU-Better-$Version-x64-installer.exe"
+$out = Join-Path $OutputDirectory "NEU-Better-$Version-x64-installer.exe"
 if (-not (Test-Path $out)) { throw "Installer output not found: $out" }
 $item = Get-Item $out
 Write-Host ("Installer: {0} ({1:N0} bytes)" -f $item.FullName, $item.Length)

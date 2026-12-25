@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
+import '../../app/theme/app_theme.dart';
 import '../../core/models/news_models.dart';
 import 'news_theme.dart';
 
@@ -81,13 +83,16 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
   @override
   Widget build(BuildContext context) {
     final groups = _grouped;
-    return Scaffold(
-      backgroundColor: NewsPalette.paper,
-      appBar: AppBar(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
+      child: Scaffold(
         backgroundColor: NewsPalette.paper,
-        foregroundColor: NewsPalette.ink,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: NewsPalette.paper,
+          foregroundColor: NewsPalette.ink,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          systemOverlayStyle: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
         title: Text('选择板块', style: newsSerif(fontSize: 19)),
         actions: [
           TextButton(
@@ -143,7 +148,12 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                24 + MediaQuery.paddingOf(context).bottom,
+              ),
               children: [
                 for (final entry in groups.entries) ...[
                   if (entry.key.trim().isNotEmpty)
@@ -204,6 +214,7 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
           ),
         ],
       ),
+    ),
     );
   }
 }

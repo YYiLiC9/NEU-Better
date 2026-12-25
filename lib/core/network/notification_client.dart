@@ -36,7 +36,8 @@ class NotificationClient {
   final CredentialStore _credentials;
 
   static const _host = 'personal.neu.edu.cn';
-  static const _base = 'https://personal.neu.edu.cn/portal/ucs/frontend/msg';
+  static const _portalBase = 'https://personal.neu.edu.cn/portal';
+  static const _base = '$_portalBase/ucs/frontend/msg';
   static const _browserUa =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
       'AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -66,6 +67,7 @@ class NotificationClient {
   String? _cookieHeader;
   final _counts = InFlightRequest<NotificationCounts>();
   final _firstPage = InFlightRequest<List<AppNotification>>();
+  final _firstTodoPage = InFlightRequest<PortalTodoPage>();
   final _sessionRefresh = InFlightRequest<void>();
 
   void close() => _dio.close(force: true);
@@ -107,11 +109,98 @@ class NotificationClient {
     return parseIndex(root);
   }
 
+  /// 拉取一号通「我的待办」（`/portal/personal/frontend/task?type=todo`）。
+  Future<PortalTodoPage> todos({int page = 1, int pageSize = 20}) async {
+    final body = await _getPortalJson(
+      '/personal/frontend/task',
+      query: {'type': 'todo', 'page': '$page', 'pageSize': '$pageSize'},
+    );
+    final root = _asMap(body);
+    _ensureBusinessOk(root);
+    return parseTodos(root);
+  }
+
+  /// 拉取一号通「在办事项」（`/portal/personal/frontend/task/apply?type=all`，过滤已完结项）。
+  Future<PortalTodoPage> applications({int page = 1, int pageSize = 20}) async {
+    final body = await _getPortalJson(
+      '/personal/frontend/task/apply',
+      query: {'type': 'all', 'page': '$page', 'pageSize': '$pageSize'},
+    );
+    final root = _asMap(body);
+    _ensureBusinessOk(root);
+    return parseTodos(root, isApply: true);
+  }
+
+  /// 合并拉取一号通「我的待办」与未办结的「在办事项」，任一接口独立失败不影响另一方。
+  Future<PortalTodoPage> allTodos({int page = 1, int pageSize = 20}) =>
+      page == 1
+      ? _firstTodoPage.run(() => _allTodos(1, pageSize))
+      : _allTodos(page, pageSize);
+
+  Future<PortalTodoPage> _allTodos(int page, int pageSize) async {
+    PortalTodoPage? todoResult;
+    PortalTodoPage? applyResult;
+    Object? todoError;
+    Object? applyError;
+
+    await Future.wait<void>([
+      () async {
+        try {
+          todoResult = await todos(page: page, pageSize: pageSize);
+        } catch (error) {
+          todoError = error;
+          debugPrint('[notify] todos fetch failed: $error');
+        }
+      }(),
+      () async {
+        try {
+          applyResult = await applications(page: page, pageSize: pageSize);
+        } catch (error) {
+          applyError = error;
+          debugPrint('[notify] applications fetch failed: $error');
+        }
+      }(),
+    ]);
+
+    if (todoResult == null && applyResult == null) {
+      throw todoError ?? applyError ?? const NotificationQueryException('todo', '待办加载失败');
+    }
+
+    final merged = <AppNotification>[];
+    final seenIds = <int>{};
+    final seenKeys = <(String, int?)>{};
+
+    void addIfNew(AppNotification item) {
+      final key = (item.title, item.time?.millisecondsSinceEpoch);
+      if (seenIds.contains(item.logId) || seenKeys.contains(key)) return;
+      seenIds.add(item.logId);
+      seenKeys.add(key);
+      merged.add(item);
+    }
+
+    final primary = todoResult ?? PortalTodoPage.empty;
+    final secondary = applyResult ?? PortalTodoPage.empty;
+    for (final item in primary.items) {
+      addIfNew(item);
+    }
+    final beforeApply = merged.length;
+    for (final item in secondary.items) {
+      addIfNew(item);
+    }
+    final uniqueApplyCount = merged.length - beforeApply;
+    return PortalTodoPage(
+      items: merged,
+      total: primary.total + uniqueApplyCount,
+    );
+  }
+
   /// 标记已读：实测接口为 PUT `/frontend/msg/read?ucs_id=<log_id>`。
+  /// 一号通待办使用负值 ID，直接过滤不发服务端已读请求。
   Future<bool> markRead(List<int> logIds) async {
-    if (logIds.isEmpty) return true;
+    final validIds = [for (final id in logIds) if (id > 0) id];
+    if (validIds.isEmpty) return true;
     var allOk = true;
-    for (final id in logIds) {
+    for (final id in validIds) {
       try {
         var response = await _dio.put<String>(
           '$_base/read',
@@ -139,8 +228,14 @@ class NotificationClient {
     return allOk;
   }
 
-  Future<Object?> _getJson(String path, {Map<String, String>? query}) async {
-    final uri = Uri.parse('$_base$path').replace(queryParameters: query);
+  Future<Object?> _getJson(String path, {Map<String, String>? query}) =>
+      _getPortalJson('/ucs/frontend/msg$path', query: query);
+
+  Future<Object?> _getPortalJson(
+    String fullPath, {
+    Map<String, String>? query,
+  }) async {
+    final uri = Uri.parse('$_portalBase$fullPath').replace(queryParameters: query);
     var response = await _dio.get<String>(
       uri.toString(),
       options: Options(headers: _headers),

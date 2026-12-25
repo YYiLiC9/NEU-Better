@@ -10,6 +10,7 @@ import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,12 +18,14 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -44,17 +47,146 @@ class MainActivity : FlutterActivity() {
 
     /** 冷启动时待打开邮件页的请求（点击新邮件通知拉起应用），由 Dart 取走。 */
     private var pendingOpenMail = false
+    private var updaterChannel: MethodChannel? = null
+    private var updateActivityResumed = false
+    private var openingUpdateInstaller = false
+
+    override fun onResume() {
+        super.onResume()
+        updateActivityResumed = true
+    }
+
+    override fun onPause() {
+        updateActivityResumed = false
+        super.onPause()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdgeWindow()
         ensureElectricityAlertChannel()
         ensurePluginNotifyChannel()
         requestNotificationPermissionIfNeeded()
     }
 
+    /** 读取 Android 12+ 系统 Material You 65 色 CorePalette（5 组 × 13 档色调）。 */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+    private fun readSystemCorePalette(): IntArray {
+        val r = resources
+        return intArrayOf(
+            // Primary tonal palette (accent1)
+            r.getColor(android.R.color.system_accent1_1000, null),
+            r.getColor(android.R.color.system_accent1_900, null),
+            r.getColor(android.R.color.system_accent1_800, null),
+            r.getColor(android.R.color.system_accent1_700, null),
+            r.getColor(android.R.color.system_accent1_600, null),
+            r.getColor(android.R.color.system_accent1_500, null),
+            r.getColor(android.R.color.system_accent1_400, null),
+            r.getColor(android.R.color.system_accent1_300, null),
+            r.getColor(android.R.color.system_accent1_200, null),
+            r.getColor(android.R.color.system_accent1_100, null),
+            r.getColor(android.R.color.system_accent1_50, null),
+            r.getColor(android.R.color.system_accent1_10, null),
+            r.getColor(android.R.color.system_accent1_0, null),
+            // Secondary tonal palette (accent2)
+            r.getColor(android.R.color.system_accent2_1000, null),
+            r.getColor(android.R.color.system_accent2_900, null),
+            r.getColor(android.R.color.system_accent2_800, null),
+            r.getColor(android.R.color.system_accent2_700, null),
+            r.getColor(android.R.color.system_accent2_600, null),
+            r.getColor(android.R.color.system_accent2_500, null),
+            r.getColor(android.R.color.system_accent2_400, null),
+            r.getColor(android.R.color.system_accent2_300, null),
+            r.getColor(android.R.color.system_accent2_200, null),
+            r.getColor(android.R.color.system_accent2_100, null),
+            r.getColor(android.R.color.system_accent2_50, null),
+            r.getColor(android.R.color.system_accent2_10, null),
+            r.getColor(android.R.color.system_accent2_0, null),
+            // Tertiary tonal palette (accent3)
+            r.getColor(android.R.color.system_accent3_1000, null),
+            r.getColor(android.R.color.system_accent3_900, null),
+            r.getColor(android.R.color.system_accent3_800, null),
+            r.getColor(android.R.color.system_accent3_700, null),
+            r.getColor(android.R.color.system_accent3_600, null),
+            r.getColor(android.R.color.system_accent3_500, null),
+            r.getColor(android.R.color.system_accent3_400, null),
+            r.getColor(android.R.color.system_accent3_300, null),
+            r.getColor(android.R.color.system_accent3_200, null),
+            r.getColor(android.R.color.system_accent3_100, null),
+            r.getColor(android.R.color.system_accent3_50, null),
+            r.getColor(android.R.color.system_accent3_10, null),
+            r.getColor(android.R.color.system_accent3_0, null),
+            // Neutral tonal palette (neutral1)
+            r.getColor(android.R.color.system_neutral1_1000, null),
+            r.getColor(android.R.color.system_neutral1_900, null),
+            r.getColor(android.R.color.system_neutral1_800, null),
+            r.getColor(android.R.color.system_neutral1_700, null),
+            r.getColor(android.R.color.system_neutral1_600, null),
+            r.getColor(android.R.color.system_neutral1_500, null),
+            r.getColor(android.R.color.system_neutral1_400, null),
+            r.getColor(android.R.color.system_neutral1_300, null),
+            r.getColor(android.R.color.system_neutral1_200, null),
+            r.getColor(android.R.color.system_neutral1_100, null),
+            r.getColor(android.R.color.system_neutral1_50, null),
+            r.getColor(android.R.color.system_neutral1_10, null),
+            r.getColor(android.R.color.system_neutral1_0, null),
+            // Neutral variant tonal palette (neutral2)
+            r.getColor(android.R.color.system_neutral2_1000, null),
+            r.getColor(android.R.color.system_neutral2_900, null),
+            r.getColor(android.R.color.system_neutral2_800, null),
+            r.getColor(android.R.color.system_neutral2_700, null),
+            r.getColor(android.R.color.system_neutral2_600, null),
+            r.getColor(android.R.color.system_neutral2_500, null),
+            r.getColor(android.R.color.system_neutral2_400, null),
+            r.getColor(android.R.color.system_neutral2_300, null),
+            r.getColor(android.R.color.system_neutral2_200, null),
+            r.getColor(android.R.color.system_neutral2_100, null),
+            r.getColor(android.R.color.system_neutral2_50, null),
+            r.getColor(android.R.color.system_neutral2_10, null),
+            r.getColor(android.R.color.system_neutral2_0, null),
+        )
+    }
+
+    /** 启用全局 Edge-to-Edge 沉浸，并关闭 Android 10+ 系统强制对比度遮罩。 */
+    private fun enableEdgeToEdgeWindow() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            window.navigationBarDividerColor = Color.TRANSPARENT
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         campusWifi = CampusWifiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        // 动态取色：Android 12+ 读取系统 Material You 65 色 CorePalette。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DYNAMIC_COLOR_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getCorePalette" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        result.success(runCatching { readSystemCorePalette() }.getOrNull())
+                    } else {
+                        result.success(null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         // 冷启动：若 Activity 由「点击用电提醒通知」拉起，先记下待处理请求，
         // 等 Dart 侧 HomePage 就绪后通过 getPendingOpenDorm 取走。
         handleLaunchIntent(intent)
@@ -149,25 +281,25 @@ class MainActivity : FlutterActivity() {
             }
         }
         // 自动更新：把下载好的 apk 交给系统安装器。
-        val updaterChannel = MethodChannel(
+        val updates = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "neu_better/updater",
         )
-        updaterChannel.setMethodCallHandler { call, result ->
+        updaterChannel = updates
+        updates.setMethodCallHandler { call, result ->
             when (call.method) {
-                "installApk" -> {
-                    val path = call.argument<String>("path")
-                    if (path.isNullOrEmpty()) {
-                        result.error("bad_args", "path is null", null)
-                    } else {
-                        try {
-                            val status = installApk(path)
-                            result.success(status)
-                        } catch (error: Exception) {
-                            result.error("install_failed", error.message, null)
-                        }
+                "startUpdateDownload" -> {
+                    try {
+                        val args = call.arguments as Map<*, *>
+                        val job = UpdateDownload.read(org.json.JSONObject(args).toString())
+                        AndroidUpdate.start(this, job, args["automatic"] == true)
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error("download_failed", error.message, null)
                     }
                 }
+                "updateDownloadStatus" -> result.success(AndroidUpdate.status(this))
+                "installUpdate" -> openVerifiedUpdate(call.argument<Boolean>("automatic") == true, result)
                 // 是否已被允许安装未知来源应用（返回后据此自动续装）。
                 "canInstallPackages" -> {
                     val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -309,18 +441,53 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun installApk(path: String): String {        val file = File(path)
+    private fun openVerifiedUpdate(automatic: Boolean, result: MethodChannel.Result) {
+        if (openingUpdateInstaller || !updateActivityResumed) {
+            result.success("not_foreground")
+            return
+        }
+        val job = AndroidUpdate.claimInstall(this, automatic)
+        if (job == null) {
+            result.success("not_ready")
+            return
+        }
+        openingUpdateInstaller = true
+        Thread {
+            val file = job.apk(this)
+            val verification = runCatching { job.validate(this, file) }
+            runOnUiThread {
+                try {
+                    verification.getOrThrow()
+                    if (!updateActivityResumed || isFinishing) {
+                        AndroidUpdate.deferInstall(this, automatic)
+                        result.success("not_foreground")
+                    } else {
+                        val status = installApk(file)
+                        if (status == "ok") {
+                            AndroidUpdate.markInstallLaunched(this)
+                            AndroidUpdate.dismissNotification(this)
+                        } else {
+                            AndroidUpdate.deferInstall(this, automatic)
+                        }
+                        result.success(status)
+                    }
+                } catch (error: Exception) {
+                    if (verification.isFailure) AndroidUpdate.finish(this, error.message ?: "APK 校验失败")
+                    result.error("install_failed", error.message, null)
+                } finally {
+                    openingUpdateInstaller = false
+                }
+            }
+        }.start()
+    }
+
+    private fun installApk(file: File): String {
         require(file.exists() && file.length() > 0L) {
-            "apk not found or empty: $path"
+            "安装包不存在或为空"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !packageManager.canRequestPackageInstalls()
         ) {
-            val settingsIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName"),
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(settingsIntent)
             return "need_permission"
         }
         val uri = FileProvider.getUriForFile(
@@ -433,6 +600,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         campusWifi?.close()
         campusWifi = null
+        updaterChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -440,6 +608,9 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         // 复用已有 Activity（singleTop）时更新当前 intent，再处理跳转。
         setIntent(intent)
+        if (AndroidUpdate.handleNotificationTap(this, intent)) {
+            updaterChannel?.invokeMethod("updateNotificationTapped", null)
+        }
         // 桌面小部件点击：切到课表一级标签（应用可能已在任意页面）。
         val tab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
         if (tab >= 0) {
@@ -484,6 +655,7 @@ class MainActivity : FlutterActivity() {
     /** 处理启动 intent：若带 openDorm extra，记为待处理并清掉 extra 防重复触发。 */
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent == null) return
+        AndroidUpdate.handleNotificationTap(this, intent)
         val tab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
         if (tab >= 0) {
             pendingOpenTab = tab
@@ -646,6 +818,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         /** 与 Dart 侧 AndroidHeadsUpChannel.channel 名称一致。 */
         private const val CHANNEL_NAME = "neu_better/notifications"
+        private const val DYNAMIC_COLOR_CHANNEL_NAME = "neu_better/dynamic_color"
         private const val ALERT_CHANNEL_ID = "electricity_alert_v2"
         private const val PLUGIN_CHANNEL_ID = "plugin_notify_v1"
         private const val ALERT_NOTIFICATION_ID = 0xE1EC
