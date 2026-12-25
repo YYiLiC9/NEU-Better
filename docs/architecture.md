@@ -61,6 +61,23 @@ core/*      ✗→  features/*（core 不得反向依赖 UI feature）
 - Windows 凭据/会话文件通过 DPAPI 加密；不要绕过 `SecureCredentialStore` / `SecureSessionStore` 直接写明文。
 - 设置和电费偏好使用 JSON 文件，读取失败必须回退到默认值，不能让页面无法启动。
 
+## Android 原生层（`android/app/src/main/kotlin/...`）
+
+原单体 `MainActivity.kt` 已拆分为薄协调器与单一职责的桥接类：
+
+- `MainActivity.kt`：薄协调器（生命周期、Edge-to-Edge 窗口、通道注册、桌面小部件通道）。
+- `DynamicColorBridge.kt`：`neu_better/dynamic_color` — 读取 Android 12+ 系统 65 色 `CorePalette`。
+- `NotificationBridge.kt`：`neu_better/notifications` — 通知渠道、运行时权限、悬浮提醒、外部 URL 与点击路由。
+- `AttachmentPublisher.kt`：`neu_better/files` — 后台线程队列流式写入 `MediaStore.Downloads`。
+- `UpdateInstallerBridge.kt`：`neu_better/updater` — 更新包校验、`FileProvider` 调起安装器与授权页。
+- `CampusWifiChannel.kt`：校园 Wi-Fi 网络绑定 HTTP 请求。
+- `NotifyPoll.kt`：15 分钟后台通知轮询；`cookie` 使用 Android Keystore（AES/GCM/NoPadding）加密存储，关闭轮询时同步清除。
+- `TimetableWidget.kt` / `UpdateDownload.kt`：桌面小部件与前台更新下载服务。
+
+安全与发布配置：
+- `AndroidManifest.xml` 已显式设置 `android:allowBackup="false"`。
+- Release 构建已开启 `isMinifyEnabled = true` 与 `isShrinkResources = true`，并配套 `android/app/proguard-rules.pro`。
+
 ## Windows 平台边界
 
 - `lib/core/platform/windows_window.dart` 是 Dart 侧唯一窗口能力入口。

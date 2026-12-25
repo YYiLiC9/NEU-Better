@@ -89,7 +89,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
           surfaceTintColor: Colors.transparent,
           systemOverlayStyle: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           actions: [

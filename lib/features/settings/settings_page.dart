@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/windows_font_library.dart';
+import '../../app/widgets/miuix_widgets.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
 import '../../core/settings/app_font.dart';
 import '../../core/settings/app_settings.dart';
@@ -453,15 +454,19 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
     final isM3 = !AppColors.isDesktop;
-    final scheme = Theme.of(context).colorScheme;
 
     return Column(
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(20, isM3 ? 16 : 18, 20, 10),
-          child: Row(
-            children: [
-              if (!isM3) ...[
+        if (isM3)
+          const MiuixLargeHeader(
+            title: '设置',
+            padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+            child: Row(
+              children: [
                 Container(
                   width: 32,
                   height: 32,
@@ -478,28 +483,25 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
                   ),
                 ),
                 const SizedBox(width: 10),
+                Text(
+                  '设置',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ],
-              Text(
-                '设置',
-                style: isM3
-                    ? Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        color: scheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                      )
-                    : TextStyle(
-                        color: AppColors.ink,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-              ),
-            ],
+            ),
           ),
-        ),
         SizedBox(
-          height: isM3 ? 48 : 44,
+          height: isM3 ? 46 : 44,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: isM3 ? 3 : 4,
+            ),
             itemCount: _tabs.length,
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, index) => _MobileSettingsTab(
@@ -596,7 +598,9 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
             icon: Icons.notifications_active_outlined,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
-              child: const NotificationSettingsContent(),
+              child: NotificationSettingsContent(
+                borderless: !AppColors.isDesktop,
+              ),
             ),
           ),
         ];
@@ -653,31 +657,58 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
           const SizedBox(height: 24),
           const _Footnote(),
           const SizedBox(height: 28),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: OutlinedButton.icon(
-              onPressed: widget.onLogout,
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('退出登录'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.isDesktop
-                    ? AppColors.danger
-                    : Theme.of(context).colorScheme.error,
-                side: BorderSide(
-                  color: (AppColors.isDesktop
-                          ? AppColors.danger
-                          : Theme.of(context).colorScheme.error)
-                      .withValues(alpha: 0.45),
+          if (!AppColors.isDesktop)
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: Material(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: widget.onLogout,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.logout_rounded,
+                        size: 18,
+                        color: AppColors.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '退出登录',
+                        style: TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                shape: AppColors.isDesktop ? null : const StadiumBorder(),
-                textStyle: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
+              ),
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton.icon(
+                onPressed: widget.onLogout,
+                icon: const Icon(Icons.logout_rounded, size: 18),
+                label: const Text('退出登录'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  side: BorderSide(
+                    color: AppColors.danger.withValues(alpha: 0.45),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
-          ),
         ];
     }
   }
@@ -701,19 +732,14 @@ class _MobileSettingsTab extends StatelessWidget {
     if (!AppColors.isDesktop) {
       final scheme = Theme.of(context).colorScheme;
       final shape = RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(
-          color: selected ? Colors.transparent : scheme.outlineVariant,
-        ),
+        borderRadius: BorderRadius.circular(12),
       );
       return M3Pressable(
         child: AnimatedContainer(
           duration: AppMotion.short4,
           curve: AppMotion.emphasized,
           decoration: ShapeDecoration(
-            color: selected
-                ? scheme.secondaryContainer
-                : scheme.surfaceContainerLow,
+            color: selected ? scheme.primary : scheme.surfaceContainerLow,
             shape: shape,
           ),
           child: Material(
@@ -733,18 +759,16 @@ class _MobileSettingsTab extends StatelessWidget {
                   children: [
                     Icon(
                       icon,
-                      size: 17,
+                      size: 16,
                       color: selected
-                          ? scheme.onSecondaryContainer
+                          ? scheme.onPrimary
                           : scheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 6),
                     Text(
                       label,
                       style: TextStyle(
-                        color: selected
-                            ? scheme.onSecondaryContainer
-                            : scheme.onSurfaceVariant,
+                        color: selected ? scheme.onPrimary : scheme.onSurface,
                         fontSize: 13,
                         fontWeight: selected
                             ? FontWeight.w600

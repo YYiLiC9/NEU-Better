@@ -2,68 +2,74 @@
 
 > 东北大学**非官方**开源校园客户端 —— 一个用 Flutter 编写的本地优先校园工具，Windows 桌面与 Android 手机共用同一套代码。
 
-当前版本：**0.5.0**　·　最新发布：[GitHub Releases](https://github.com/YYiLiC9/NEU-Better/releases)
+当前版本：**0.5.1**　·　最新发布：[GitHub Releases](https://github.com/YYiLiC9/NEU-Better/releases)
 
 ## 简介
 
-NEU Better 在不改变学校既有系统的前提下，把分散的校园入口收拢进一个干净、可读的客户端：一次登录、保持会话、数据只留在本机；课表、寝室用电与网费、e码通、邮件、校园通知等一屏可达，首页卡片与插件可按需增删。无自建后端，不上传任何个人数据。
+NEU Better 在不改变学校既有系统的前提下，把分散的校园入口收拢进一个干净、可读的客户端：一次登录、保持会话、数据只留在本机；课表、余额中心（寝室用电 / 校园卡 / 网费）、e码通、邮件、校园通知与待办、校园网连接等一屏可达，首页卡片与插件可按需增删。无自建后端，不上传任何个人数据。
 
-- **桌面（Windows）**：左侧栏 + 内容区，按窗口宽度自适应；支持托盘、开机自启动。
-- **手机（Android）**：底部导航（课表 / 寝室用电 / e码通 / 设置），锁定竖屏，支持桌面小部件与系统悬浮通知。
+- **桌面（Windows）**：左侧栏 + 内容区，自适应列数（4–12 列）；支持托盘、开机自启动以及界面字体/字号定制。
+- **手机（Android）**：HyperOS / MIUIX 风格界面，底部导航（**首页 / 课表 / e码通 / 设置**），锁定竖屏与全局 Edge-to-Edge 沉浸；支持桌面小部件、系统悬浮通知与 15 分钟后台轮询。
 
 ## 功能
 
 ### 登录与账号
 - 统一身份认证（`pass.neu.edu.cn`）原生 HTTP 登录：`lt/execution` 表单 + RSA 加密。
 - 仅支持账号密码登录；需要设备二次验证的账号会给出明确提示。
-- 会话 Cookie 加密保存（Windows DPAPI / Android Keystore），重启自动恢复。
+- 会话 Cookie 与凭据加密保存（Windows DPAPI / Android Keystore），重启自动恢复；Android 端冷启动并行预热动态取色与本地会话，并显式关闭系统备份（`android:allowBackup="false"`）。
 - 可选在本机保存账号密码，下次打开自动登录 / 预填。
 
 ### 课表
-- 登录后自动同步研究生课表，与本地缓存合并；无缓存时不再显示示例课表，而是「暂无课表数据 / 正在同步」，并自动拉取。
-- 周视图 / 日视图、周次切换、当前时刻线、考试安排；软件逻辑周固定为周日～周六，「每周起始日」可选周一或周日作为显示页起始日（选周一时一屏为连续 7 天周一～周日，最后一列周日属于下一逻辑周；添加课程时周次会直接标注对应日期）；周/日视图与所在周会持久化。
-- 课程标签重排：名称加粗最大、地点次行，考试卡显示地点与起止时间。
+- 登录后自动同步研究生课表，与本地缓存合并；无缓存时显示「暂无课表数据 / 正在同步」并自动拉取。
+- 周视图 / 日视图、周次切换、当前时刻线、考试安排；软件逻辑周固定为周日～周六，「每周起始日」可选周一或周日作为显示页起始日（选周一时一屏为连续 7 天周一～周日，最后一列周日属于下一逻辑周；添加课程时周次直接标注对应日期）；「今天」按钮在当前周/当前日时高亮；周/日视图与所在周会持久化。
+- 移动端采用柔和低饱和莫兰迪粉彩课程色板，周视图考试卡片按课程卡片标准居中对齐。
 - 点击课程弹出详情（地点、教师、周次、时间等），可添加**课程备注**，已备注课程右上角显示小圆点。
 - **课表格子增 / 改 / 删**：长按（手机）或右键（电脑）空白格新增、已有课程打开详情编辑；表单含周次、名称、地点、老师、起止课时，实时冲突检测（含考试），支持「所有周 / 仅本周」删除；同步后本地修改仍保留，设置中可一键清除。
-- 同步考试偶发缺失问题已修复：考试接口在部分后端节点不可用时自动重新登录换节点重试，并兼容「待排考」等不同返回结构。
+- 同步考试接口在部分后端节点不可用时自动重新登录换节点重试，并兼容「待排考」等不同返回结构。
 
-### 寝室用电
-- 按楼栋 + 完整房间码查询缴费大厅电费；完整房间码与「校区 / 楼栋 / 寝室号」双向联动。
-- 每日自动检查一次；低于提醒线时提醒（Windows 应用内弹窗 / Android 系统悬浮通知，点击跳转用电页）。
+### 余额中心（寝室用电 / 校园卡 / 网费）
+- **寝室用电**：按楼栋 + 完整房间码查询缴费大厅电费；完整房间码与「校区 / 楼栋 / 寝室号」双向联动；每日自动检查一次，低于提醒线时提醒（Windows 应用内弹窗 / Android 系统悬浮通知，点击跳转余额中心）。
+- **校园卡余额**：接入一号通校园卡余额查询（兼容中文名字段与 `****` 掩码值处理）。
+- **网费余额**：读取缴费服务大厅网费余额。
+- 移动端首页卡片与详情页统一采用 `w600` 等宽数字排版（电费仅在低电量时标红），仅在查询失败且无读数时展示错误副标题。
 
 ### e码通
 - 校园动态二维码：走原生接口获取二维码并本地渲染（无 WebView 常驻），登录后预热，冷启动点开通常亚秒级显示。
-- 二维码按其有效期自动轮换；轻点/右上角可刷新，失败自动重试，连续失败给出友好提示。
+- 二维码按其有效期自动轮换；轻点 / 右上角可刷新；区分认证失败与临时网络错误，失败自动退避重试并在 Cookie 失效时自动用保存密码重登续期。
 - 二维码仅在其有效期内展示，不保留过期旧码。
 
 ### 邮件
-- 一号通 / Coremail 邮箱只读收件箱：原生列表、原生 MIME 正文（含 GBK 解码）、附件下载到系统下载目录，无 WebView。
+- 一号通 / Coremail 邮箱只读收件箱：原生列表、原生 MIME 正文（含 GBK 解码），本地缓存秒开 + 前台/托盘 3 分钟轮询新邮件系统通知（点击直达邮件页）。
+- 大附件改为流式下载到系统下载目录（Android 10+ 通过后台线程队列写入 `MediaStore.Downloads`），降低内存峰值，无 WebView。
 
-### 校园通知
-- 读取一号通消息中心（type=3）通知，首页通知卡显示未读与最近条目；已读回写服务器。
-- 双端系统通知：Android 通知渠道（含提示音）与后台轮询（约 15 分钟、开机恢复）；Windows 托盘常驻轮询。
+### 校园通知与待办
+- 读取一号通消息中心（type=3）通知，并新增 **「我的待办」** 标签页（展示待办事项与未办结申请）；支持本地缓存秒开、后台静默刷新与已读回写服务器。
+- 双端系统通知：Android 通知渠道（含提示音）与 15 分钟后台轮询（开机自动恢复）；后台轮询 Cookie 使用 **Android Keystore `AES/GCM/NoPadding`** 加密存储并自动迁移历史明文。Windows 托盘常驻轮询。
 
 ### 首页卡片与插件
-- 首页卡片可自由排序/调整尺寸（1×1 / 2×2 / 2×4），布局按账号持久化；插件库可下载/安装/卸载插件。
-- 原生 DSL 插件渲染（不使用 WebView）：新闻、图书馆等插件；内置余额中心（含网费）、通知、邮件、校园网等。
-- 新闻插件支持板块选择、列表与详情；通知开关可按插件分别控制。
+- 首页卡片可自由排序 / 调整尺寸（1×1 / 2×2 / 2×4），布局按账号持久化（含移动端删除内置卡、添加插件卡重启持久化修复）。
+- 插件库进入优先读取缓存 / 随包清单，右上角手动刷新在线目录（固定读取 `master` 分支 `plugins/index.json` 及镜像），仅展示 `enabled=1` 可用插件，已安装但远程下架的插件会标记「已下架」且仅可删除。
+- Windows 端插件库支持多选放置（首页 / 侧栏）与侧栏插件拖拽排序。
+- 原生 DSL 插件渲染（不使用 WebView）：新闻（东大校刊，支持板块筛选、HTML 原生详情与通知开关联动）、图书馆等插件；内置余额中心、通知、邮件、校园网等。
 
-### Windows 校园网
-- 校园网连接插件：读取网关余额与本次连接流量，提供统一身份认证的一键联网。
+### 校园网连接（Windows / Android）
+- 双端原生 SRun / IPGW 统一身份认证一键联网与登出，读取网关网费余额与累计已用流量；首页大尺寸卡片可见时轮询、隐藏后暂停。
+- **Windows**：自动检测有线与 Wi-Fi，兼容 Clash TUN 线路回退；开启应用自启后可启用开机自动联网。
+- **Android**：识别 `NEU` / `NEU-mobile` / `NEU2.4G`，通过系统 Wi-Fi 界面连接并绑定校园 Wi-Fi 原生通道访问 IPGW。
 
 ### Android 桌面小部件
-- 「今日课程」小部件（2×2 / 2×4）：显示当前正在上的课与下一节课，无课时显示「今日课程已上完」；点击进入课表。
+- 「今日课程」小部件（2×2 / 2×4）：显示当前正在上的课与下一节课，无课时显示「今日课程已上完」；点击冷/热启动均跳转课表页。
 
 ### 设置
-- 电脑端设置采用左侧分类（外观 / 课表 / 通知 / 通用）两栏布局；手机端为顶部大类标签切换，分类内容内嵌显示。
-- 主题（浅色 / 深色 / 跟随系统）、每周起始日（周一 / 周日）。
-- 通知：校园通知 / 用电提醒 / 邮件 / 各已安装插件的通知开关。
-- 自动更新（从 GitHub Release 或镜像检查、断点续传下载与校验安装）、显示当前版本。发布步骤见[应用更新发布](docs/updates.md)。
-- 清除课表修改（保留备注），可查看本地修改详情。
-- Windows 专属：任务栏托盘图标、关闭窗口最小化到托盘、开机自启动、开机启动时自动最小化到托盘。
+- **布局**：电脑端左侧分类（外观 / 课表 / 通知 / 通用）两栏布局；手机端顶部大类标签切换，内容内嵌显示。
+- **外观（Android）**：MIUIX 纯净浅色 / OLED 纯黑表面；默认小米蓝强调色（`dynamicColor` 默认关闭），内置 21 种主题色预设与自定义颜色；支持 **Android 12+ 壁纸动态取色**（仅提取强调色，保持纯净中性背景）与 21 种 `FlexSchemeVariant` 调色板风格；通过色板与 `ThemeData` 缓存及单帧同步子树刷新实现无卡顿切换。
+- **外观（Windows）**：主题（浅色 / 深色 / 跟随系统）、内置 Noto Sans SC / 系统默认字体 / 导入 `.ttf`・`.otf` 字体文件，以及四档字号调节。
+- **课表与通知**：每周起始日（周一 / 周日）、查看与清除本地课表修改（保留备注）；校园通知 / 用电提醒 / 邮件 / 各已安装插件的独立通知开关。
+- **自动更新**：直接通过 GitHub Releases API 检查最新正式版（直连失败自动走 `gh-proxy.com` 镜像），支持断点续传、大小与 SHA-256 校验；Android 安装前原生校验包名、版本号递增与签名证书一致；Windows 自动区分安装版与便携版并支持回滚。发布步骤见 [docs/updates.md](docs/updates.md)。
+- **Windows 专属**：任务栏托盘图标、关闭窗口最小化到托盘、开机自启动、开机启动时自动最小化到托盘。
 
 ### Windows 桌面
-- 应用名 **NEUBetterPro**；托盘右键「显示 / 退出」；关闭行为可配置。
+- 应用名 **NEUBetterPro**；托盘右键「显示 / 退出」；关闭行为可配置；退出清理稳定。
 - 任务栏 / 窗口图标、应用图标（山峰·水波品牌图）。
 
 ## 平台
@@ -76,49 +82,55 @@ NEU Better 在不改变学校既有系统的前提下，把分散的校园入口
 
 - Flutter 3.47.9 / Dart 3.13.7
 - Riverpod（状态管理）、Dio + cookie_jar（网络）
-- flutter_secure_storage、Windows DPAPI（本地加密）
+- flex_seed_scheme、material_color_utilities（动态取色与调色板引擎）
+- flutter_secure_storage、Android Keystore AES-GCM、Windows DPAPI（本地加密）
 - webview_flutter（Android）、webview_flutter_windows（Windows WebView2）
 - local_notifier（Windows 通知）
-- win32 / 自写原生通道（托盘、窗口、开机启动、Android 桌面小部件）
+- win32 / 自写原生通道（Windows 托盘/窗口/自启/Wi-Fi，Android 小部件/通知/动态取色/更新安装/附件发布/校园 Wi-Fi）
+- Android Release 构建已启用 R8 代码混淆与资源裁剪（`proguard-rules.pro`）
 
 ## 仓库结构
 
 ```text
 lib/
-  app/            应用壳与主题（app.dart、theme/）
-  core/           与业务无关的基础能力
-    auth/         登录态、凭据、会话、身份
-    crypto/       RSA 加密
-    electricity/  用电领域模型（楼栋编码表）
-    network/      CAS / 教务 / 电费网费 / 身份 / e码通 / 邮件 / 通知 / 新闻 客户端
-    platform/     Windows 窗口通道、开机自启动
-    plugins/      插件模型、注册表、远程目录与原生 DSL 渲染
-    settings/     应用设置与持久化
-    storage/      Windows DPAPI 文件、按账号数据目录
-    update/       自动更新（GitHub Release，断点续传）
+  app/                应用壳与主题（app.dart、theme/、widgets/）
+    theme/            AppColors/AppTheme、AppMotion、DynamicPalette、Windows 字体库
+    widgets/          miuix_widgets、m3_surfaces、shared_axis_switcher 等公共组件
+  core/               与业务无关的基础能力
+    auth/             登录态、凭据、会话、身份
+    crypto/           RSA 加密
+    electricity/      用电领域模型（楼栋编码表）
+    network/          CAS / 教务 / 电费 / 校园卡 / 网费 / 校园网 SRun / 身份 / e码通 / 邮件 / 通知 / 新闻 客户端
+    platform/         Windows 窗口/自启/Wi-Fi 与 Android 校园 Wi-Fi 通道
+    plugins/          插件模型、注册表、摆放持久化、远程目录与原生 DSL 渲染
+    settings/         应用设置与持久化
+    storage/          Windows DPAPI 文件、按账号数据目录与快照缓存
+    update/           自动更新（GitHub Releases API、镜像、断点续传）
   features/
-    auth/         登录页、登录状态机
-    home/         主界面（桌面侧栏 / 手机底部导航 / 首页卡片与插件库）
-    timetable/    课表（周/日视图、同步、增改删、备注、小部件推送）
-    dorm/         寝室用电与网费余额
-    ecode/        e码通（原生二维码）
-    mail/         邮件（Coremail 只读收件箱）
-    notifications/ 校园通知（列表、系统通知、设置）
-    news/         新闻插件（板块、列表、详情）
-    plugins/      插件运行时页面
-    settings/     设置（电脑两栏 / 手机分类标签）
-    landing/      M0 过场
-  main.dart       入口
-android/          Android 平台工程（含小部件、通知原生代码）
-windows/          Windows 平台工程
-docs/             架构与设计文档
-tools/            构建与调试脚本
-test/             Dart / Flutter 测试
+    auth/             登录页、登录状态机
+    home/             主界面（桌面侧栏 / MIUIX 底部导航 / 首页卡片与插件库）
+    timetable/        课表（周/日视图、逻辑周与显示周、同步、增改删、备注、小部件推送）
+    dorm/             余额中心（寝室用电、校园卡余额、网费余额）
+    ecode/            e码通（原生二维码）
+    mail/             邮件（Coremail 只读收件箱、缓存秒开与流式附件）
+    notifications/    校园通知与「我的待办」（列表、缓存、系统通知、设置）
+    news/             新闻插件（板块、列表、详情）
+    plugins/          校园网连接与插件运行时页面
+    settings/         设置（电脑两栏 / 手机分类标签 / 调色板设置）
+    landing/          M0 过场
+  main.dart           入口（Android 并行预热、Edge-to-Edge、Windows 字体与托盘通知初始化）
+android/              Android 平台工程（MainActivity 薄协调器 + DynamicColorBridge / NotificationBridge / UpdateInstallerBridge / AttachmentPublisher / CampusWifiChannel / NotifyPoll / TimetableWidget / UpdateDownload）
+windows/              Windows 平台工程
+installer/            Windows Inno Setup 安装脚本
+docs/                 架构、更新与设计文档
+tools/                构建与调试脚本
+test/                 Dart / Flutter 测试
 ```
 
 ## 文档
 
 - 架构与分层：[docs/architecture.md](docs/architecture.md)
+- 应用更新发布：[docs/updates.md](docs/updates.md)
 - 设计规范：[docs/design/spec.md](docs/design/spec.md)
 
 ## 本地开发
@@ -136,8 +148,8 @@ test/             Dart / Flutter 测试
 ### 构建与检查
 
 ```powershell
-.\tools\flutter.cmd analyze                 # 必须 No issues found
-.\tools\flutter.cmd test                    # 必须全过（当前 199 个）
+.\tools\flutter.cmd analyze                 # 必须 No issues found（中文路径可用 .\.tools\flutter\bin\dart.bat analyze）
+.\tools\flutter.cmd test                    # 必须全过（当前 310 个）
 .\tools\flutter.cmd build windows --release # 产物 build\windows\x64\runner\Release\NEUBetterPro.exe
 .\tools\flutter.cmd build apk --release     # 产物 build\app\outputs\flutter-apk\app-release.apk
 ```
@@ -159,11 +171,14 @@ test/             Dart / Flutter 测试
 - `plugins.json` / `plugin_<id>.json` 已安装插件与注册表
 - `news_read_ids.json` 新闻本地已读
 
-Android 端持久数据写入应用私有 `files` 目录（覆盖安装不丢失）。
+Android 端持久数据写入应用私有 `files` 目录（覆盖安装不丢失，且已关闭 `allowBackup`）；敏感会话与后台通知 Cookie 经 Android Keystore AES-GCM 加密。
 
 ## 设计
 
-默认「A 静蓝」方向：校识蓝为主色，浅色画布 + 白色内容卡，hairline 分隔，朱红只用于考试卡与当前时刻线。完整颜色令牌与组件规范见 [docs/design/spec.md](docs/design/spec.md)。
+- **Windows 桌面端**：默认「A 静蓝」方向——校识蓝为主色，浅色画布 + 白色描边内容卡，hairline 分隔，朱红只用于考试卡与当前时刻线。
+- **Android 移动端**：HyperOS / MIUIX 风格——浅色 `#F7F7F7` 画布 + `#FFFFFF` 无描边卡片，深色 `#000000` OLED 纯黑画布 + `#1C1C1E` 卡片，默认小米蓝强调色（支持 21 种预设与 Android 12+ 壁纸动态取色）。
+
+完整颜色令牌与桌面组件规范见 [docs/design/spec.md](docs/design/spec.md)。
 
 ## 许可证
 

@@ -29,32 +29,34 @@ class ThemePaletteSection extends StatelessWidget {
     final isCustom = isCustomThemeColor(controller.themeColorValue);
 
     final dynamicSubtitle = effectiveDynamic
-        ? '已启用 · 跟随系统壁纸主题色'
+        ? '已启用 · 提取壁纸强调色（保持 MIUIX 纯净背景）'
         : (dynamicEnabled && !supported
               ? '当前设备不支持动态取色，已回退内置调色板'
-              : '跟随系统壁纸自动生成 Material You 配色');
+              : '跟随系统壁纸提取强调色（保持 MIUIX 纯净背景）');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(Icons.color_lens_outlined, size: 13, color: AppColors.muted),
-            const SizedBox(width: 6),
-            Text(
-              '调色板',
-              style: TextStyle(
-                color: AppColors.muted,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.0,
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Row(
+            children: [
+              Icon(Icons.color_lens_outlined, size: 13.5, color: AppColors.muted),
+              const SizedBox(width: 6),
+              Text(
+                '调色板',
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         M3SurfaceCard(
-          radius: 16,
+          radius: 18,
           child: Column(
             children: [
               _PaletteActionRow(
@@ -67,7 +69,12 @@ class ThemePaletteSection extends StatelessWidget {
                 ),
                 onTap: () => _handleDynamicToggle(context, !dynamicEnabled),
               ),
-              Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6)),
+              Divider(
+                height: 0.6,
+                thickness: 0.6,
+                indent: 52,
+                color: AppColors.lineSoft,
+              ),
               _PaletteActionRow(
                 icon: Icons.palette_outlined,
                 title: '调色板风格',
@@ -118,60 +125,62 @@ class ThemePaletteSection extends StatelessWidget {
           ),
         ),
         AnimatedSize(
-          duration: AppMotion.medium2,
+          duration: AppMotion.short4,
           curve: AppMotion.emphasizedDecelerate,
           alignment: Alignment.topCenter,
           child: effectiveDynamic
               ? const SizedBox.shrink()
               : Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: M3SurfaceCard(
-                    radius: 16,
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '主题色',
-                          style: TextStyle(
-                            color: scheme.onSurface,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                  child: RepaintBoundary(
+                    child: M3SurfaceCard(
+                      radius: 18,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '主题色',
+                            style: TextStyle(
+                              color: scheme.onSurface,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 14),
-                        Center(
-                          child: Wrap(
-                            spacing: 14,
-                            runSpacing: 14,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              _SwatchItem(
-                                label: '自定义',
-                                selected: isCustom,
-                                colorScheme: buildSeedColorScheme(
-                                  activeSeed,
-                                  controller.paletteVariant,
-                                  brightness,
-                                ),
-                                onTap: () =>
-                                    _showCustomColorDialog(context, activeSeed),
-                              ),
-                              for (var i = 0; i < kThemeColorPresets.length; i++)
+                          const SizedBox(height: 14),
+                          Center(
+                            child: Wrap(
+                              spacing: 14,
+                              runSpacing: 14,
+                              alignment: WrapAlignment.center,
+                              children: [
                                 _SwatchItem(
-                                  label: kThemeColorPresets[i].label,
-                                  selected: controller.themeColorValue == i,
+                                  label: '自定义',
+                                  selected: isCustom,
                                   colorScheme: buildSeedColorScheme(
-                                    kThemeColorPresets[i].color,
+                                    activeSeed,
                                     controller.paletteVariant,
                                     brightness,
                                   ),
-                                  onTap: () => controller.setThemeColorValue(i),
+                                  onTap: () =>
+                                      _showCustomColorDialog(context, activeSeed),
                                 ),
-                            ],
+                                for (var i = 0; i < kThemeColorPresets.length; i++)
+                                  _SwatchItem(
+                                    label: kThemeColorPresets[i].label,
+                                    selected: controller.themeColorValue == i,
+                                    colorScheme: buildSeedColorScheme(
+                                      kThemeColorPresets[i].color,
+                                      controller.paletteVariant,
+                                      brightness,
+                                    ),
+                                    onTap: () => controller.setThemeColorValue(i),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

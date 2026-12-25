@@ -1097,7 +1097,6 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   /// 第二行把周切换 / 今天 / 周-日视图切换压到同一行。
   Widget _buildCompactHeader(BuildContext context) {
     if (!AppColors.isDesktop) {
-      final scheme = Theme.of(context).colorScheme;
       final now = DateTime.now();
       final isTodayView = _weekView
           ? _week == _nowWeek
@@ -1108,57 +1107,79 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _data.termName.trim().isEmpty
-                      ? const SizedBox.shrink()
-                      : Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _data.termName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: scheme.onSurfaceVariant,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '课表',
+                      style: TextStyle(
+                        color: AppColors.ink,
+                        fontSize: 26,
+                        height: 1.15,
+                        letterSpacing: -0.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (_data.termName.trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        _data.termName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
               M3Pressable(
-                child: FilledButton.tonalIcon(
-                  onPressed: _syncTimetable,
-                  icon: const Icon(Icons.sync_rounded, size: 17),
-                  label: const Text('同步'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: const StadiumBorder(),
-                    textStyle: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                child: Material(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _syncTimetable,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.sync_rounded,
+                            size: 16,
+                            color: AppColors.campusBlue,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '同步',
+                            style: TextStyle(
+                              color: AppColors.campusBlue,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               _WeekStepper(
@@ -1167,22 +1188,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                 onChanged: _changeWeek,
                 dense: true,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Material(
-                color: isTodayView
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainerLow,
-                shape: StadiumBorder(
-                  side: BorderSide(
-                    color: isTodayView
-                        ? Colors.transparent
-                        : scheme.outlineVariant,
-                  ),
-                ),
+                color: isTodayView ? AppColors.blueWash : AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: _goToday,
-                  customBorder: const StadiumBorder(),
                   child: SizedBox(
                     height: 36,
                     child: Padding(
@@ -1192,9 +1204,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                           '今天',
                           style: TextStyle(
                             color: isTodayView
-                                ? scheme.onPrimaryContainer
-                                : scheme.onSurface,
-                            fontSize: 11.5,
+                                ? AppColors.campusBlue
+                                : AppColors.ink,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),

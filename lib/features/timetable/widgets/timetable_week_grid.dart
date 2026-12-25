@@ -57,15 +57,12 @@ class _WeekGrid extends StatelessWidget {
         date.month == now.month &&
         date.day == now.day;
     final isM3 = !AppColors.isDesktop;
-    final scheme = Theme.of(context).colorScheme;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: isM3 ? scheme.surfaceContainerLowest : AppColors.surface,
-        border: Border.all(
-          color: isM3 ? scheme.outlineVariant : AppColors.line,
-        ),
-        borderRadius: BorderRadius.circular(isM3 ? 16 : 8),
+        color: AppColors.surface,
+        border: isM3 ? null : Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(isM3 ? 20 : 8),
       ),
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
@@ -228,7 +225,9 @@ class _BreakBand extends StatelessWidget {
       decoration: BoxDecoration(
         color: bandColor,
         border: Border.symmetric(
-          horizontal: BorderSide(color: AppColors.line.withValues(alpha: 0.6)),
+          horizontal: AppColors.isDesktop
+              ? BorderSide(color: AppColors.line.withValues(alpha: 0.6))
+              : BorderSide(color: AppColors.lineSoft, width: 0.5),
         ),
       ),
       alignment: Alignment.center,
@@ -267,7 +266,11 @@ class _DayHeader extends StatelessWidget {
                 alpha: AppColors.isDark ? 0.14 : 0.08,
               )
             : null,
-        border: Border(left: BorderSide(color: AppColors.line)),
+        border: Border(
+          left: AppColors.isDesktop
+              ? BorderSide(color: AppColors.line)
+              : BorderSide(color: AppColors.lineSoft, width: 0.5),
+        ),
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -362,10 +365,16 @@ class _DayColumn extends StatelessWidget {
       decoration: BoxDecoration(
         color: isToday
             ? AppColors.campusBlue.withValues(
-                alpha: AppColors.isDark ? 0.18 : 0.10,
+                alpha: AppColors.isDark
+                    ? 0.18
+                    : (AppColors.isDesktop ? 0.10 : 0.08),
               )
             : null,
-        border: Border(left: BorderSide(color: AppColors.line)),
+        border: Border(
+          left: AppColors.isDesktop
+              ? BorderSide(color: AppColors.line)
+              : BorderSide(color: AppColors.lineSoft, width: 0.5),
+        ),
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -467,7 +476,8 @@ class _DayColumn extends StatelessWidget {
     );
     final top = _slotTopFor(slotHeight, startPeriod) + 3;
     final cardHeight =
-        _slotSpanHeightFor(slotHeight, startPeriod, endPeriod) - 6;
+        _slotSpanHeightFor(slotHeight, startPeriod, endPeriod) -
+        (dense ? 4 : 6);
     var safeTop = top;
     if (safeTop < 4) safeTop = 4;
     if (safeTop + cardHeight > gridHeight) {
@@ -475,12 +485,13 @@ class _DayColumn extends StatelessWidget {
     }
     return Positioned(
       top: safeTop,
-      left: 4,
-      right: 4,
+      left: dense ? 2 : 4,
+      right: dense ? 2 : 4,
       height: cardHeight,
       child: _ExamCard(
         exam: exam,
         compact: true,
+        dense: dense,
         onTap: onOpenExam == null ? null : () => onOpenExam!(exam),
       ),
     );
@@ -527,14 +538,9 @@ class _CourseCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: tint,
               borderRadius: BorderRadius.circular(dense ? 10 : 8),
-              // 手机端（dense）去掉左侧 3px 深色竖条，改用与底色同系的极淡
-              // 1px 描边；桌面端保持原有的深色左边条。
+              // 手机端（dense）去掉左侧 3px 深色竖条与外描边；桌面端保持深色左边条。
               border: dense
-                  ? Border.all(
-                      color: inkColor.withValues(
-                        alpha: AppColors.isDark ? 0.16 : 0.10,
-                      ),
-                    )
+                  ? null
                   : Border(left: BorderSide(color: inkColor, width: 3)),
             ),
             // 课名 / 地点 / 教师都【完整显示】：不再用省略号，允许换行；

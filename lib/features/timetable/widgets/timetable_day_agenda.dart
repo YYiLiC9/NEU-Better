@@ -77,7 +77,7 @@ class _DayAgendaState extends State<_DayAgenda> {
         if (sessions.isEmpty && exams.isEmpty)
           isM3
               ? M3SurfaceCard(
-                  radius: 16,
+                  radius: 18,
                   padding: const EdgeInsets.symmetric(vertical: 46),
                   child: Center(
                     child: Column(
@@ -211,25 +211,16 @@ class _DayChip extends StatelessWidget {
             duration: AppMotion.short4,
             curve: AppMotion.emphasized,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: ShapeDecoration(
-              color: active
-                  ? scheme.primaryContainer
-                  : scheme.surfaceContainerLow,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: active ? Colors.transparent : scheme.outlineVariant,
-                ),
-              ),
+            decoration: BoxDecoration(
+              color: active ? scheme.primary : scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
               children: [
                 Text(
                   label,
                   style: TextStyle(
-                    color: active
-                        ? scheme.onPrimaryContainer
-                        : scheme.onSurface,
+                    color: active ? scheme.onPrimary : scheme.onSurface,
                     fontSize: 12,
                     fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   ),
@@ -240,7 +231,7 @@ class _DayChip extends StatelessWidget {
                     _dateLabel(date!),
                     style: TextStyle(
                       color: active
-                          ? scheme.onPrimaryContainer.withValues(alpha: 0.85)
+                          ? scheme.onPrimary.withValues(alpha: 0.85)
                           : scheme.onSurfaceVariant,
                       fontSize: 10,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -312,7 +303,7 @@ class _AgendaCard extends StatelessWidget {
     final (_, inkColor) = AppColors.pigmentFor(session.name);
     final card = !AppColors.isDesktop
         ? M3SurfaceCard(
-            radius: 16,
+            radius: 18,
             onTap: onTap,
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             child: Row(

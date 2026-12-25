@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_motion.dart';
 
-/// Material Design 3 移动端色调卡片：无投影，以 surfaceContainerLow 与描边区分层级。
+/// HyperOS / MIUIX 无描边卡片：以纯净白/深灰面区分于 #F7F7F7 / #000000 画布。
 class M3SurfaceCard extends StatelessWidget {
   const M3SurfaceCard({
     super.key,
     required this.child,
-    this.radius = 16,
+    this.radius = 18,
     this.padding,
     this.color,
     this.borderColor,
@@ -26,9 +26,9 @@ class M3SurfaceCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
-      side: BorderSide(
-        color: borderColor ?? scheme.outlineVariant.withValues(alpha: 0.65),
-      ),
+      side: borderColor == null
+          ? BorderSide.none
+          : BorderSide(color: borderColor!, width: 0.6),
     );
     final body = padding != null
         ? Padding(padding: padding!, child: child)
@@ -45,7 +45,7 @@ class M3SurfaceCard extends StatelessWidget {
   }
 }
 
-/// Material Design 3 移动端胶囊分段切换器。
+/// HyperOS / MIUIX 分段切换器：无描边浅灰凹槽轨道 + 悬浮白/深灰选中块。
 class M3SegmentedPill<T> extends StatelessWidget {
   const M3SegmentedPill({
     super.key,
@@ -65,12 +65,16 @@ class M3SegmentedPill<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isDark = scheme.brightness == Brightness.dark;
+    final trackRadius = compact ? 10.0 : 12.0;
+    final thumbRadius = compact ? 8.0 : 9.5;
+    final thumbColor = isDark ? const Color(0xFF3A3A3E) : Colors.white;
     return Container(
       height: height,
       padding: EdgeInsets.all(compact ? 2 : 3),
-      decoration: ShapeDecoration(
-        color: scheme.surfaceContainerLowest,
-        shape: StadiumBorder(side: BorderSide(color: scheme.outline)),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(trackRadius),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -84,19 +88,26 @@ class M3SegmentedPill<T> extends StatelessWidget {
                 curve: AppMotion.emphasized,
                 alignment: Alignment.center,
                 padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
-                decoration: ShapeDecoration(
-                  color: option == value
-                      ? scheme.secondaryContainer
-                      : Colors.transparent,
-                  shape: const StadiumBorder(),
+                decoration: BoxDecoration(
+                  color: option == value ? thumbColor : Colors.transparent,
+                  borderRadius: BorderRadius.circular(thumbRadius),
+                  boxShadow: option == value && !isDark
+                      ? const [
+                          BoxShadow(
+                            color: Color(0x14000000),
+                            blurRadius: 5,
+                            offset: Offset(0, 1),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Text(
                   label,
                   style: TextStyle(
                     color: option == value
-                        ? scheme.onSecondaryContainer
+                        ? scheme.onSurface
                         : scheme.onSurfaceVariant,
-                    fontSize: compact ? 11 : 12.5,
+                    fontSize: compact ? 11.5 : 12.5,
                     fontWeight: option == value
                         ? FontWeight.w600
                         : FontWeight.w500,
@@ -110,7 +121,7 @@ class M3SegmentedPill<T> extends StatelessWidget {
   }
 }
 
-/// Material Design 3 移动端色调图标徽章。
+/// HyperOS / MIUIX 柔和圆角矩形图标徽章。
 class M3IconBadge extends StatelessWidget {
   const M3IconBadge({
     super.key,
@@ -130,22 +141,18 @@ class M3IconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = color == null
-        ? scheme.primaryContainer
-        : color!.withValues(alpha: isDark ? 0.24 : 0.14);
-    final fg = color ?? scheme.onPrimaryContainer;
+    final isDark = scheme.brightness == Brightness.dark;
+    final tint = color ?? scheme.primary;
+    final bg = tint.withValues(alpha: isDark ? 0.20 : 0.11);
     return Container(
       width: size,
       height: size,
-      decoration: ShapeDecoration(
+      decoration: BoxDecoration(
         color: bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radius),
-        ),
+        borderRadius: BorderRadius.circular(radius),
       ),
       alignment: Alignment.center,
-      child: Icon(icon, size: iconSize, color: fg),
+      child: Icon(icon, size: iconSize, color: tint),
     );
   }
 }

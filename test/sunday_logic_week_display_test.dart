@@ -214,8 +214,8 @@ void main() {
       expect(find.text(dateLabel), findsOneWidget);
 
       final lastColX = tester.getCenter(find.text(dateLabel)).dx;
-      final topLeft = tester.getTopLeft(find.text('W2周日课'));
-      final blankSpot = Offset(lastColX, topLeft.dy + 180);
+      final period6Y = tester.getCenter(find.text('6')).dy;
+      final blankSpot = Offset(lastColX, period6Y);
       await tester.longPressAt(blankSpot);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

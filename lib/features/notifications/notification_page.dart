@@ -526,7 +526,7 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
             ),
           ],
         ),
-        Divider(height: 1, color: AppColors.line),
+        if (AppColors.isDesktop) Divider(height: 1, color: AppColors.line),
         Expanded(child: body),
       ],
     );
@@ -589,7 +589,7 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
         24 + MediaQuery.paddingOf(context).bottom,
       ),
       itemCount: _items.length + (_loadingMore ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 4),
+      separatorBuilder: (_, _) => SizedBox(height: AppColors.isDesktop ? 4 : 8),
       itemBuilder: (context, index) {
         if (index >= _items.length) {
           return const Padding(
@@ -653,7 +653,7 @@ class _NotificationPageState extends ConsumerState<NotificationPage> {
         24 + MediaQuery.paddingOf(context).bottom,
       ),
       itemCount: _todos.length + (_todoLoadingMore ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: 4),
+      separatorBuilder: (_, _) => SizedBox(height: AppColors.isDesktop ? 4 : 8),
       itemBuilder: (context, index) {
         if (index >= _todos.length) {
           return const Padding(
@@ -690,18 +690,22 @@ class _NotificationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = AppColors.isDesktop;
+    final radius = isDesktop ? 16.0 : 18.0;
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(radius),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(radius),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.lineSoft),
-          ),
+          padding: EdgeInsets.fromLTRB(isDesktop ? 15 : 16, 14, isDesktop ? 15 : 16, 14),
+          decoration: isDesktop
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  border: Border.all(color: AppColors.lineSoft),
+                )
+              : null,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
