@@ -85,12 +85,12 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     await checkForUpdates(ctx);
   }
 
-  /// 后台下载完成且在应用前台时弹「立即更新 / 下次重启更新」。
+  /// 更新包就绪且需要自动安装/提示安装时统一处理。
   void _onUpdateChanged() {
     unawaited(_handleReadyUpdate());
   }
 
-  Future<void> _handleReadyUpdate({bool afterPermission = false}) async {
+  Future<void> _handleReadyUpdate() async {
     if (!mounted ||
         !_updates.ready ||
         _updates.downloading ||
@@ -103,9 +103,9 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     if (ctx == null || !ctx.mounted) return;
     _handlingReady = true;
     try {
-      if (Platform.isAndroid && (afterPermission || _updates.automaticReady)) {
+      if (Platform.isAndroid && _updates.automaticReady) {
         _updates.promptedReady = true;
-        await installUpdate(ctx, automatic: !afterPermission);
+        await installUpdate(ctx, automatic: true);
       } else if (Platform.isWindows &&
           _updates.background &&
           !_updates.promptedReady) {
@@ -118,9 +118,8 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
 
   Future<void> _resumeUpdate() async {
     try {
-      final afterPermission = await _updates.shouldInstallAfterPermission();
       await _updates.refreshAndroid();
-      await _handleReadyUpdate(afterPermission: afterPermission);
+      await _handleReadyUpdate();
     } catch (error) {
       debugPrint('[update] resume failed: $error');
     }

@@ -463,7 +463,12 @@ class MainActivity : FlutterActivity() {
                         result.success("not_foreground")
                     } else {
                         val status = installApk(file)
-                        if (status == "ok") AndroidUpdate.dismissNotification(this)
+                        if (status == "ok") {
+                            AndroidUpdate.markInstallLaunched(this)
+                            AndroidUpdate.dismissNotification(this)
+                        } else {
+                            AndroidUpdate.deferInstall(this, automatic)
+                        }
                         result.success(status)
                     }
                 } catch (error: Exception) {

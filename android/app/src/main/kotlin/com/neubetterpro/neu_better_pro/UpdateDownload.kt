@@ -69,9 +69,15 @@ internal data class UpdateDownload(
         @Suppress("DEPRECATION")
         val archive = manager.getPackageArchiveInfo(file.path, flags)
             ?: error("无法读取 APK")
-        require(archive.packageName == installed.packageName &&
-            archive.buildNumber() == build && archive.buildNumber() > installed.buildNumber()) {
-            "安装包的应用标识或版本不兼容"
+        require(archive.packageName == installed.packageName) { "安装包应用标识不匹配" }
+        require(archive.buildNumber() > installed.buildNumber()) {
+            "安装包版本号(${archive.buildNumber()})不高于当前版本(${installed.buildNumber()})"
+        }
+        if (build > 0) {
+            require(archive.buildNumber() == build) { "安装包构建号(${archive.buildNumber()})与预期($build)不一致" }
+        }
+        require(archive.versionName == version) {
+            "安装包版本名(${archive.versionName})与目标版本($version)不一致"
         }
         val installedSigners = installed.signers()
         require(installedSigners.isNotEmpty() && archive.signers() == installedSigners) {
@@ -96,11 +102,13 @@ internal data class UpdateDownload(
                 json.getString("version"), json.getLong("build"), json.getLong("size"),
                 json.getString("sha256"), List(sources.length(), sources::getString),
             ).also {
-                require(it.version.matches(Regex("\\d+\\.\\d+\\.\\d+")))
-                require(it.build > 0 && it.size > 0 && it.sha256.matches(Regex("[0-9a-f]{64}")))
+                require(it.version.matches(Regex("\\d+\\.\\d+\\.\\d+"))) { "更新版本号格式不正确：${it.version}" }
+                require(it.build >= 0 && it.size > 0 && it.sha256.matches(Regex("[0-9a-f]{64}"))) {
+                    "更新包信息不完整（大小或哈希无效）"
+                }
                 require(it.sources.isNotEmpty() && it.sources.all { source ->
                     URL(source).protocol == "https"
-                })
+                }) { "更新下载地址无效（必须使用 HTTPS）" }
             }
         }
     }
@@ -115,30 +123,39 @@ internal object AndroidUpdate {
     private fun store(context: Context) =
         context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
 
+    private val lock = Any()
+
     fun task(context: Context) = store(context).getString("task", null)?.let {
         runCatching { UpdateDownload.read(it) }.getOrNull()
     }
 
     fun start(context: Context, job: UpdateDownload, automatic: Boolean) {
-        if (!active.compareAndSet(false, true)) return
-        val previous = task(context)
-        try {
-            if (previous != null && previous.sha256 != job.sha256) {
-                previous.apk(context).delete()
-                previous.partial(context).delete()
-                File(previous.directory(context), "resume.json").delete()
+        synchronized(lock) {
+            val current = task(context)
+            val prefs = store(context)
+            if (active.get() && prefs.getString("state", null) == "downloading") {
+                if (current?.sha256 == job.sha256) return
+                throw IllegalStateException("已有其他版本的更新正在下载，请稍候")
             }
-            check(store(context).edit().putString("task", job.encode())
-                .putString("state", "downloading").remove("error")
-                .putString("notificationToken", UUID.randomUUID().toString())
-                .putBoolean("auto", automatic).commit())
-            ContextCompat.startForegroundService(
-                context, Intent(context, UpdateDownloadService::class.java),
-            )
-        } catch (error: Exception) {
-            active.set(false)
-            finish(context, error.message ?: "无法启动后台下载")
-            throw error
+            try {
+                if (current != null && current.sha256 != job.sha256) {
+                    current.apk(context).delete()
+                    current.partial(context).delete()
+                    File(current.directory(context), "resume.json").delete()
+                }
+                check(prefs.edit().putString("task", job.encode())
+                    .putString("state", "downloading").remove("error")
+                    .putString("notificationToken", UUID.randomUUID().toString())
+                    .putBoolean("auto", automatic).commit())
+                active.set(true)
+                ContextCompat.startForegroundService(
+                    context, Intent(context, UpdateDownloadService::class.java),
+                )
+            } catch (error: Exception) {
+                active.set(false)
+                finish(context, error.message ?: "无法启动后台下载")
+                throw error
+            }
         }
     }
 
@@ -167,10 +184,20 @@ internal object AndroidUpdate {
 
     fun claimInstall(context: Context, automatic: Boolean): UpdateDownload? {
         val store = store(context)
-        if (store.getString("state", null) != "ready" ||
-            (automatic && !store.getBoolean("auto", false))) return null
-        check(store.edit().putBoolean("auto", false).commit())
+        if (store.getString("state", null) != "ready") return null
+        if (automatic) {
+            if (!store.getBoolean("auto", false)) return null
+            val last = store.getLong("lastAutoInstallAt", 0L)
+            if (System.currentTimeMillis() - last < 60_000L) return null
+        }
         return task(context)
+    }
+
+    fun markInstallLaunched(context: Context) {
+        store(context).edit()
+            .putBoolean("auto", false)
+            .putLong("lastAutoInstallAt", System.currentTimeMillis())
+            .commit()
     }
 
     fun dismissNotification(context: Context) {
@@ -178,7 +205,7 @@ internal object AndroidUpdate {
     }
 
     fun deferInstall(context: Context, automatic: Boolean) {
-        if (automatic) store(context).edit().putBoolean("auto", true).commit()
+        store(context).edit().putBoolean("auto", true).commit()
     }
 
     fun notificationToken(context: Context) = store(context).getString("notificationToken", null)
@@ -196,13 +223,14 @@ internal object AndroidUpdate {
 
 class UpdateDownloadService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
-    private val running = AtomicBoolean(false)
+    @Volatile private var busy = false
     private var lastProgress = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!running.compareAndSet(false, true)) return START_REDELIVER_INTENT
+        if (busy) return START_REDELIVER_INTENT
+        busy = true
         val job = AndroidUpdate.task(this)
         createChannel()
         val initial = notification("正在下载更新", job?.version, 0)
@@ -212,6 +240,8 @@ class UpdateDownloadService : Service() {
             startForeground(AndroidUpdate.NOTIFICATION_ID, initial)
         }
         if (job == null) {
+            busy = false
+            AndroidUpdate.active.set(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -220,6 +250,8 @@ class UpdateDownloadService : Service() {
             val error = runCatching { download(job) }.exceptionOrNull()
             if (!Thread.currentThread().isInterrupted) {
                 AndroidUpdate.finish(this, error?.message)
+                AndroidUpdate.active.set(false)
+                busy = false
                 detachNotification()
                 post(notification(
                     if (error == null) "下载完成，点击安装" else "更新下载未完成，点击查看",
@@ -228,12 +260,17 @@ class UpdateDownloadService : Service() {
                     offerInstall = error == null,
                 ))
                 stopSelf()
+            } else {
+                AndroidUpdate.active.set(false)
+                busy = false
             }
         }
         return START_REDELIVER_INTENT
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        AndroidUpdate.active.set(false)
+        busy = false
         executor.shutdownNow()
         AndroidUpdate.finish(this, "下载已暂停，可在应用内重试")
         stopSelf()
@@ -296,36 +333,30 @@ class UpdateDownloadService : Service() {
             apk.delete()
         }
         val partial = job.partial(this)
-        val resume = File(directory, "resume.json")
         var failure: Exception? = null
         for (source in job.sources) {
             try {
-                if (partial.length() != job.size) downloadFrom(job, source, partial, resume)
-                // Use the APK extension for Android archive and signing metadata.
+                if (partial.length() > job.size) partial.delete()
+                if (partial.length() < job.size) downloadFrom(job, source, partial)
                 check(partial.renameTo(apk)) { "无法保存更新包" }
                 try {
                     job.validate(this, apk)
                 } catch (error: Exception) {
                     apk.delete()
-                    resume.delete()
                     throw error
                 }
-                resume.delete()
                 return
             } catch (error: Exception) {
                 if (Thread.currentThread().isInterrupted) throw error
+                if (partial.length() >= job.size) partial.delete()
                 failure = error
             }
         }
         throw failure ?: IOException("没有可用下载源")
     }
 
-    private fun downloadFrom(job: UpdateDownload, source: String, partial: File, resume: File) {
-        val record = runCatching { JSONObject(resume.readText()) }.getOrNull()
-        val etag = record?.takeIf {
-            it.optString("source") == source && it.optString("sha256") == job.sha256
-        }?.optString("etag")?.takeIf { it.isNotEmpty() && !it.startsWith("W/") }
-        var offset = if (etag != null) partial.length() else 0L
+    private fun downloadFrom(job: UpdateDownload, source: String, partial: File) {
+        var offset = partial.length()
         repeat(2) {
             val conn = URL(source).openConnection() as HttpURLConnection
             try {
@@ -334,18 +365,14 @@ class UpdateDownloadService : Service() {
                 conn.setRequestProperty("Accept-Encoding", "identity")
                 if (offset > 0) {
                     conn.setRequestProperty("Range", "bytes=$offset-")
-                    conn.setRequestProperty("If-Range", etag)
                 }
                 val code = conn.responseCode
                 require(conn.url.protocol == "https") { "不支持的下载重定向" }
-                val responseTag = conn.getHeaderField("ETag")
                 if (code == 416 || (code == 206 && (offset == 0L ||
-                        responseTag != etag ||
                         conn.getHeaderField("Content-Range") != "bytes $offset-${job.size - 1}/${job.size}"))) {
                     if (offset == 0L) error("服务器返回错误的下载范围")
                     offset = 0
                     partial.delete()
-                    resume.delete()
                     return@repeat
                 }
                 if (code == 200) offset = 0
@@ -354,10 +381,6 @@ class UpdateDownloadService : Service() {
                 require(length == null || length == job.size - offset) { "更新包大小不匹配" }
                 conn.inputStream.use { input ->
                     FileOutputStream(partial, offset > 0).use { output ->
-                        if (responseTag != null && !responseTag.startsWith("W/")) {
-                            resume.writeText(JSONObject().put("source", source)
-                                .put("sha256", job.sha256).put("etag", responseTag).toString())
-                        } else resume.delete()
                         val buffer = ByteArray(128 * 1024)
                         var received = offset
                         while (true) {
