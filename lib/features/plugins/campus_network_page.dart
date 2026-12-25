@@ -436,9 +436,9 @@ class _Metric extends StatelessWidget {
           value,
           style: TextStyle(
             fontSize: 20,
-            fontWeight: FontWeight.w700,
+            fontWeight: AppColors.isDesktop ? FontWeight.w700 : FontWeight.w600,
             color: AppColors.ink,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],

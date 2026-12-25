@@ -48,30 +48,53 @@ class _CampusNetworkDetails extends ConsumerWidget {
       ('网费余额', formatCampusBalance(network.balance)),
       ('网关已用', formatCampusTraffic(network.sumBytes)),
     ];
-    final labelStyle = TextStyle(fontSize: 10, color: AppColors.muted);
+    final labelStyle = TextStyle(
+      fontSize: 12,
+      height: 1.2,
+      fontWeight: FontWeight.w500,
+      color: AppColors.muted,
+    );
     final valueStyle = TextStyle(
-      fontSize: wide ? 14 : 11,
+      fontSize: wide ? 16 : 13.5,
+      height: 1.15,
       fontWeight: FontWeight.w600,
       color: AppColors.ink,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          network.statusLabel,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: labelStyle.copyWith(
-            color: online ? AppColors.campusBlue : AppColors.muted,
+    if (!online) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            network.statusLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: labelStyle,
           ),
-        ),
-        const SizedBox(height: 6),
-        if (!online)
-          Text(campusGatewayUsageHint, style: labelStyle)
-        else if (wide)
+          const SizedBox(height: 6),
+          Text(
+            campusGatewayUsageHint,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, color: AppColors.faint),
+          ),
+        ],
+      );
+    }
+
+    if (wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            network.statusLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: labelStyle.copyWith(color: AppColors.campusBlue),
+          ),
+          const Spacer(),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -81,24 +104,72 @@ class _CampusNetworkDetails extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(label, style: labelStyle),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(value, style: valueStyle),
                     ],
                   ),
                 ),
             ],
-          )
-        else
-          for (final (label, value) in metrics)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 1),
-              child: Row(
-                children: [
-                  Expanded(child: Text(label, style: labelStyle)),
-                  Text(value, style: valueStyle),
-                ],
-              ),
+          ),
+          const Spacer(),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          network.statusLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+            color: AppColors.campusBlue,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    metrics[0].$1,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: labelStyle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(metrics[0].$2, maxLines: 1, style: valueStyle),
+              ],
             ),
+          ),
+        ),
+        Divider(height: 0.6, thickness: 0.6, color: AppColors.lineSoft),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    metrics[1].$1,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: labelStyle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(metrics[1].$2, maxLines: 1, style: valueStyle),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

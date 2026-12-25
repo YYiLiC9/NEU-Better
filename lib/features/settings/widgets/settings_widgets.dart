@@ -9,21 +9,23 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final isDesktop = AppColors.isDesktop;
+    final row = Row(
       children: [
-        Icon(icon, size: 13, color: AppColors.muted),
+        Icon(icon, size: isDesktop ? 13 : 13.5, color: AppColors.muted),
         const SizedBox(width: 6),
         Text(
           label,
           style: TextStyle(
             color: AppColors.muted,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.0,
+            fontSize: isDesktop ? 11 : 13,
+            fontWeight: isDesktop ? FontWeight.w700 : FontWeight.w600,
+            letterSpacing: isDesktop ? 1.0 : null,
           ),
         ),
       ],
     );
+    return isDesktop ? row : Padding(padding: const EdgeInsets.only(left: 4), child: row);
   }
 }
 
@@ -90,9 +92,7 @@ class _ThemeOption extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
             color: isM3
-                ? (selected
-                      ? scheme.secondaryContainer
-                      : scheme.surfaceContainerLowest)
+                ? (selected ? AppColors.blueWash : AppColors.surfaceAlt)
                 : (selected
                       ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
                       : AppColors.surface),
@@ -100,8 +100,8 @@ class _ThemeOption extends StatelessWidget {
             border: Border.all(
               color: selected
                   ? accent
-                  : (isM3 ? scheme.outlineVariant : AppColors.lineSoft),
-              width: 1.4,
+                  : (isM3 ? Colors.transparent : AppColors.lineSoft),
+              width: isM3 ? 1.5 : 1.4,
             ),
           ),
           child: Column(
@@ -234,10 +234,8 @@ class _WeekStartSelector extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: !AppColors.isDesktop
                         ? (value == options[index].$1
-                              ? Theme.of(context).colorScheme.secondaryContainer
-                              : Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerLowest)
+                              ? AppColors.blueWash
+                              : AppColors.surfaceAlt)
                         : (value == options[index].$1
                               ? accent.withValues(
                                   alpha: AppColors.isDark ? 0.18 : 0.08,
@@ -250,9 +248,9 @@ class _WeekStartSelector extends StatelessWidget {
                       color: value == options[index].$1
                           ? accent
                           : (!AppColors.isDesktop
-                                ? Theme.of(context).colorScheme.outlineVariant
+                                ? Colors.transparent
                                 : AppColors.lineSoft),
-                      width: 1.4,
+                      width: !AppColors.isDesktop ? 1.5 : 1.4,
                     ),
                   ),
                   child: Text(
@@ -403,11 +401,13 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
         const _SectionLabel(icon: Icons.edit_note_rounded, label: '课表修改'),
         const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+          padding: AppColors.isDesktop
+              ? const EdgeInsets.fromLTRB(14, 12, 14, 8)
+              : const EdgeInsets.fromLTRB(16, 14, 16, 8),
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadii.card),
-            border: Border.all(color: AppColors.line),
+            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,13 +804,17 @@ class _SettingsGroupCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionLabel(icon: icon, label: title),
-        const SizedBox(height: 10),
+        SizedBox(height: AppColors.isDesktop ? 10 : 8),
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          padding: AppColors.isDesktop
+              ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
+              : const EdgeInsets.fromLTRB(14, 4, 14, 4),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.line),
+            borderRadius: BorderRadius.circular(
+              AppColors.isDesktop ? 16 : AppRadii.card,
+            ),
+            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
           ),
           child: child,
         ),

@@ -24,93 +24,32 @@ class NewsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = size == HomeCardSize.s1x1;
-    final wrapped = Stack(
-      children: [
-        Positioned.fill(
-          child: Padding(
-            padding: EdgeInsets.all(compact ? 8 : 14),
-            child: compact
-                ? _buildCompact()
-                : _buildDetailedBody(size == HomeCardSize.s2x4),
-          ),
+    if (size == HomeCardSize.s1x1) {
+      return HomeCardSurface(
+        onTap: onOpen,
+        child: const Padding(
+          padding: EdgeInsets.all(10),
+          child: HomeCompactCardBody(glyphText: '闻', title: '新闻'),
         ),
-        if (!compact && unread > 0)
-          Positioned(
-            top: 8,
-            right: 8,
-            child: Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: AppColors.nowRed,
-                shape: BoxShape.circle,
-              ),
-            ),
-          ),
-      ],
-    );
-    return HomeCardSurface(onTap: onOpen, child: wrapped);
-  }
+      );
+    }
 
-  Widget _buildGlyph(double size) {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AppColors.campusBlue.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(size * 0.28),
-      ),
-      child: Text(
-        '闻',
-        style: TextStyle(
-          fontSize: size * 0.62,
-          height: 1,
-          fontWeight: FontWeight.w700,
-          color: AppColors.campusBlue,
+    return HomeCardSurface(
+      onTap: onOpen,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Padding(
+          padding: homeCardPadding(size, constraints.maxWidth),
+          child: _buildDetailedBody(size == HomeCardSize.s2x4),
         ),
-      ),
-    );
-  }
-
-  Widget _buildCompact() {
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _buildGlyph(26),
-          const SizedBox(height: 5),
-          Text(
-            '新闻',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Widget _buildDetailedBody(bool wide) {
-    final header = Row(
-      children: [
-        _buildGlyph(wide ? 20 : 18),
-        const SizedBox(width: 7),
-        Text(
-          '新闻',
-          style: TextStyle(
-            fontSize: wide ? 14 : 13,
-            fontWeight: FontWeight.w600,
-            color: AppColors.ink,
-          ),
-        ),
-      ],
+    final header = HomeCardHeader(
+      glyphText: '闻',
+      title: '新闻',
+      showUnreadDot: unread > 0,
     );
 
     final items = latest.take(1).toList(growable: false);
@@ -123,7 +62,7 @@ class NewsCard extends StatelessWidget {
             child: Center(
               child: Text(
                 '暂无新闻',
-                style: TextStyle(fontSize: 12, color: AppColors.faint),
+                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
               ),
             ),
           ),
@@ -138,37 +77,39 @@ class NewsCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         header,
-        SizedBox(height: wide ? 10 : 8),
+        const SizedBox(height: 10),
         Text(
           item.title.isEmpty ? '(无标题)' : item.title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: wide ? 15 : 13.5,
+            fontSize: 13,
             height: 1.32,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             color: AppColors.ink,
           ),
         ),
         if (item.desc.isNotEmpty) ...[
           const SizedBox(height: 5),
-          Text(
-            item.desc,
-            maxLines: wide ? 3 : 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: wide ? 10.5 : 9.8,
-              height: 1.45,
-              color: AppColors.muted,
+          Flexible(
+            child: Text(
+              item.desc,
+              maxLines: wide ? 3 : 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: AppColors.muted,
+              ),
             ),
           ),
         ],
-        const SizedBox(height: 6),
+        const Spacer(),
         Text(
           meta,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: wide ? 10 : 9.5, color: AppColors.faint),
+          style: TextStyle(fontSize: 11, color: AppColors.faint),
         ),
       ],
     );

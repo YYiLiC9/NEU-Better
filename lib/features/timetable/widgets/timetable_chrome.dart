@@ -21,11 +21,9 @@ class _WeekStepper extends StatelessWidget {
       height: dense ? (isM3 ? 36 : 34) : 36,
       padding: EdgeInsets.symmetric(horizontal: dense ? 2 : 4),
       decoration: isM3
-          ? ShapeDecoration(
-              color: scheme.surfaceContainerLow,
-              shape: StadiumBorder(
-                side: BorderSide(color: scheme.outlineVariant),
-              ),
+          ? BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
             )
           : BoxDecoration(
               color: AppColors.surface,

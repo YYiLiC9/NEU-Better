@@ -27,31 +27,6 @@ class PluginCard extends StatelessWidget {
   String? get _badge =>
       manifest.icon?.type == 'text' ? manifest.icon!.value : null;
 
-  Widget _iconWidget(double size) {
-    final badge = _badge;
-    if (badge != null) {
-      return Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: AppColors.campusBlue.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(size * 0.28),
-        ),
-        child: Text(
-          badge,
-          style: TextStyle(
-            fontSize: size * 0.6,
-            height: 1,
-            fontWeight: FontWeight.w700,
-            color: AppColors.campusBlue,
-          ),
-        ),
-      );
-    }
-    return Icon(_icon, size: size, color: AppColors.campusBlue);
-  }
-
   @override
   Widget build(BuildContext context) {
     final compact = size == HomeCardSize.s1x1;
@@ -61,73 +36,55 @@ class PluginCard extends StatelessWidget {
     final subtitle = manifest.cardSubtitle?.trim().isNotEmpty == true
         ? manifest.cardSubtitle!.trim()
         : manifest.description;
+    final badge = _badge;
+    if (compact) {
+      return HomeCardSurface(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: HomeCompactCardBody(
+            icon: badge == null ? _icon : null,
+            glyphText: badge,
+            title: title,
+          ),
+        ),
+      );
+    }
     return HomeCardSurface(
       onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 8 : 16),
-        child: compact
-            ? FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.center,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _iconWidget(20),
-                    const SizedBox(height: 5),
-                    Text(
-                      title,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            : FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: size == HomeCardSize.s2x2 ? 150 : 320,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _iconWidget(24),
-                      const SizedBox(height: 12),
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: size == HomeCardSize.s2x2 ? 13 : 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      if (expandedContent != null) ...[
-                        const SizedBox(height: 4),
-                        expandedContent!,
-                      ] else if (subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          subtitle,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Padding(
+          padding: homeCardPadding(size, constraints.maxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              HomeCardHeader(
+                icon: badge == null ? _icon : null,
+                glyphText: badge,
+                title: title,
               ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: expandedContent ??
+                    Align(
+                      alignment: Alignment.topLeft,
+                      child: subtitle.isEmpty
+                          ? const SizedBox.shrink()
+                          : Text(
+                              subtitle,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.4,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                    ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

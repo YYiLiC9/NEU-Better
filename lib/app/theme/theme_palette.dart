@@ -187,11 +187,15 @@ abstract final class DynamicPalette {
     _lastColors = null;
     _loaded = false;
     _version = 0;
+    _resolvedSchemesKey = null;
+    _resolvedSchemesValue = null;
   }
 }
 
-/// 内置主题色预设：首项为东大校色蓝，其余 19 项完整移植自 PiliPlus `colorThemeTypes`。
+/// 内置主题色预设：首项为小米蓝（HyperOS / MIUIX），次项为东大蓝，
+/// 其余 19 项完整移植自 PiliPlus `colorThemeTypes`。
 const List<({Color color, String label})> kThemeColorPresets = [
+  (color: Color(0xFF3482FF), label: '小米蓝'),
   (color: Color(0xFF0057B8), label: '东大蓝'),
   (color: Color(0xFF5CB67B), label: '默认绿'),
   (color: Color(0xFFFF7299), label: '粉红色'),
@@ -224,40 +228,154 @@ Color resolveSeedColor(int themeColorValue) {
   return Color(themeColorValue | 0xFF000000);
 }
 
+final Map<(int, int, int), ColorScheme> _seedSchemeCache =
+    <(int, int, int), ColorScheme>{};
+
+(bool, int, int, int)? _resolvedSchemesKey;
+({ColorScheme light, ColorScheme dark})? _resolvedSchemesValue;
+
 /// 与 PiliPlus `ColorExtension.asColorSchemeSeed` 一致的 SeedColorScheme 生成方法。
+/// 带容量上限的内存缓存，避免设置页重绘/动画期间重复执行 22 次 HCT/CAM16 计算。
 ColorScheme buildSeedColorScheme(
   Color seed,
   FlexSchemeVariant variant,
   Brightness brightness,
 ) {
-  return SeedColorScheme.fromSeeds(
+  final key = (seed.toARGB32(), variant.index, brightness.index);
+  final cached = _seedSchemeCache[key];
+  if (cached != null) return cached;
+  if (_seedSchemeCache.length >= 256) {
+    _seedSchemeCache.clear();
+  }
+  final built = SeedColorScheme.fromSeeds(
     primaryKey: seed,
     variant: variant,
     brightness: brightness,
     useExpressiveOnContainerColors: false,
   );
+  _seedSchemeCache[key] = built;
+  return built;
+}
+
+/// 将任意强调色方案套入纯正 HyperOS / MIUIX 中性背景与卡片层级：
+/// 浅色 `#F7F7F7` 灰底 + `#FFFFFF` 纯白卡片，深色 `#000000` 纯黑底 + `#1C1C1E` 卡片。
+/// 动态取色与主题色预设仅影响强调色与容器洗色，不污染中性底色。
+ColorScheme applyMiuixNeutralSurfaces(
+  ColorScheme accent,
+  Brightness brightness, {
+  Color? primaryOverride,
+}) {
+  final isDark = brightness == Brightness.dark;
+  final primary = primaryOverride ?? accent.primary;
+  final onPrimary = primaryOverride != null
+      ? Colors.white
+      : (primary.computeLuminance() > 0.55 ? Colors.black : Colors.white);
+  if (isDark) {
+    return accent.copyWith(
+      brightness: Brightness.dark,
+      primary: primary,
+      onPrimary: onPrimary,
+      primaryContainer: primary.withValues(alpha: 0.20),
+      onPrimaryContainer: primary,
+      secondary: primary,
+      onSecondary: onPrimary,
+      secondaryContainer: primary.withValues(alpha: 0.20),
+      onSecondaryContainer: primary,
+      surface: const Color(0xFF000000),
+      surfaceDim: const Color(0xFF000000),
+      surfaceBright: const Color(0xFF242426),
+      surfaceContainerLowest: const Color(0xFF141416),
+      surfaceContainerLow: const Color(0xFF1C1C1E),
+      surfaceContainer: const Color(0xFF1C1C1E),
+      surfaceContainerHigh: const Color(0xFF28282B),
+      surfaceContainerHighest: const Color(0xFF343438),
+      onSurface: const Color(0xFFF2F2F7),
+      onSurfaceVariant: const Color(0xFF9A9AA0),
+      outline: const Color(0xFF48484E),
+      outlineVariant: const Color(0xFF2C2C2E),
+      error: const Color(0xFFFF453A),
+      onError: Colors.white,
+      surfaceTint: Colors.transparent,
+    );
+  }
+  return accent.copyWith(
+    brightness: Brightness.light,
+    primary: primary,
+    onPrimary: onPrimary,
+    primaryContainer: primary.withValues(alpha: 0.12),
+    onPrimaryContainer: primary,
+    secondary: primary,
+    onSecondary: onPrimary,
+    secondaryContainer: primary.withValues(alpha: 0.12),
+    onSecondaryContainer: primary,
+    surface: const Color(0xFFF7F7F7),
+    surfaceDim: const Color(0xFFEFEFF2),
+    surfaceBright: const Color(0xFFFFFFFF),
+    surfaceContainerLowest: const Color(0xFFFFFFFF),
+    surfaceContainerLow: const Color(0xFFFFFFFF),
+    surfaceContainer: const Color(0xFFFFFFFF),
+    surfaceContainerHigh: const Color(0xFFEFEFF2),
+    surfaceContainerHighest: const Color(0xFFE5E5EA),
+    onSurface: const Color(0xFF1A1A1A),
+    onSurfaceVariant: const Color(0xFF6E6E73),
+    outline: const Color(0xFFC7C7CC),
+    outlineVariant: const Color(0xFFE5E5EA),
+    error: const Color(0xFFF22424),
+    onError: Colors.white,
+    surfaceTint: Colors.transparent,
+  );
 }
 
 /// 按当前设置解析移动端浅色 / 深色 [ColorScheme]。
 ///
-/// 开启 `dynamicColor` 且设备支持系统动态取色时优先返回壁纸配色；
-/// 否则使用选中的种子色与 [FlexSchemeVariant] 调色板风格生成。
+/// 无论是否开启动态取色或切换种子色，均保持 MIUIX 纯净中性底色与卡片层级；
+/// 开启 `dynamicColor` 且设备支持系统动态取色时仅从壁纸提取强调色。
 ({ColorScheme light, ColorScheme dark}) resolveMobileSchemes({
   required bool dynamicColor,
   required FlexSchemeVariant variant,
   required int themeColorValue,
 }) {
+  final cacheKey = (
+    dynamicColor && DynamicPalette.isSupported,
+    variant.index,
+    themeColorValue,
+    DynamicPalette.version,
+  );
+  if (_resolvedSchemesKey == cacheKey && _resolvedSchemesValue != null) {
+    return _resolvedSchemesValue!;
+  }
+  final ({ColorScheme light, ColorScheme dark}) resolved;
   if (dynamicColor && DynamicPalette.isSupported) {
-    return (
-      light: DynamicPalette.lightScheme!,
-      dark: DynamicPalette.darkScheme!,
+    resolved = (
+      light: applyMiuixNeutralSurfaces(
+        DynamicPalette.lightScheme!,
+        Brightness.light,
+      ),
+      dark: applyMiuixNeutralSurfaces(
+        DynamicPalette.darkScheme!,
+        Brightness.dark,
+      ),
+    );
+  } else {
+    final isDefaultMiuix =
+        themeColorValue == 0 && variant == FlexSchemeVariant.tonalSpot;
+    final seed = resolveSeedColor(themeColorValue);
+    resolved = (
+      light: applyMiuixNeutralSurfaces(
+        buildSeedColorScheme(seed, variant, Brightness.light),
+        Brightness.light,
+        primaryOverride: isDefaultMiuix ? const Color(0xFF3482FF) : null,
+      ),
+      dark: applyMiuixNeutralSurfaces(
+        buildSeedColorScheme(seed, variant, Brightness.dark),
+        Brightness.dark,
+        primaryOverride: isDefaultMiuix ? const Color(0xFF277AF7) : null,
+      ),
     );
   }
-  final seed = resolveSeedColor(themeColorValue);
-  return (
-    light: buildSeedColorScheme(seed, variant, Brightness.light),
-    dark: buildSeedColorScheme(seed, variant, Brightness.dark),
-  );
+  _resolvedSchemesKey = cacheKey;
+  _resolvedSchemesValue = resolved;
+  return resolved;
 }
 
 /// 为 21 种 [FlexSchemeVariant] 提供简洁的中文说明。
