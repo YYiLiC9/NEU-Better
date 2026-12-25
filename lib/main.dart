@@ -19,13 +19,15 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   launchedFromWindowsStartup = args.contains('--startup');
   Future<AuthSession?>? startupSession;
-  // 安卓端固定竖屏并启用全局 Edge-to-Edge（状态栏 + 小白条透明沉浸）。
+  // 安卓端固定竖屏、启用全局 Edge-to-Edge，并并行预热动态取色与本地会话读取。
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
     ]);
-    await DynamicPalette.init();
+    final sessionFuture = readStartupSession(const SecureSessionStore());
+    await Future.wait([DynamicPalette.init(), sessionFuture]);
+    startupSession = sessionFuture;
   } else if (Platform.isWindows) {
     startupSession = readStartupSession(const SecureSessionStore());
     final task = developer.TimelineTask()..start('Load Windows font');
