@@ -7,55 +7,93 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../platform/windows_startup.dart';
+import '../platform/windows_wifi.dart';
 import '../storage/account_scope.dart';
+import 'app_font.dart';
 
 /// 主题偏好：跟随系统 / 固定浅色 / 固定深色。
 enum ThemePreference { system, light, dark }
 
+enum FontSizePreference {
+  small(0.9),
+  medium(1.0),
+  large(1.1),
+  extraLarge(1.25);
+
+  const FontSizePreference(this.scale);
+
+  final double scale;
+}
+
 /// 每周起始日：周一 / 周日。
 ///
-/// 仅影响课表“显示顺序”和“今天高亮”的排布；底层数据里 [CourseSession.day]
-/// 的语义恒为 1=周一 … 7=周日，不随此设置改变。
+/// 仅影响课表显示页的起始星期（列顺序及日期窗口起点）；软件逻辑周固定为
+/// 「周日～周六」，数据里 [CourseSession.day] 的语义恒为 1=周一 … 7=周日，
+/// 不随此设置改变。
 enum WeekStart { monday, sunday }
 
 /// 应用设置模型。所有字段都有安全的默认值，读取损坏的 JSON 时逐字段回退。
-/// 已移除历史 Windows 专用字段；读取旧版 settings.json 时自动忽略多余键。
 @immutable
 class AppSettings {
+  static const defaultCampusWifiSsid = 'NEU';
+
   const AppSettings({
     this.themePreference = ThemePreference.system,
-    this.dynamicColor = true,
+    this.dynamicColor = false,
     this.paletteVariant = FlexSchemeVariant.tonalSpot,
     this.themeColorValue = 0,
+    this.fontPreference = AppFontPreference.bundled,
+    this.importedFont,
+    this.fontSizePreference = FontSizePreference.medium,
     this.scheduledTheme = false,
     this.darkStart = const TimeOfDay(hour: 19, minute: 0),
     this.lightStart = const TimeOfDay(hour: 7, minute: 0),
+    this.minimizeOnClose = true,
+    this.showTrayIcon = true,
     this.weekStart = WeekStart.monday,
     this.timetableWeekView = true,
     this.autoUpdate = true,
+    this.autoStart = false,
+    this.startMinimizedToTray = false,
+    this.campusWifiSsid = defaultCampusWifiSsid,
+    this.campusAutoConnect = false,
     this.notifySources = const <String, bool>{},
   });
 
   final ThemePreference themePreference;
 
-  /// 移动端是否启用 Android 12+ 系统动态取色（默认开启）。
+  /// 移动端是否启用 Android 12+ 系统动态取色（默认关闭，使用小米蓝强调色）。
   final bool dynamicColor;
 
-  /// 移动端调色板生成风格（[FlexSchemeVariant]）。
+  /// 移动端调色板生成风格（与 PiliPlus 一致的 [FlexSchemeVariant]）。
   final FlexSchemeVariant paletteVariant;
 
   /// 移动端种子色值：`0..kThemeColorPresets.length-1` 为内置预设索引，
   /// 其余值表示自定义 ARGB 整数。
   final int themeColorValue;
 
+  final AppFontPreference fontPreference;
+  final ImportedAppFont? importedFont;
+  final FontSizePreference fontSizePreference;
   final bool scheduledTheme;
   final TimeOfDay darkStart;
   final TimeOfDay lightStart;
+  final bool minimizeOnClose;
+  final bool showTrayIcon;
   final WeekStart weekStart;
   final bool timetableWeekView;
 
   /// 是否自动检查并从 GitHub 更新。
   final bool autoUpdate;
+
+  /// Windows 开机自启动（仅 Windows 生效，注册表 HKCU Run 项）。
+  final bool autoStart;
+
+  /// 开机启动时自动隐藏窗口到托盘（仅 Windows 且 autoStart 生效时有意义）。
+  final bool startMinimizedToTray;
+  final String campusWifiSsid;
+  final bool campusAutoConnect;
 
   /// 系统通知来源开关：`campus` / `dorm` / `mail` / `plugin:<id>`。
   /// 缺省未写入时：内置来源（campus/dorm/mail）默认开，插件来源默认关。
@@ -66,12 +104,21 @@ class AppSettings {
     bool? dynamicColor,
     FlexSchemeVariant? paletteVariant,
     int? themeColorValue,
+    AppFontPreference? fontPreference,
+    ImportedAppFont? importedFont,
+    FontSizePreference? fontSizePreference,
     bool? scheduledTheme,
     TimeOfDay? darkStart,
     TimeOfDay? lightStart,
+    bool? minimizeOnClose,
+    bool? showTrayIcon,
     WeekStart? weekStart,
     bool? timetableWeekView,
     bool? autoUpdate,
+    bool? autoStart,
+    bool? startMinimizedToTray,
+    String? campusWifiSsid,
+    bool? campusAutoConnect,
     Map<String, bool>? notifySources,
   }) {
     return AppSettings(
@@ -79,12 +126,23 @@ class AppSettings {
       dynamicColor: dynamicColor ?? this.dynamicColor,
       paletteVariant: paletteVariant ?? this.paletteVariant,
       themeColorValue: themeColorValue ?? this.themeColorValue,
+      fontPreference: fontPreference ?? this.fontPreference,
+      importedFont: importedFont ?? this.importedFont,
+      fontSizePreference: fontSizePreference ?? this.fontSizePreference,
       scheduledTheme: scheduledTheme ?? this.scheduledTheme,
       darkStart: darkStart ?? this.darkStart,
       lightStart: lightStart ?? this.lightStart,
+      minimizeOnClose: minimizeOnClose ?? this.minimizeOnClose,
+      showTrayIcon: showTrayIcon ?? this.showTrayIcon,
       weekStart: weekStart ?? this.weekStart,
       timetableWeekView: timetableWeekView ?? this.timetableWeekView,
       autoUpdate: autoUpdate ?? this.autoUpdate,
+      autoStart: autoStart ?? this.autoStart,
+      startMinimizedToTray: startMinimizedToTray ?? this.startMinimizedToTray,
+      campusWifiSsid: campusWifiSsid ?? this.campusWifiSsid,
+      campusAutoConnect:
+          (autoStart ?? this.autoStart) &&
+          (campusAutoConnect ?? this.campusAutoConnect),
       notifySources: notifySources ?? this.notifySources,
     );
   }
@@ -95,12 +153,21 @@ class AppSettings {
       'dynamicColor': dynamicColor,
       'paletteVariant': paletteVariant.name,
       'themeColorValue': themeColorValue,
+      'fontPreference': fontPreference.name,
+      if (importedFont != null) 'importedFont': importedFont!.toJson(),
+      'fontSizePreference': fontSizePreference.name,
       'scheduledTheme': scheduledTheme,
       'darkStart': _timeToJson(darkStart),
       'lightStart': _timeToJson(lightStart),
+      'minimizeOnClose': minimizeOnClose,
+      'showTrayIcon': showTrayIcon,
       'weekStart': weekStart.name,
       'timetableWeekView': timetableWeekView,
       'autoUpdate': autoUpdate,
+      'autoStart': autoStart,
+      'startMinimizedToTray': startMinimizedToTray,
+      'campusWifiSsid': campusWifiSsid,
+      'campusAutoConnect': autoStart && campusAutoConnect,
       'notifySources': notifySources,
     };
   }
@@ -108,24 +175,50 @@ class AppSettings {
   /// 容错解析：任何字段缺失或类型错误都回退到默认值，绝不抛出。
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     const defaults = AppSettings();
+    final importedFont = ImportedAppFont.fromJson(json['importedFont']);
+    final campusSsid = json['campusWifiSsid'];
+    final autoStart = _parseBool(json['autoStart'], defaults.autoStart);
     return AppSettings(
       themePreference: _parseThemePreference(json['themePreference']),
       dynamicColor: _parseBool(json['dynamicColor'], defaults.dynamicColor),
       paletteVariant: _parsePaletteVariant(json['paletteVariant']),
       themeColorValue: _parseThemeColorValue(json['themeColorValue']),
+      fontPreference: switch (json['fontPreference']) {
+        'system' => AppFontPreference.system,
+        'imported' when importedFont != null => AppFontPreference.imported,
+        _ => AppFontPreference.bundled,
+      },
+      importedFont: importedFont,
+      fontSizePreference: _parseFontSizePreference(json['fontSizePreference']),
       scheduledTheme: _parseBool(
         json['scheduledTheme'],
         defaults.scheduledTheme,
       ),
       darkStart: _parseTime(json['darkStart'], defaults.darkStart),
       lightStart: _parseTime(json['lightStart'], defaults.lightStart),
+      minimizeOnClose: _parseBool(
+        json['minimizeOnClose'],
+        defaults.minimizeOnClose,
+      ),
+      showTrayIcon: _parseBool(json['showTrayIcon'], defaults.showTrayIcon),
       weekStart: _parseWeekStart(json['weekStart']),
       timetableWeekView: _parseBool(
         json['timetableWeekView'],
         defaults.timetableWeekView,
       ),
       autoUpdate: _parseBool(json['autoUpdate'], defaults.autoUpdate),
+      autoStart: autoStart,
+      campusAutoConnect:
+          autoStart && _parseBool(json['campusAutoConnect'], false),
+      startMinimizedToTray: _parseBool(
+        json['startMinimizedToTray'],
+        defaults.startMinimizedToTray,
+      ),
       notifySources: _parseNotifySources(json['notifySources']),
+      campusWifiSsid:
+          campusSsid is String && WindowsWifi.isValidSsid(campusSsid.trim())
+          ? campusSsid.trim()
+          : defaultCampusWifiSsid,
     );
   }
 
@@ -170,6 +263,13 @@ class AppSettings {
   static int _parseThemeColorValue(Object? value) {
     if (value is int && value >= 0) return value;
     return 0;
+  }
+
+  static FontSizePreference _parseFontSizePreference(Object? value) {
+    for (final preference in FontSizePreference.values) {
+      if (preference.name == value) return preference;
+    }
+    return FontSizePreference.medium;
   }
 
   static bool _parseBool(Object? value, bool fallback) {
@@ -284,12 +384,21 @@ class AppSettingsController extends ChangeNotifier {
   bool get dynamicColor => _settings.dynamicColor;
   FlexSchemeVariant get paletteVariant => _settings.paletteVariant;
   int get themeColorValue => _settings.themeColorValue;
+  AppFontPreference get fontPreference => _settings.fontPreference;
+  ImportedAppFont? get importedFont => _settings.importedFont;
+  FontSizePreference get fontSizePreference => _settings.fontSizePreference;
   bool get scheduledTheme => _settings.scheduledTheme;
   TimeOfDay get darkStart => _settings.darkStart;
   TimeOfDay get lightStart => _settings.lightStart;
+  bool get minimizeOnClose => _settings.minimizeOnClose;
+  bool get showTrayIcon => _settings.showTrayIcon;
   WeekStart get weekStart => _settings.weekStart;
   bool get timetableWeekView => _settings.timetableWeekView;
+  bool get autoStart => _settings.autoStart;
   bool get autoUpdate => _settings.autoUpdate;
+  bool get startMinimizedToTray => _settings.startMinimizedToTray;
+  String get campusWifiSsid => _settings.campusWifiSsid;
+  bool get campusAutoConnect => autoStart && _settings.campusAutoConnect;
   Brightness get platformBrightness => _platformBrightness;
 
   Map<String, bool> get notifySources => _settings.notifySources;
@@ -344,6 +453,11 @@ class AppSettingsController extends ChangeNotifier {
     _settings = loaded;
     _lastResolvedDark = isDarkNow;
     notifyListeners();
+    // 已开启自启动时，每次启动都按当前 exe 路径重写一次 Run 项，
+    // 避免安装目录变化后仍指向旧路径。
+    if (loaded.autoStart && Platform.isWindows) {
+      unawaited(WindowsStartup.setEnabled(true));
+    }
   }
 
   void setThemePreference(ThemePreference preference) {
@@ -370,6 +484,29 @@ class AppSettingsController extends ChangeNotifier {
     _commit();
   }
 
+  void setFontPreference(AppFontPreference preference) {
+    if (_settings.fontPreference == preference ||
+        (preference == AppFontPreference.imported && importedFont == null)) {
+      return;
+    }
+    _settings = _settings.copyWith(fontPreference: preference);
+    _commit();
+  }
+
+  void setImportedFont(ImportedAppFont font) {
+    _settings = _settings.copyWith(
+      fontPreference: AppFontPreference.imported,
+      importedFont: font,
+    );
+    _commit();
+  }
+
+  void setFontSizePreference(FontSizePreference preference) {
+    if (_settings.fontSizePreference == preference) return;
+    _settings = _settings.copyWith(fontSizePreference: preference);
+    _commit();
+  }
+
   void setScheduledTheme(bool value) {
     if (_settings.scheduledTheme == value) return;
     _settings = _settings.copyWith(scheduledTheme: value);
@@ -388,6 +525,18 @@ class AppSettingsController extends ChangeNotifier {
     _commit();
   }
 
+  void setMinimizeOnClose(bool value) {
+    if (_settings.minimizeOnClose == value) return;
+    _settings = _settings.copyWith(minimizeOnClose: value);
+    _commit();
+  }
+
+  void setShowTrayIcon(bool value) {
+    if (_settings.showTrayIcon == value) return;
+    _settings = _settings.copyWith(showTrayIcon: value);
+    _commit();
+  }
+
   void setWeekStart(WeekStart value) {
     if (_settings.weekStart == value) return;
     _settings = _settings.copyWith(weekStart: value);
@@ -400,9 +549,37 @@ class AppSettingsController extends ChangeNotifier {
     _commit();
   }
 
+  void setAutoStart(bool value) {
+    if (_settings.autoStart == value) return;
+    _settings = _settings.copyWith(autoStart: value);
+    _commit();
+    if (Platform.isWindows) {
+      unawaited(WindowsStartup.setEnabled(value));
+    }
+  }
+
   void setAutoUpdate(bool value) {
     if (_settings.autoUpdate == value) return;
     _settings = _settings.copyWith(autoUpdate: value);
+    _commit();
+  }
+
+  void setStartMinimizedToTray(bool value) {
+    if (_settings.startMinimizedToTray == value) return;
+    _settings = _settings.copyWith(startMinimizedToTray: value);
+    _commit();
+  }
+
+  void setCampusWifiSsid(String value) {
+    final ssid = value.trim();
+    if (campusWifiSsid == ssid || !WindowsWifi.isValidSsid(ssid)) return;
+    _settings = _settings.copyWith(campusWifiSsid: ssid);
+    _commit();
+  }
+
+  void setCampusAutoConnect(bool value) {
+    if (!autoStart || campusAutoConnect == value) return;
+    _settings = _settings.copyWith(campusAutoConnect: value);
     _commit();
   }
 

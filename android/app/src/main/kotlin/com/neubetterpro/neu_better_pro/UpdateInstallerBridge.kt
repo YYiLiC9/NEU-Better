@@ -106,7 +106,12 @@ class UpdateInstallerBridge(private val activity: Activity) {
                         result.success("not_foreground")
                     } else {
                         val status = installApk(file)
-                        if (status == "ok") AndroidUpdate.dismissNotification(activity)
+                        if (status == "ok") {
+                            AndroidUpdate.markInstallLaunched(activity)
+                            AndroidUpdate.dismissNotification(activity)
+                        } else {
+                            AndroidUpdate.deferInstall(activity, automatic)
+                        }
                         result.success(status)
                     }
                 } catch (error: Exception) {

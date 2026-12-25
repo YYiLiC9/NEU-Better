@@ -232,6 +232,71 @@ class _BrandFeature extends StatelessWidget {
   }
 }
 
+/// MIUIX / Xiaomi Account 风格移动端顶部品牌区：无装饰背景，纯净留白。
+class _MiuixLoginHeader extends StatelessWidget {
+  const _MiuixLoginHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 60,
+          height: 60,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: AppColors.isDark
+                ? null
+                : const [
+                    BoxShadow(
+                      color: Color(0x0D000000),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+          ),
+          child: Image.asset(
+            'assets/app_icon.png',
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'NEU Better',
+          style: TextStyle(
+            color: AppColors.ink,
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '东北大学校园统一身份认证',
+          style: TextStyle(
+            color: AppColors.muted,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '自强不息　知行合一',
+          style: TextStyle(
+            color: AppColors.faint,
+            fontSize: 12,
+            letterSpacing: 1.2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _MobileHero extends StatelessWidget {
   const _MobileHero({required this.showMotto, this.topInset = 0});
 
@@ -240,15 +305,25 @@ class _MobileHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return Container(
       height: double.infinity,
       width: double.infinity,
-      decoration: BoxDecoration(color: scheme.primary),
+      decoration: isM3
+          ? BoxDecoration(color: scheme.primary)
+          : const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF0B4F9C), Color(0xFF082E5C)],
+              ),
+            ),
       child: Stack(
         clipBehavior: Clip.hardEdge,
         children: [
-          Positioned(
+          if (isM3)
+            Positioned(
               left: -60,
               top: -50,
               child: Container(

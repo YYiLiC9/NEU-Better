@@ -9,21 +9,23 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final isDesktop = AppColors.isDesktop;
+    final row = Row(
       children: [
-        Icon(icon, size: 13, color: AppColors.muted),
+        Icon(icon, size: isDesktop ? 13 : 13.5, color: AppColors.muted),
         const SizedBox(width: 6),
         Text(
           label,
           style: TextStyle(
             color: AppColors.muted,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.0,
+            fontSize: isDesktop ? 11 : 13,
+            fontWeight: isDesktop ? FontWeight.w700 : FontWeight.w600,
+            letterSpacing: isDesktop ? 1.0 : null,
           ),
         ),
       ],
     );
+    return isDesktop ? row : Padding(padding: const EdgeInsets.only(left: 4), child: row);
   }
 }
 
@@ -77,9 +79,11 @@ class _ThemeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final accent = scheme.primary;
-    return M3Pressable(
+    final accent = isM3 ? scheme.primary : AppColors.campusBlue;
+    final card = MouseRegion(
+      cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
@@ -87,13 +91,17 @@ class _ThemeOption extends StatelessWidget {
           curve: AppMotion.emphasized,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: selected
-                ? scheme.secondaryContainer
-                : scheme.surfaceContainerLowest,
+            color: isM3
+                ? (selected ? AppColors.blueWash : AppColors.surfaceAlt)
+                : (selected
+                      ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
+                      : AppColors.surface),
             borderRadius: BorderRadius.circular(AppRadii.small),
             border: Border.all(
-              color: selected ? accent : scheme.outlineVariant,
-              width: 1.4,
+              color: selected
+                  ? accent
+                  : (isM3 ? Colors.transparent : AppColors.lineSoft),
+              width: isM3 ? 1.5 : 1.4,
             ),
           ),
           child: Column(
@@ -105,7 +113,7 @@ class _ThemeOption extends StatelessWidget {
                     icon,
                     size: 18,
                     color: selected
-                        ? scheme.onSecondaryContainer
+                        ? (isM3 ? scheme.onSecondaryContainer : accent)
                         : AppColors.muted,
                   ),
                   const Spacer(),
@@ -125,7 +133,7 @@ class _ThemeOption extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: selected
-                      ? scheme.onSecondaryContainer
+                      ? (isM3 ? scheme.onSecondaryContainer : AppColors.ink)
                       : AppColors.muted,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -135,9 +143,11 @@ class _ThemeOption extends StatelessWidget {
               Text(
                 hint,
                 style: TextStyle(
-                  color: selected
-                      ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
-                      : scheme.onSurfaceVariant,
+                  color: isM3
+                      ? (selected
+                            ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                            : scheme.onSurfaceVariant)
+                      : AppColors.muted,
                   fontSize: 11,
                 ),
               ),
@@ -146,6 +156,7 @@ class _ThemeOption extends StatelessWidget {
         ),
       ),
     );
+    return isM3 ? M3Pressable(child: card) : card;
   }
 }
 
@@ -221,15 +232,25 @@ class _WeekStartSelector extends StatelessWidget {
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
-                    color: value == options[index].$1
-                        ? Theme.of(context).colorScheme.secondaryContainer
-                        : Theme.of(context).colorScheme.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(12),
+                    color: !AppColors.isDesktop
+                        ? (value == options[index].$1
+                              ? AppColors.blueWash
+                              : AppColors.surfaceAlt)
+                        : (value == options[index].$1
+                              ? accent.withValues(
+                                  alpha: AppColors.isDark ? 0.18 : 0.08,
+                                )
+                              : AppColors.surface),
+                    borderRadius: BorderRadius.circular(
+                      !AppColors.isDesktop ? 12 : AppRadii.control,
+                    ),
                     border: Border.all(
                       color: value == options[index].$1
                           ? accent
-                          : Theme.of(context).colorScheme.outlineVariant,
-                      width: 1.4,
+                          : (!AppColors.isDesktop
+                                ? Colors.transparent
+                                : AppColors.lineSoft),
+                      width: !AppColors.isDesktop ? 1.5 : 1.4,
                     ),
                   ),
                   child: Text(
@@ -380,11 +401,13 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
         const _SectionLabel(icon: Icons.edit_note_rounded, label: '课表修改'),
         const SizedBox(height: 10),
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+          padding: AppColors.isDesktop
+              ? const EdgeInsets.fromLTRB(14, 12, 14, 8)
+              : const EdgeInsets.fromLTRB(16, 14, 16, 8),
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadii.card),
-            border: Border.all(color: AppColors.line),
+            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -399,7 +422,7 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
               ),
               const SizedBox(height: 2),
               Text(
-                '长按课表格子可新增课程；点开课程可编辑或删除。',
+                '长按（手机）/ 右键（电脑）课表格子可新增课程；点开课程可编辑或删除。',
                 style: TextStyle(color: AppColors.muted, fontSize: 11),
               ),
               const SizedBox(height: 4),
@@ -781,13 +804,17 @@ class _SettingsGroupCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionLabel(icon: icon, label: title),
-        const SizedBox(height: 10),
+        SizedBox(height: AppColors.isDesktop ? 10 : 8),
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          padding: AppColors.isDesktop
+              ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
+              : const EdgeInsets.fromLTRB(14, 4, 14, 4),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.line),
+            borderRadius: BorderRadius.circular(
+              AppColors.isDesktop ? 16 : AppRadii.card,
+            ),
+            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
           ),
           child: child,
         ),

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/miuix_widgets.dart';
 import '../../app/widgets/secondary_page_header.dart';
 import '../../app/widgets/secondary_page_title.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
@@ -16,6 +17,7 @@ import '../../core/app_labels.dart';
 import '../../core/plugins/plugin_icon_resolver.dart';
 import '../../core/auth/auth_session.dart';
 import '../../core/auth/credential_store.dart';
+import '../../core/platform/windows_window.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/storage/account_scope.dart';
 import '../auth/auth_controller.dart';
@@ -146,8 +148,9 @@ class _HomePageState extends ConsumerState<HomePage>
   /// 侧栏当前打开的插件内容（null = 显示一级 IndexedStack）。
   String? _displayedPluginId;
 
-  /// 是否允许「添加到侧栏」（Android 端不启用桌面侧栏）。
-  bool get _allowSidebar => false;
+  /// 是否允许「添加到侧栏」（仅 Windows 桌面）。
+  bool get _allowSidebar =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// 安卓「设计模式」：长按进入后可拖动/删除/改尺寸；桌面无此状态。
   bool _designMode = false;
@@ -256,6 +259,12 @@ class _HomePageState extends ConsumerState<HomePage>
         }
       }),
     );
+    final settings = ref.read(appSettingsProvider);
+    unawaited(
+      WindowsWindow.setCloseBehavior(
+        minimizeToTaskbar: settings.minimizeOnClose && settings.showTrayIcon,
+      ),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_runDailyElectricityCheck());
@@ -334,12 +343,16 @@ class _HomePageState extends ConsumerState<HomePage>
     final allowed = _allowedCardIds;
     final nextCards = <HomeCardLayout>[...cards];
     var layoutChanged = false;
+    final recorded = _placementStore.appearances;
     for (final id in <String>{
       ...homeCardCatalog.map((e) => e.id),
       ..._installedPlugins.map((e) => e.id),
     }) {
       if (!allowed.contains(id)) continue;
-      final appearance = _placementStore.appearanceOf(id);
+      // 只有明确记录过外观的卡片才按记录校正首页布局。没有记录时以已保存
+      // 的首页布局为准，避免手机端只写布局后重启又被默认外观覆盖。
+      final appearance = recorded[id];
+      if (appearance == null) continue;
       final hasCard = nextCards.any((card) => card.id == id);
       if (appearance.none && hasCard) {
         nextCards.removeWhere((card) => card.id == id);
@@ -348,6 +361,18 @@ class _HomePageState extends ConsumerState<HomePage>
         nextCards.add(HomeCardLayout(id: id, size: HomeCardSize.s1x1));
         layoutChanged = true;
       }
+    }
+    // 旧版手机端在首页添加插件时只保存了 home_layout；非内置卡的默认外观
+    // 是“不添加”，这里把仍在首页的远程插件补登记为仅首页，保持状态一致。
+    final unrecordedHomeIds = <String>[
+      for (final card in nextCards)
+        if (allowed.contains(card.id) &&
+            !recorded.containsKey(card.id) &&
+            !defaultPluginAppearance(card.id).home)
+          card.id,
+    ];
+    if (unrecordedHomeIds.isNotEmpty) {
+      await _placementStore.recordHomeFor(unrecordedHomeIds);
     }
     if (!mounted) return;
     setState(() {
@@ -553,22 +578,36 @@ class _HomePageState extends ConsumerState<HomePage>
 
   void _addCard(String id) {
     if (_homeCards.any((card) => card.id == id)) return;
+    final appearance = _appearanceOf(id).copyWith(home: true);
+    unawaited(_placementStore.setAppearance(id, appearance));
     setState(() {
       _homeCards = <HomeCardLayout>[
         ..._homeCards,
         HomeCardLayout(id: id, size: HomeCardSize.s1x1),
       ];
+      _appearances = Map<String, PluginAppearance>.from(
+        _placementStore.appearances,
+      );
     });
     unawaited(_saveHomeLayout());
   }
 
   void _deleteCard(String id) {
     if (!_homeCards.any((card) => card.id == id)) return;
+    final appearance = _appearanceOf(id);
+    final nextAppearance = PluginAppearance(
+      home: false,
+      sidebar: _allowSidebar && appearance.sidebar,
+    );
+    unawaited(_placementStore.setAppearance(id, nextAppearance));
     setState(() {
       _homeCards = <HomeCardLayout>[
         for (final card in _homeCards)
           if (card.id != id) card,
       ];
+      _appearances = Map<String, PluginAppearance>.from(
+        _placementStore.appearances,
+      );
     });
     unawaited(_saveHomeLayout());
   }
@@ -860,6 +899,12 @@ class _HomePageState extends ConsumerState<HomePage>
     final prefs = await _elecService.loadPrefs();
     if (!mounted) return;
     _statusPrefs.value = prefs;
+    final reading = prefs.lastReading;
+    unawaited(
+      WindowsWindow.setTrayTooltip(
+        reading == null ? 'NEU Better' : '寝室用电 ${reading.rawRemain}',
+      ),
+    );
   }
 
   /// 每日一次：打开软件时若今天还没查过电量就查一次；
@@ -1012,6 +1057,11 @@ class _HomePageState extends ConsumerState<HomePage>
     // 主题切换时让 HomePage 及其 IndexedStack 子页面一起重建。
     ref.watch(appSettingsProvider.select((settings) => settings.isDarkNow));
     ref.listen<AppSettingsController>(appSettingsProvider, (previous, next) {
+      unawaited(
+        WindowsWindow.setCloseBehavior(
+          minimizeToTaskbar: next.minimizeOnClose && next.showTrayIcon,
+        ),
+      );
       // 通知开关变化时同步启停邮件轮询（关闭后不再 fetch/通知）。
       _syncMailPoller();
     });
@@ -1036,7 +1086,18 @@ class _HomePageState extends ConsumerState<HomePage>
     final atHomeRoot =
         ref.watch(homeSection) == _HomeSection.overview && !_designMode;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overlayStyle = AppTheme.edgeToEdgeOverlayStyle(isDark: isDark);
+    final overlayStyle = AppColors.isDesktop
+        ? SystemUiOverlayStyle(
+            statusBarColor: AppColors.canvas,
+            statusBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor: AppColors.surface,
+            systemNavigationBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            systemNavigationBarDividerColor: Colors.transparent,
+          )
+        : AppTheme.edgeToEdgeOverlayStyle(isDark: isDark);
     return PopScope(
       canPop: atHomeRoot,
       onPopInvokedWithResult: (didPop, result) {
@@ -1098,39 +1159,112 @@ class _HomePageState extends ConsumerState<HomePage>
     ),
   );
 
-  /// 底部导航栏：遵循纯正 Material Design 3 [NavigationBar]。
+  /// 底部导航栏：移动端遵循 HyperOS / MIUIX 极简底栏。
   Widget _buildMobileNav(BuildContext context) {
-    return NavigationBar(
-      selectedIndex: _tab,
-      onDestinationSelected: _selectTab,
-      animationDuration: AppMotion.medium2,
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded),
-          label: '首页',
+    if (!AppColors.isDesktop) {
+      return MiuixBottomNavBar(
+        selectedIndex: _tab,
+        onDestinationSelected: _selectTab,
+        destinations: const [
+          MiuixBottomNavDestination(
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+            label: '首页',
+          ),
+          MiuixBottomNavDestination(
+            icon: Icons.calendar_month_outlined,
+            selectedIcon: Icons.calendar_month_rounded,
+            label: '课表',
+          ),
+          MiuixBottomNavDestination(
+            icon: Icons.qr_code_2_outlined,
+            selectedIcon: Icons.qr_code_2_rounded,
+            label: 'e码通',
+          ),
+          MiuixBottomNavDestination(
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings_rounded,
+            label: '设置',
+          ),
+        ],
+      );
+    }
+    const items = <(IconData, IconData, String)>[
+      (Icons.home_outlined, Icons.home_rounded, '首页'),
+      (Icons.calendar_month_outlined, Icons.calendar_month, '课表'),
+      (Icons.qr_code_2_outlined, Icons.qr_code_2, 'e码通'),
+      (Icons.settings_outlined, Icons.settings, '设置'),
+    ];
+    // 底部系统手势条（小白条）安全区：图标行下方补足系统手势高度，
+    // 背景与上分隔线覆盖整块（含底部内边距），总高 = 62 + bottomInset。
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.lineSoft)),
+      ),
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: SizedBox(
+        height: 64,
+        child: Row(
+          children: [
+            for (var i = 0; i < items.length; i++)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: _tab == i,
+                  label: items[i].$3,
+                  child: InkWell(
+                    onTap: () => _selectTab(i),
+                    borderRadius: BorderRadius.circular(AppRadii.small),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOutCubic,
+                          width: 38,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: _tab == i
+                                ? AppColors.blueWash
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(
+                            _tab == i ? items[i].$2 : items[i].$1,
+                            size: 21,
+                            color: _tab == i
+                                ? AppColors.campusBlue
+                                : AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          items[i].$3,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: _tab == i
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: _tab == i
+                                ? AppColors.campusBlue
+                                : AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
-        NavigationDestination(
-          icon: Icon(Icons.calendar_month_outlined),
-          selectedIcon: Icon(Icons.calendar_month),
-          label: '课表',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.qr_code_2_outlined),
-          selectedIcon: Icon(Icons.qr_code_2),
-          label: 'e码通',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.settings_outlined),
-          selectedIcon: Icon(Icons.settings),
-          label: '设置',
-        ),
-      ],
+      ),
     );
   }
 
   Future<void> _openSettings() async {
-    _selectTab(3);
+    await showSettingsDialog(context);
   }
 
   Widget _buildStatusBar(BuildContext context) => ValueListenableBuilder(
@@ -1430,26 +1564,43 @@ class _HomePageState extends ConsumerState<HomePage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: EdgeInsets.fromLTRB(
-                  isWide ? 24 : 18,
-                  isWide ? 22 : 18,
-                  isWide ? 20 : 14,
-                  isWide ? 22 : 18,
+              if (AppColors.isDesktop)
+                Container(
+                  padding: EdgeInsets.fromLTRB(
+                    isWide ? 24 : 18,
+                    isWide ? 22 : 18,
+                    isWide ? 20 : 14,
+                    isWide ? 22 : 18,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.blueWash,
+                    borderRadius: BorderRadius.circular(AppRadii.card),
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  child: _HomeMasthead(
+                    accountLabel: widget.session.accountLabel,
+                    week: week,
+                    designMode: _designMode,
+                    onAdd: () => _showHomeSection(_HomeSection.gallery),
+                    onDone: _exitDesign,
+                  ),
+                )
+              else
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    isWide ? 4 : 2,
+                    isWide ? 4 : 4,
+                    isWide ? 4 : 2,
+                    0,
+                  ),
+                  child: _HomeMasthead(
+                    accountLabel: widget.session.accountLabel,
+                    week: week,
+                    designMode: _designMode,
+                    onAdd: () => _showHomeSection(_HomeSection.gallery),
+                    onDone: _exitDesign,
+                  ),
                 ),
-                decoration: BoxDecoration(
-                  color: AppColors.blueWash,
-                  borderRadius: BorderRadius.circular(AppRadii.card),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: _HomeMasthead(
-                  accountLabel: widget.session.accountLabel,
-                  week: week,
-                  designMode: _designMode,
-                  onAdd: () => _showHomeSection(_HomeSection.gallery),
-                  onDone: _exitDesign,
-                ),
-              ),
               const SizedBox(height: 20),
               AnimatedOpacity(
                 opacity: _layoutLoaded ? 1 : 0,

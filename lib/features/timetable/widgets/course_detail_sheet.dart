@@ -50,7 +50,14 @@ Future<void> showCourseDetail(
       ),
     );
   }
-  return showM3Dialog<void>(context: context, builder: content);
+  if (!AppColors.isDesktop) {
+    return showM3Dialog<void>(context: context, builder: content);
+  }
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    builder: content,
+  );
 }
 
 class _CourseDetailDialog extends StatefulWidget {
@@ -147,12 +154,14 @@ class _CourseDetailDialogState extends State<_CourseDetailDialog> {
       _addRow(rows, '类型', exam.type.isEmpty ? '考试' : exam.type);
     }
 
+    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: scheme.surfaceContainerHigh,
+      backgroundColor: isM3 ? scheme.surfaceContainerHigh : AppColors.surface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(isM3 ? 28 : 16),
+        side: isM3 ? BorderSide.none : BorderSide(color: AppColors.line),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 430),

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/app/app.dart';
 import 'package:neu_better_pro/app/theme/app_theme.dart';
 import 'package:neu_better_pro/app/theme/theme_palette.dart';
+import 'package:neu_better_pro/app/widgets/miuix_widgets.dart';
 import 'package:neu_better_pro/core/auth/auth_session.dart';
 import 'package:neu_better_pro/core/auth/credential_store.dart';
 import 'package:neu_better_pro/core/auth/saved_credentials.dart';
@@ -127,6 +128,7 @@ void main() {
         addTearDown(() {
           tester.view.reset();
           AppColors.setDark(false);
+          AppColors.setDesktop(false);
           AppColors.resetMobileSchemes();
           DynamicPalette.resetForTest();
         });
@@ -188,8 +190,8 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(find.text('余额中心'), findsOneWidget);
-        expect(find.byType(NavigationBar), findsOneWidget);
-        final homeContext = tester.element(find.byType(NavigationBar));
+        expect(find.byType(MiuixBottomNavBar), findsOneWidget);
+        final homeContext = tester.element(find.byType(MiuixBottomNavBar));
         final homeTheme = Theme.of(homeContext);
         expect(homeTheme.useMaterial3, isTrue);
         expect(
@@ -197,6 +199,18 @@ void main() {
           scenario.theme == ThemePreference.dark
               ? AppColors.m3DarkScheme.primary
               : AppColors.m3LightScheme.primary,
+        );
+        expect(
+          homeTheme.colorScheme.surface,
+          scenario.theme == ThemePreference.dark
+              ? const Color(0xFF000000)
+              : const Color(0xFFF7F7F7),
+        );
+        expect(
+          homeTheme.colorScheme.surfaceContainerLow,
+          scenario.theme == ThemePreference.dark
+              ? const Color(0xFF1C1C1E)
+              : const Color(0xFFFFFFFF),
         );
         expect(tester.takeException(), isNull);
 

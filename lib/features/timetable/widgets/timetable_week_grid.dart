@@ -3,9 +3,8 @@ part of '../timetable_page.dart';
 class _WeekGrid extends StatelessWidget {
   const _WeekGrid({
     required this.weekStart,
-    required this.sessions,
-    required this.exams,
-    required this.today,
+    required this.sessionsForDate,
+    required this.examsForDate,
     required this.onWeekDrag,
     required this.slotHeight,
     required this.days,
@@ -22,22 +21,21 @@ class _WeekGrid extends StatelessWidget {
   });
 
   final DateTime? weekStart;
-  final List<CourseSession> sessions;
-  final List<ExamEntry> exams;
-  final bool today;
+  final List<CourseSession> Function(DateTime date) sessionsForDate;
+  final List<ExamEntry> Function(DateTime date) examsForDate;
   final double slotHeight;
   final double gutterWidth;
   final bool dense;
-  final void Function(CourseSession session)? onOpenCourse;
+  final void Function(CourseSession session, DateTime date)? onOpenCourse;
   final void Function(ExamEntry exam)? onOpenExam;
   final Set<String> notedCourseIds;
 
-  /// 空白格长按（手机）/ 右键（电脑）：新增课程。
-  final void Function(int day, int period)? onCellLongPress;
-  final void Function(int day, int period)? onCellSecondaryTap;
+  /// 空白格长按（手机）/ 右键（电脑）：新增课程。携带格子真实日期。
+  final void Function(int day, int period, DateTime? date)? onCellLongPress;
+  final void Function(int day, int period, DateTime? date)? onCellSecondaryTap;
 
   /// 已有课程卡右键 / 长按：进入修改界面；单击进入详情。
-  final void Function(CourseSession session)? onEditCourse;
+  final void Function(CourseSession session, DateTime date)? onEditCourse;
 
   /// 当前被「框选」的格子（右键空白格时高亮）。
   final int? selectedDay;
@@ -53,19 +51,18 @@ class _WeekGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final todayWeekStart = weekStart;
-    bool isTodayDay(int day) =>
-        todayWeekStart != null &&
-        day == now.weekday &&
-        !now.isBefore(todayWeekStart) &&
-        now.isBefore(todayWeekStart.add(const Duration(days: 7)));
-    final scheme = Theme.of(context).colorScheme;
+    bool isTodayDate(DateTime? date) =>
+        date != null &&
+        date.year == now.year &&
+        date.month == now.month &&
+        date.day == now.day;
+    final isM3 = !AppColors.isDesktop;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.surface,
+        border: isM3 ? null : Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(isM3 ? 20 : 8),
       ),
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,
@@ -77,14 +74,14 @@ class _WeekGrid extends StatelessWidget {
               child: Row(
                 children: [
                   SizedBox(width: gutterWidth),
-                  for (final day in days)
+                  for (var col = 0; col < days.length; col++)
                     Expanded(
                       child: _DayHeader(
-                        label: _weekdays[day - 1],
-                        date: weekStart?.add(
-                          Duration(days: days.indexOf(day)),
+                        label: _weekdays[days[col] - 1],
+                        date: weekStart?.add(Duration(days: col)),
+                        isToday: isTodayDate(
+                          weekStart?.add(Duration(days: col)),
                         ),
-                        isToday: isTodayDay(day),
                       ),
                     ),
                 ],
@@ -151,26 +148,24 @@ class _WeekGrid extends StatelessWidget {
                           ],
                         ),
                       ),
-                      for (final day in days)
+                      for (var col = 0; col < days.length; col++)
                         Expanded(
                           child: _DayColumn(
-                            day: day,
-                            sessions: sessions
-                                .where((s) => s.day == day)
-                                .toList(),
-                            exams: exams
-                                .where(
-                                  (e) =>
-                                      weekStart != null &&
-                                      _sameDay(
-                                        e.date,
-                                        weekStart!.add(
-                                          Duration(days: days.indexOf(day)),
-                                        ),
-                                      ),
-                                )
-                                .toList(),
-                            isToday: isTodayDay(day),
+                            day: days[col],
+                            date: weekStart?.add(Duration(days: col)),
+                            sessions: weekStart == null
+                                ? const []
+                                : sessionsForDate(
+                                    weekStart!.add(Duration(days: col)),
+                                  ),
+                            exams: weekStart == null
+                                ? const []
+                                : examsForDate(
+                                    weekStart!.add(Duration(days: col)),
+                                  ),
+                            isToday: isTodayDate(
+                              weekStart?.add(Duration(days: col)),
+                            ),
                             slotHeight: slotHeight,
                             dense: dense,
                             onOpenCourse: onOpenCourse,
@@ -208,8 +203,6 @@ class _WeekGrid extends StatelessWidget {
     );
   }
 
-  static bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
 /// 午休 / 晚休横条：不透明底色覆盖整行，覆盖掉各天列的竖分隔线。
@@ -232,7 +225,9 @@ class _BreakBand extends StatelessWidget {
       decoration: BoxDecoration(
         color: bandColor,
         border: Border.symmetric(
-          horizontal: BorderSide(color: AppColors.line.withValues(alpha: 0.6)),
+          horizontal: AppColors.isDesktop
+              ? BorderSide(color: AppColors.line.withValues(alpha: 0.6))
+              : BorderSide(color: AppColors.lineSoft, width: 0.5),
         ),
       ),
       alignment: Alignment.center,
@@ -271,7 +266,11 @@ class _DayHeader extends StatelessWidget {
                 alpha: AppColors.isDark ? 0.14 : 0.08,
               )
             : null,
-        border: Border(left: BorderSide(color: AppColors.line)),
+        border: Border(
+          left: AppColors.isDesktop
+              ? BorderSide(color: AppColors.line)
+              : BorderSide(color: AppColors.lineSoft, width: 0.5),
+        ),
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -327,6 +326,7 @@ class _DayHeader extends StatelessWidget {
 class _DayColumn extends StatelessWidget {
   const _DayColumn({
     required this.day,
+    required this.date,
     required this.sessions,
     required this.exams,
     required this.isToday,
@@ -343,19 +343,20 @@ class _DayColumn extends StatelessWidget {
   });
 
   final int day;
+  final DateTime? date;
   final List<CourseSession> sessions;
   final List<ExamEntry> exams;
   final bool isToday;
   final double slotHeight;
   final bool dense;
-  final void Function(CourseSession session)? onOpenCourse;
+  final void Function(CourseSession session, DateTime date)? onOpenCourse;
   final void Function(ExamEntry exam)? onOpenExam;
   final Set<String> notedCourseIds;
-  final void Function(CourseSession session)? onEditCourse;
+  final void Function(CourseSession session, DateTime date)? onEditCourse;
   final int? selectedDay;
   final int? selectedPeriod;
-  final void Function(int day, int period)? onCellLongPress;
-  final void Function(int day, int period)? onCellSecondaryTap;
+  final void Function(int day, int period, DateTime? date)? onCellLongPress;
+  final void Function(int day, int period, DateTime? date)? onCellSecondaryTap;
 
   @override
   Widget build(BuildContext context) {
@@ -364,10 +365,16 @@ class _DayColumn extends StatelessWidget {
       decoration: BoxDecoration(
         color: isToday
             ? AppColors.campusBlue.withValues(
-                alpha: AppColors.isDark ? 0.18 : 0.10,
+                alpha: AppColors.isDark
+                    ? 0.18
+                    : (AppColors.isDesktop ? 0.10 : 0.08),
               )
             : null,
-        border: Border(left: BorderSide(color: AppColors.line)),
+        border: Border(
+          left: AppColors.isDesktop
+              ? BorderSide(color: AppColors.line)
+              : BorderSide(color: AppColors.lineSoft, width: 0.5),
+        ),
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -383,10 +390,10 @@ class _DayColumn extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onLongPress: onCellLongPress == null
                     ? null
-                    : () => onCellLongPress!(day, period),
+                    : () => onCellLongPress!(day, period, date),
                 onSecondaryTap: onCellSecondaryTap == null
                     ? null
-                    : () => onCellSecondaryTap!(day, period),
+                    : () => onCellSecondaryTap!(day, period, date),
                 child: Container(
                   decoration: (selectedDay == day && selectedPeriod == period)
                       ? BoxDecoration(
@@ -431,13 +438,13 @@ class _DayColumn extends StatelessWidget {
                     notedCourseIds.contains(session.id),
                 onTap: onOpenCourse == null
                     ? null
-                    : () => onOpenCourse!(session),
+                    : () => date == null ? null : onOpenCourse!(session, date!),
                 onLongPress: onEditCourse == null
                     ? null
-                    : () => onEditCourse!(session),
+                    : () => date == null ? null : onEditCourse!(session, date!),
                 onSecondaryTap: onEditCourse == null
                     ? null
-                    : () => onEditCourse!(session),
+                    : () => date == null ? null : onEditCourse!(session, date!),
               ),
             ),
           for (final exam in exams) _examPositioned(exam, gridHeight),
@@ -469,7 +476,8 @@ class _DayColumn extends StatelessWidget {
     );
     final top = _slotTopFor(slotHeight, startPeriod) + 3;
     final cardHeight =
-        _slotSpanHeightFor(slotHeight, startPeriod, endPeriod) - 6;
+        _slotSpanHeightFor(slotHeight, startPeriod, endPeriod) -
+        (dense ? 4 : 6);
     var safeTop = top;
     if (safeTop < 4) safeTop = 4;
     if (safeTop + cardHeight > gridHeight) {
@@ -477,12 +485,13 @@ class _DayColumn extends StatelessWidget {
     }
     return Positioned(
       top: safeTop,
-      left: 4,
-      right: 4,
+      left: dense ? 2 : 4,
+      right: dense ? 2 : 4,
       height: cardHeight,
       child: _ExamCard(
         exam: exam,
         compact: true,
+        dense: dense,
         onTap: onOpenExam == null ? null : () => onOpenExam!(exam),
       ),
     );
@@ -516,6 +525,7 @@ class _CourseCard extends StatelessWidget {
         final compact =
             constraints.maxHeight.isFinite && constraints.maxHeight < 54;
         final showRoom = session.room.trim().isNotEmpty;
+        final centered = dense || !AppColors.isDesktop;
         final padLeft = dense ? 4.5 : 8.0;
         final padRight = dense ? 4.5 : 6.0;
         final Widget cardContent = Container(
@@ -528,14 +538,9 @@ class _CourseCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: tint,
               borderRadius: BorderRadius.circular(dense ? 10 : 8),
-              // 手机端（dense）去掉左侧 3px 深色竖条，改用与底色同系的极淡
-              // 1px 描边；桌面端保持原有的深色左边条。
+              // 手机端（dense）去掉左侧 3px 深色竖条与外描边；桌面端保持深色左边条。
               border: dense
-                  ? Border.all(
-                      color: inkColor.withValues(
-                        alpha: AppColors.isDark ? 0.16 : 0.10,
-                      ),
-                    )
+                  ? null
                   : Border(left: BorderSide(color: inkColor, width: 3)),
             ),
             // 课名 / 地点 / 教师都【完整显示】：不再用省略号，允许换行；
@@ -546,12 +551,15 @@ class _CourseCard extends StatelessWidget {
                 final maxW = inner.maxWidth;
                 return FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.center,
+                  // 移动端文字上下左右全部居中；桌面端保持顶部水平居中。
+                  alignment: centered ? Alignment.center : Alignment.topCenter,
                   child: SizedBox(
                     width: maxW,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: centered
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.start,
                       children: [
                         // 课程名：字号最大且加粗、居中；超长自然换行、完整显示。
                         SizedBox(
@@ -575,7 +583,9 @@ class _CourseCard extends StatelessWidget {
                             width: maxW,
                             child: Text(
                               session.room,
-                              textAlign: TextAlign.center,
+                              textAlign: centered
+                                  ? TextAlign.center
+                                  : TextAlign.start,
                               softWrap: true,
                               overflow: TextOverflow.clip,
                               style: TextStyle(
@@ -605,7 +615,7 @@ class _CourseCard extends StatelessWidget {
                 child: cardContent,
               );
         return M3Pressable(
-          enabled: onTap != null,
+          enabled: !AppColors.isDesktop && onTap != null,
           pressedScale: 0.955,
           child: GestureDetector(
             onTap: onTap,

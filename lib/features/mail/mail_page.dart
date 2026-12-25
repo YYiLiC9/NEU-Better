@@ -217,7 +217,6 @@ class _MailPageState extends ConsumerState<MailPage> {
             ),
           ],
         ),
-        Divider(height: 1, color: AppColors.line),
         Expanded(child: body),
       ],
     );
@@ -282,7 +281,7 @@ class _MailPageState extends ConsumerState<MailPage> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
               itemCount: _items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 4),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final item = _items[index];
                 return _MailListItem(
@@ -328,16 +327,12 @@ class _MailListItem extends StatelessWidget {
     final unread = !item.read;
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(AppRadii.small),
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadii.small),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: Container(
+        child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadii.small),
-            border: Border.all(color: AppColors.lineSoft),
-          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

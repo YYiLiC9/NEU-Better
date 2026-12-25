@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,22 +72,35 @@ Future<void> _pumpHome(WidgetTester tester) async {
   }
 }
 
+Finder _timetableMarker(TargetPlatform platform) => platform ==
+        TargetPlatform.android
+    ? find.text('同步')
+    : find.text('我的课表');
+
 void main() {
   testWidgets(
     'switching to the timetable and back to home restores the overview',
     (tester) async {
+      final platform = defaultTargetPlatform;
+      if (platform == TargetPlatform.android) {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+      }
+      final timetableMarker = _timetableMarker(platform);
       await _pumpHome(tester);
       // 默认落在首页根，可见卡片。
       expect(find.text('余额中心'), findsOneWidget);
 
       await tester.tap(find.text('课表'));
       await tester.pumpAndSettle();
-      expect(find.text('我的课表'), findsOneWidget);
+      expect(timetableMarker, findsOneWidget);
 
       await tester.tap(find.text('首页'));
       await tester.pumpAndSettle();
       // 修复后：点「首页」不再残留课表，而是回到首页概览。
-      expect(find.text('我的课表'), findsNothing);
+      expect(timetableMarker, findsNothing);
       expect(find.text('余额中心'), findsOneWidget);
     },
     variant: const TargetPlatformVariant({
@@ -98,6 +112,14 @@ void main() {
   testWidgets(
     'returning from the timetable keeps the last home sub-page',
     (tester) async {
+      final platform = defaultTargetPlatform;
+      if (platform == TargetPlatform.android) {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+      }
+      final timetableMarker = _timetableMarker(platform);
       await _pumpHome(tester);
 
       // 打开首页二级页「插件库」。
@@ -107,12 +129,12 @@ void main() {
 
       await tester.tap(find.text('课表'));
       await tester.pumpAndSettle();
-      expect(find.text('我的课表'), findsOneWidget);
+      expect(timetableMarker, findsOneWidget);
 
       // 从课表点「首页」应回到上次的「插件库」二级页，而不是课表。
       await tester.tap(find.text('首页').first);
       await tester.pumpAndSettle();
-      expect(find.text('我的课表'), findsNothing);
+      expect(timetableMarker, findsNothing);
       expect(find.text('插件库'), findsOneWidget);
 
       // 已在首页二级页再次点「首页」→ 回到概览根。

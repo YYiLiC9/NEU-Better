@@ -10,6 +10,7 @@ import 'package:neu_better_pro/core/auth/auth_exception.dart';
 import 'package:neu_better_pro/core/auth/saved_credentials.dart';
 import 'package:neu_better_pro/core/network/srun_portal_client.dart';
 import 'package:neu_better_pro/core/platform/campus_wifi.dart';
+import 'package:neu_better_pro/core/platform/windows_wifi.dart';
 import 'package:neu_better_pro/core/plugins/campus_network_plugin.dart';
 import 'package:neu_better_pro/core/plugins/plugin_service.dart';
 import 'package:neu_better_pro/core/settings/app_settings.dart';
@@ -18,6 +19,7 @@ import 'package:neu_better_pro/features/home/widgets/campus_network_card.dart';
 import 'package:neu_better_pro/features/plugins/campus_network_controller.dart';
 import 'package:neu_better_pro/features/plugins/campus_network_page.dart';
 import 'package:neu_better_pro/features/plugins/campus_network_provider.dart';
+import 'package:neu_better_pro/features/plugins/campus_network_startup.dart';
 
 const _credentials = SavedCredentials(
   username: '20260001',
@@ -44,27 +46,50 @@ class _MemorySettings extends AppSettingsStore {
   Future<void> save(AppSettings settings) async => json = settings.toJson();
 }
 
-class _Wifi implements CampusWifi {
-  String? current;
-  CampusWifiException? ssidError;
+class _StartupSettings extends AppSettingsStore {
+  late AppSettings settings;
 
   @override
-  Future<String?> currentSsid() async {
+  Future<AppSettings> readForAccount(String account) async {
+    expect(account, _credentials.username);
+    return settings;
+  }
+}
+
+class _Wifi extends WindowsWifi {
+  String? current;
+  CampusWifiException? ssidError;
+  bool unavailable = false;
+  Future<void> Function(String)? onConnect;
+  int attempts = 0;
+
+  @override
+  Future<String?> currentSsid({String? preferred}) async {
     if (ssidError case final error?) throw error;
+    if (unavailable) throw const WindowsWifiException('没有可用的 Wi-Fi 网卡');
     return current;
   }
 
   @override
   Future<String?> ipv4Address(String ssid) async =>
       current == ssid ? '192.0.2.9' : null;
+
+  @override
+  Future<void> connect(String ssid) async {
+    attempts++;
+    await onConnect?.call(ssid);
+    current = ssid;
+  }
 }
 
 class _Gateway extends SrunPortalClient {
   SrunStatus next = _offline;
+  SrunStatus? systemStatus;
   Future<SrunStatus> Function()? onStatus;
   Future<void> Function()? onLogin;
   Future<void> Function()? onLogout;
   int reads = 0;
+  int systemReads = 0;
   int logins = 0;
   int logouts = 0;
   String? sourceAddress;
@@ -74,6 +99,10 @@ class _Gateway extends SrunPortalClient {
 
   @override
   Future<SrunStatus> status() async {
+    if (sourceAddress == null) {
+      systemReads++;
+      return systemStatus ?? (throw const SrunUnavailable());
+    }
     reads++;
     return onStatus != null ? await onStatus!() : next;
   }
@@ -83,7 +112,11 @@ class _Gateway extends SrunPortalClient {
     expect(ticket, _ticket);
     logins++;
     await onLogin?.call();
-    next = _online;
+    if (sourceAddress == null) {
+      systemStatus = _online;
+    } else {
+      next = _online;
+    }
   }
 
   @override
@@ -92,7 +125,11 @@ class _Gateway extends SrunPortalClient {
     expect(session.clientIp, _online.clientIp);
     logouts++;
     await onLogout?.call();
-    next = _offline;
+    if (sourceAddress == null) {
+      systemStatus = _offline;
+    } else {
+      next = _offline;
+    }
   }
 }
 
@@ -100,7 +137,9 @@ class _TestNetwork {
   _TestNetwork({
     SavedCredentials? saved = _credentials,
     bool supported = true,
+    bool desktop = true,
     AppSettings initial = const AppSettings(),
+    Future<String?> Function()? wiredAddress,
     Future<void> Function()? requestWifiPermission,
   }) {
     settings = AppSettingsController(store: store, initial: initial);
@@ -118,8 +157,11 @@ class _TestNetwork {
       },
       account: _credentials.username,
       supported: supported,
+      desktop: desktop,
+      wiredAddress: wiredAddress,
       wifi: wifi,
       gateway: gateway,
+      connectWifiAtStartup: desktop ? wifi.connect : null,
       requestWifiPermission: requestWifiPermission,
     );
   }
@@ -150,7 +192,7 @@ class _TestNetwork {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('keeps the local plugin only for Android', () async {
+  test('keeps the local plugin for Windows and Android', () async {
     final directory = await Directory.systemTemp.createTemp(
       'campus_plugin_test_',
     );
@@ -167,10 +209,19 @@ void main() {
       cacheCandidates: [cache],
     );
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final manifest = (await service.fetchCatalog()).byId(campusNetworkPluginId);
     expect(manifest, same(campusNetworkPlugin));
     await service.install(manifest!);
+    expect(
+      await service.readInstalledManifests(),
+      contains(campusNetworkPlugin),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(
+      (await service.fetchCatalog()).byId(campusNetworkPluginId),
+      same(campusNetworkPlugin),
+    );
     expect(
       await service.readInstalledManifests(),
       contains(campusNetworkPlugin),
@@ -181,10 +232,10 @@ void main() {
   });
 
   test(
-    'manual login uses campus Wi-Fi and confirms billing metrics',
+    'manual login uses the current Windows Wi-Fi and confirms billing metrics',
     () async {
       final network = _TestNetwork();
-      network.wifi.current = 'NEU';
+      network.wifi.current = 'Campus bridge';
       addTearDown(network.dispose);
       final controller = network.controller;
       final phases = <CampusConnectPhase>[];
@@ -197,17 +248,29 @@ void main() {
         CampusConnectPhase.idle,
       ]);
       expect(controller.gatewayOnline, isTrue);
-      expect(controller.connectionLabel, 'Wi-Fi · NEU');
+      expect(controller.connectionLabel, 'Wi-Fi · Campus bridge');
       expect(controller.balance, 12.5);
       expect(controller.sumBytes, 1048576);
       expect(network.gateway.logins, 1);
 
       await controller.loginGateway();
+      expect(network.wifi.attempts, 0);
       expect(network.gateway.logins, 1);
       expect(network.credentialReads, 1);
       expect(network.ticketRequests, 1);
     },
   );
+
+  test('startup stops at Wi-Fi failure and never reads credentials', () async {
+    final network = _TestNetwork();
+    addTearDown(network.dispose);
+    network.wifi.onConnect = (_) async =>
+        throw const WindowsWifiException('无线电已关闭');
+    await network.controller.connectAtStartup('NEU');
+    expect(network.controller.error, '无线电已关闭');
+    expect(network.gateway.reads, 0);
+    expect(network.credentialReads, 0);
+  });
 
   test(
     'reports unreachable gateway and login rejection at the correct stages',
@@ -220,10 +283,11 @@ void main() {
       network.gateway.onStatus = () async => throw const SrunUnavailable();
       await network.controller.loginGateway();
       expect(network.controller.error, contains('无法访问学校网关'));
-      expect(network.controller.statusLabel, '已连接校园网 · 网关状态未知');
+      expect(network.controller.statusLabel, '未连接校园网');
       expect(network.controller.canLogin, isFalse);
       expect(network.controller.connectionLabel, 'Wi-Fi · NEU');
       expect(network.credentialReads, 0);
+      expect(network.wifi.attempts, 0);
       network.gateway.onStatus = null;
       network.gateway.onLogin = () async => throw const SrunRejected('账户余额不足');
       await network.controller.loginGateway();
@@ -254,7 +318,7 @@ void main() {
     tester,
   ) async {
     final network = _TestNetwork();
-    network.wifi.current = 'NEU';
+    network.wifi.current = 'Campus bridge';
     final statusGate = Completer<SrunStatus>();
     final loginGate = Completer<void>();
     network.gateway.onLogin = () => loginGate.future;
@@ -266,7 +330,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(find.text('账号'), findsOneWidget);
     expect(find.text('网关IP'), findsOneWidget);
-    expect(find.text('Wi-Fi · NEU'), findsOneWidget);
+    expect(find.text('Wi-Fi · Campus bridge'), findsOneWidget);
     expect(find.text('未连接'), findsOneWidget);
     expect(find.text('联机网关后获取更多信息'), findsOneWidget);
     expect(find.text('网费余额'), findsNothing);
@@ -327,7 +391,7 @@ void main() {
   testWidgets(
     'offers the official browser flow when CAS requires verification',
     (tester) async {
-      final network = _TestNetwork();
+      final network = _TestNetwork(desktop: false);
       network.wifi.current = 'NEU';
       network.onRequestTicket = () async =>
           throw const SecondaryVerificationRequired();
@@ -345,8 +409,7 @@ void main() {
   );
 
   test('does not redeem a CAS ticket after the gateway IPv4 changes', () async {
-    final network = _TestNetwork();
-    network.wifi.current = 'NEU';
+    final network = _TestNetwork(wiredAddress: () async => '192.0.2.9');
     addTearDown(network.dispose);
     network.onRequestTicket = () async {
       network.gateway.next = const SrunStatus(
@@ -361,8 +424,7 @@ void main() {
   });
 
   test('logout will not disconnect a different gateway session', () async {
-    final network = _TestNetwork();
-    network.wifi.current = 'NEU';
+    final network = _TestNetwork(wiredAddress: () async => '192.0.2.9');
     addTearDown(network.dispose);
     network.gateway.next = _online;
     await network.controller.refresh();
@@ -497,17 +559,112 @@ void main() {
     },
   );
 
-  testWidgets('the page cannot log in when unsupported', (tester) async {
+  testWidgets('the page cannot log in on other platforms', (tester) async {
     final network = _TestNetwork(supported: false);
     await tester.pumpWidget(
       network.scope(const MaterialApp(home: CampusNetworkPage())),
     );
     await tester.pumpAndSettle();
-    expect(find.text('仅支持 Android'), findsOneWidget);
+    expect(find.text('仅支持 Windows 和 Android'), findsOneWidget);
     expect(find.text('登录网关'), findsNothing);
     expect(find.widgetWithText(FilledButton, '登录网关'), findsNothing);
+    expect(network.wifi.attempts, 0);
     await tester.pumpWidget(const SizedBox());
   });
+
+  test('uses the current Ethernet route before attempting Wi-Fi', () async {
+    final network = _TestNetwork(wiredAddress: () async => '192.0.2.10');
+    addTearDown(network.dispose);
+    await network.controller.loginGateway();
+    expect(network.wifi.attempts, 0);
+    expect(network.gateway.sourceAddress, '192.0.2.10');
+    expect(network.gateway.logins, 1);
+    expect(network.controller.connectionLabel, '有线网络');
+    expect(network.controller.gatewayOnline, isTrue);
+  });
+
+  test(
+    'detects a campus session on a virtual Windows route without Wi-Fi',
+    () async {
+      final network = _TestNetwork(wiredAddress: () async => null);
+      addTearDown(network.dispose);
+      network.wifi.unavailable = true;
+      network.gateway.systemStatus = _online;
+
+      await network.controller.refresh();
+      expect(network.controller.connectionLabel, '系统当前线路');
+      expect(network.controller.gatewayOnline, isTrue);
+      expect(network.controller.balance, 12.5);
+      expect(network.controller.sumBytes, 1048576);
+      expect(network.controller.error, isNull);
+
+      await network.controller.loginGateway();
+      expect(network.wifi.attempts, 0);
+      expect(network.credentialReads, 0);
+      expect(network.gateway.logins, 0);
+      expect(network.gateway.systemReads, 2);
+    },
+  );
+
+  test(
+    'releases the source binding when the selected interface cannot reach SRun',
+    () async {
+      final network = _TestNetwork(wiredAddress: () async => '192.0.2.10');
+      addTearDown(network.dispose);
+      network.gateway.onStatus = () async => throw const SrunUnavailable();
+      network.gateway.systemStatus = _online;
+
+      await network.controller.refresh();
+      expect(network.gateway.sourceAddress, isNull);
+      expect(network.controller.gatewayOnline, isTrue);
+      expect(network.controller.connectionLabel, '有线网络');
+
+      network.gateway.onStatus = null;
+      network.gateway.next = _online;
+      await network.controller.refresh();
+      expect(network.gateway.sourceAddress, '192.0.2.10');
+      expect(network.controller.connectionLabel, '有线网络');
+    },
+  );
+
+  test(
+    'logs in through the current virtual route when its gateway is offline',
+    () async {
+      final network = _TestNetwork(wiredAddress: () async => null);
+      addTearDown(network.dispose);
+      network.gateway.systemStatus = _offline;
+      await network.controller.refresh();
+      expect(network.controller.gatewayOnline, isFalse);
+
+      await network.controller.loginGateway();
+      expect(network.wifi.attempts, 0);
+      expect(network.gateway.sourceAddress, isNull);
+      expect(network.gateway.logins, 1);
+      expect(network.controller.connectionLabel, '系统当前线路');
+      expect(network.controller.gatewayOnline, isTrue);
+    },
+  );
+
+  test(
+    'startup falls back to the configured Wi-Fi when IPGW is unreachable',
+    () async {
+      final network = _TestNetwork(wiredAddress: () async => '192.0.2.10');
+      addTearDown(network.dispose);
+      network.gateway.onStatus = () async {
+        if (network.gateway.sourceAddress == '192.0.2.10') {
+          throw const SrunUnavailable();
+        }
+        return network.gateway.next;
+      };
+      await network.controller.connectAtStartup('NEU');
+      expect(network.wifi.attempts, 1);
+      expect(network.gateway.sourceAddress, '192.0.2.9');
+      expect(network.controller.connectionLabel, 'Wi-Fi · NEU');
+      expect(network.controller.gatewayOnline, isTrue);
+      await network.controller.refresh();
+      expect(network.controller.gatewayOnline, isTrue);
+    },
+  );
 
   testWidgets(
     'Android lays out gateway use vertically with reduced motion on a small screen',
@@ -516,7 +673,7 @@ void main() {
       tester.view.physicalSize = const Size(360, 720);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final network = _TestNetwork();
+      final network = _TestNetwork(desktop: false);
       network.wifi.current = 'NEU-mobile';
       await tester.pumpWidget(
         network.scope(
@@ -544,6 +701,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(network.gateway.logins, 1);
       expect(find.text('已连接'), findsOneWidget);
+      expect(network.wifi.attempts, 0);
       expect(find.text('联机网关后获取更多信息'), findsNothing);
       expect(
         tester.getTopLeft(find.text('网费余额')).dy,
@@ -558,7 +716,7 @@ void main() {
   test(
     'Android checks IPGW only on the recognized campus Wi-Fi names',
     () async {
-      final network = _TestNetwork();
+      final network = _TestNetwork(desktop: false);
       addTearDown(network.dispose);
       for (final ssid in ['NEU', 'neu-mobile', 'NEU－mobile', 'NEU2.4G']) {
         network.wifi.current = ssid;
@@ -574,12 +732,13 @@ void main() {
         expect(network.controller.canLogin, isFalse);
       }
       expect(network.gateway.reads, 4);
+      expect(network.gateway.systemReads, 0);
       expect(network.credentialReads, 0);
     },
   );
 
   test('Android keeps campus Wi-Fi status when IPGW is unreachable', () async {
-    final network = _TestNetwork();
+    final network = _TestNetwork(desktop: false);
     addTearDown(network.dispose);
     network.wifi.current = 'NEU2.4G';
     network.gateway.onStatus = () async => throw const SrunUnavailable();
@@ -587,7 +746,23 @@ void main() {
     expect(network.controller.statusLabel, '已连接校园网 · 网关状态未知');
     expect(network.controller.error, contains('无法访问学校网关'));
     expect(network.controller.canLogin, isFalse);
+    expect(network.gateway.systemReads, 0);
   });
+
+  test(
+    'Windows distinguishes a gateway error response from no connection',
+    () async {
+      final network = _TestNetwork();
+      addTearDown(network.dispose);
+      network.wifi.current = 'NEU';
+      network.gateway.onStatus = () async => throw const SrunRejected('系统维护中');
+      await network.controller.refresh();
+      expect(network.controller.statusLabel, '已连接校园网 · 网关状态未知');
+      expect(network.controller.error, '系统维护中');
+      expect(network.controller.canLogin, isFalse);
+      expect(network.gateway.systemReads, 0);
+    },
+  );
 
   testWidgets('Android requests location only after an explicit click', (
     tester,
@@ -595,6 +770,7 @@ void main() {
     late final _TestNetwork network;
     var requests = 0;
     network = _TestNetwork(
+      desktop: false,
       requestWifiPermission: () async {
         requests++;
         network.wifi.ssidError = null;
@@ -617,6 +793,59 @@ void main() {
     expect(network.controller.canLogin, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'Windows exposes the boot switch only when app startup is enabled',
+    (tester) async {
+      for (final autoStart in [false, true]) {
+        final network = _TestNetwork(
+          initial: AppSettings(autoStart: autoStart),
+        );
+        await tester.pumpWidget(
+          network.scope(const MaterialApp(home: CampusNetworkPage())),
+        );
+        await tester.pumpAndSettle();
+        final tile = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+        expect(tile.onChanged != null, autoStart);
+        tile.onChanged?.call(true);
+        expect(network.settings.campusAutoConnect, autoStart);
+        expect(
+          network.settings.settings
+              .copyWith(autoStart: false)
+              .campusAutoConnect,
+          isFalse,
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    },
+  );
+
+  test(
+    'startup only reads the scoped settings and respects both flags',
+    () async {
+      final store = _StartupSettings();
+      var attempts = 0;
+      for (final flags in [
+        const AppSettings(campusAutoConnect: true),
+        const AppSettings(autoStart: true),
+        const AppSettings(autoStart: true, campusAutoConnect: true),
+      ]) {
+        store.settings = AppSettings.fromJson(flags.toJson());
+        await connectCampusNetworkAtStartup(
+          sessionAccount: _credentials.username,
+          readCredentials: () async => _credentials,
+          settingsStore: store,
+          connect: (settings, account, credentials) async {
+            attempts++;
+            expect(settings.campusAutoConnect, isTrue);
+            expect(account, _credentials.username);
+            expect(credentials, same(_credentials));
+          },
+        );
+      }
+      expect(attempts, 1);
+    },
+  );
 
   testWidgets('does not poll cards outside the scroll viewport', (
     tester,

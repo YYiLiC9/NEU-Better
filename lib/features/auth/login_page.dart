@@ -80,7 +80,21 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final scaffold = Scaffold(
       backgroundColor: AppColors.canvas,
       body: DecoratedBox(
-        decoration: BoxDecoration(color: AppColors.canvas),
+        decoration: BoxDecoration(
+          gradient: AppColors.isDesktop
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppColors.canvas,
+                    AppColors.isDark
+                        ? const Color(0xFF101A27)
+                        : AppColors.surface,
+                  ],
+                )
+              : null,
+          color: AppColors.isDesktop ? null : AppColors.canvas,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 900;
@@ -114,6 +128,64 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               );
             }
 
+            if (!AppColors.isDesktop) {
+              final topPad = keyboardVisible
+                  ? 16.0 + insets.top
+                  : 32.0 + insets.top;
+              return SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  topPad,
+                  20,
+                  16 + insets.bottom,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight:
+                        (constraints.maxHeight - topPad - 16 - insets.bottom)
+                            .clamp(0.0, constraints.maxHeight),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 440),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!keyboardVisible) ...[
+                                const _MiuixLoginHeader(),
+                                const SizedBox(height: 28),
+                              ],
+                              _buildCard(
+                                context,
+                                compact: true,
+                                busy: busy,
+                                message: message,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 24),
+                        child: Text(
+                          '非官方 · 开源 · AGPL-3.0',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.faint,
+                            fontSize: 11,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
             final usableHeight = (constraints.maxHeight - insets.top).clamp(
               0.0,
               constraints.maxHeight,
@@ -185,11 +257,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
       ),
     );
-    if (isWideViewport) return scaffold;
+    if (isWideViewport || AppColors.isDesktop) return scaffold;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.edgeToEdgeOverlayStyle(
         isDark: AppColors.isDark,
-        statusBarDarkIcons: false,
+        statusBarDarkIcons: !AppColors.isDark,
       ),
       child: scaffold,
     );
@@ -201,7 +273,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     required bool busy,
     required String? message,
   }) {
-    final scheme = Theme.of(context).colorScheme;
+    final isM3 = !AppColors.isDesktop;
     return Container(
       padding: EdgeInsets.fromLTRB(
         compact ? 22 : 34,
@@ -209,82 +281,106 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         compact ? 22 : 34,
         compact ? 22 : 30,
       ),
-      decoration: ShapeDecoration(
-        color: scheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.7),
-          ),
-        ),
-      ),
+      decoration: isM3
+          ? BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(22),
+            )
+          : BoxDecoration(
+              color: AppColors.surface.withValues(
+                alpha: AppColors.isDark ? 0.98 : 0.96,
+              ),
+              borderRadius: BorderRadius.circular(compact ? 22 : 24),
+              border: Border.all(
+                color: AppColors.isDark ? AppColors.line : Colors.white,
+              ),
+              boxShadow: AppColors.isDark
+                  ? null
+                  : const [
+                      BoxShadow(
+                        color: Color(0x1A0B2E5C),
+                        blurRadius: 42,
+                        offset: Offset(0, 18),
+                      ),
+                    ],
+            ),
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: compact ? 40 : 44,
-                  height: compact ? 40 : 44,
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(13),
-                    border: Border.all(color: AppColors.line),
+            if (!compact || AppColors.isDesktop) ...[
+              Row(
+                children: [
+                  Container(
+                    width: compact ? 40 : 44,
+                    height: compact ? 40 : 44,
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Image.asset(
+                      'assets/app_icon.png',
+                      fit: BoxFit.contain,
+                      excludeFromSemantics: true,
+                    ),
                   ),
-                  child: Image.asset(
-                    'assets/app_icon.png',
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'NEU·Better·Pro',
-                        style: TextStyle(
-                          color: AppColors.ink,
-                          fontSize: compact ? 13.5 : 14.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.1,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'NEU·Better·Pro',
+                          style: TextStyle(
+                            color: AppColors.ink,
+                            fontSize: compact ? 13.5 : 14.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.1,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '校园统一身份认证',
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 1.0,
+                        const SizedBox(height: 2),
+                        Text(
+                          '校园统一身份认证',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 1.0,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            SizedBox(height: compact ? 22 : 28),
+                ],
+              ),
+              SizedBox(height: compact ? 22 : 28),
+            ],
             Text(
               '登录你的校园账号',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontSize: compact ? 26 : 30,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
+                fontSize: isM3
+                    ? (compact ? 20 : 28)
+                    : (compact ? 26 : 30),
+                fontWeight: isM3 ? FontWeight.w700 : FontWeight.w800,
+                letterSpacing: isM3 ? -0.4 : -0.6,
+                color: isM3 ? AppColors.ink : null,
               ),
             ),
-            const SizedBox(height: 7),
+            SizedBox(height: isM3 ? 6 : 7),
             Text(
               '登录后查看课表、余额、邮件与校园通知。',
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(fontSize: compact ? 12 : 13),
+              style: isM3
+                  ? TextStyle(
+                      color: AppColors.muted,
+                      fontSize: compact ? 12.5 : 13,
+                    )
+                  : Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(fontSize: compact ? 12 : 13),
             ),
-            SizedBox(height: compact ? 22 : 26),
+            SizedBox(height: isM3 ? (compact ? 20 : 26) : (compact ? 22 : 26)),
             _FieldLabel(label: '学号'),
             const SizedBox(height: 7),
             TextFormField(
@@ -400,11 +496,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
             const SizedBox(height: 18),
             M3Pressable(
-              enabled: !busy,
+              enabled: !busy && !AppColors.isDesktop,
               child: SizedBox(
                 width: double.infinity,
-                height: compact ? 48 : 48,
+                height: isM3 ? 50 : 48,
                 child: FilledButton(
+                  style: isM3
+                      ? FilledButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                        )
+                      : null,
                   onPressed: busy ? null : _submit,
                   child: AnimatedSwitcher(
                     duration: AppMotion.short4,
