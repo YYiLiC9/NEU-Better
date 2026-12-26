@@ -56,13 +56,11 @@ class _WeekGrid extends StatelessWidget {
         date.year == now.year &&
         date.month == now.month &&
         date.day == now.day;
-    final isM3 = !AppColors.isDesktop;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        border: isM3 ? null : Border.all(color: AppColors.line),
-        borderRadius: BorderRadius.circular(isM3 ? 20 : 8),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: GestureDetector(
         behavior: HitTestBehavior.deferToChild,

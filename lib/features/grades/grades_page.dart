@@ -181,7 +181,6 @@ class _GradesPageState extends State<GradesPage> {
             onBack: widget.onBack,
             actions: [refreshButton],
           ),
-          if (AppColors.isDesktop) Divider(height: 1, color: AppColors.line),
           Expanded(child: body),
         ],
       );
@@ -346,7 +345,6 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = AppColors.isDesktop;
     final avgSub = stats.weightedGpa != null
         ? '平均绩点 ${formatGpa(stats.weightedGpa)}'
         : '百分制加权';
@@ -427,21 +425,9 @@ class _SummaryCard extends StatelessWidget {
       ],
     );
 
-    if (!isDesktop) {
-      return M3SurfaceCard(
-        radius: 20,
-        padding: const EdgeInsets.all(18),
-        child: content,
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
-      ),
+    return M3SurfaceCard(
+      radius: 20,
+      padding: EdgeInsets.all(AppColors.isDesktop ? 20 : 18),
       child: content,
     );
   }
@@ -585,17 +571,9 @@ class _TermChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final bg = isDesktop
-        ? (selected ? AppColors.blueWash : AppColors.surface)
-        : (selected ? scheme.primaryContainer : AppColors.surface);
-    final fg = isDesktop
-        ? (selected ? AppColors.campusBlue : AppColors.muted)
-        : (selected ? scheme.primary : AppColors.muted);
-    final border = isDesktop
-        ? Border.all(color: selected ? AppColors.campusBlue : AppColors.line)
-        : null;
+    final bg = selected ? scheme.primaryContainer : AppColors.surface;
+    final fg = selected ? scheme.primary : AppColors.muted;
 
     return Material(
       color: bg,
@@ -604,12 +582,8 @@ class _TermChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadii.pill),
-        child: Container(
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadii.pill),
-            border: border,
-          ),
           child: Text(
             label,
             maxLines: 1,
@@ -641,7 +615,6 @@ class _FilterToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = AppColors.isDesktop;
     final segmented = M3SegmentedPill<_GradeStatusFilter>(
       compact: true,
       height: 34,
@@ -658,8 +631,7 @@ class _FilterToolbar extends StatelessWidget {
       height: 36,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(isDesktop ? 10 : 12),
-        border: isDesktop ? Border.all(color: AppColors.line) : null,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: TextField(
         controller: controller,
@@ -762,18 +734,7 @@ class _TermSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         MiuixSectionTitle(headerText),
-        if (!AppColors.isDesktop)
-          M3SurfaceCard(radius: 18, child: rows)
-        else
-          Material(
-            color: AppColors.surface,
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: AppColors.line),
-            ),
-            child: rows,
-          ),
+        M3SurfaceCard(radius: 18, child: rows),
       ],
     );
   }
@@ -1056,13 +1017,9 @@ class _EmptyStateCard extends StatelessWidget {
         child: child,
       );
     }
-    return Container(
+    return M3SurfaceCard(
+      radius: 20,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
-      ),
       child: child,
     );
   }
@@ -1098,20 +1055,9 @@ class _NoMatchCard extends StatelessWidget {
         ],
       ],
     );
-    if (!AppColors.isDesktop) {
-      return M3SurfaceCard(
-        radius: 18,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-        child: Center(child: child),
-      );
-    }
-    return Container(
+    return M3SurfaceCard(
+      radius: 18,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.line),
-      ),
       child: Center(child: child),
     );
   }
@@ -1218,8 +1164,10 @@ class _GradeDetailDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.line),
+        borderRadius: BorderRadius.circular(24),
+        side: AppColors.isDark
+            ? BorderSide(color: AppColors.line, width: 0.6)
+            : BorderSide.none,
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440, maxHeight: 560),

@@ -77,18 +77,21 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
             ),
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadii.overlay),
-              border: Border.all(color: AppColors.lineSoft),
+              borderRadius: BorderRadius.circular(24),
+              border: AppColors.isDark
+                  ? Border.all(color: AppColors.line, width: 0.6)
+                  : null,
               boxShadow: AppColors.isDark
                   ? null
                   : [
                       BoxShadow(
                         color: AppColors.cardShadow,
                         blurRadius: 32,
-                        offset: Offset(0, 16),
+                        offset: const Offset(0, 16),
                       ),
                     ],
             ),
+            clipBehavior: Clip.antiAlias,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -142,7 +145,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                Divider(height: 1, color: AppColors.lineSoft),
+                Divider(height: 0.6, thickness: 0.6, color: AppColors.lineSoft),
                 Flexible(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,26 +181,33 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                           ],
                         ),
                       ),
-                      VerticalDivider(width: 1, color: AppColors.lineSoft),
-                      // 右：当前分类内容
+                      VerticalDivider(
+                        width: 0.6,
+                        thickness: 0.6,
+                        color: AppColors.lineSoft,
+                      ),
+                      // 右：当前分类内容（MIUIX 纯净画布底，衬托无描边白/深灰卡片）
                       Expanded(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 140),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeIn,
-                          // 默认 Stack 居中会让内容在视口内垂直居中；改为左上对齐，
-                          // 让每个分类的内容都从顶部开始排。
-                          layoutBuilder: (currentChild, previousChildren) =>
-                              Stack(
-                                alignment: Alignment.topLeft,
-                                children: [...previousChildren, ?currentChild],
+                        child: ColoredBox(
+                          color: AppColors.canvas,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 140),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeIn,
+                            // 默认 Stack 居中会让内容在视口内垂直居中；改为左上对齐，
+                            // 让每个分类的内容都从顶部开始排。
+                            layoutBuilder: (currentChild, previousChildren) =>
+                                Stack(
+                                  alignment: Alignment.topLeft,
+                                  children: [...previousChildren, ?currentChild],
+                                ),
+                            child: SingleChildScrollView(
+                              key: ValueKey<int>(_category),
+                              padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 520),
+                                child: _buildPane(controller),
                               ),
-                          child: SingleChildScrollView(
-                            key: ValueKey<int>(_category),
-                            padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 520),
-                              child: _buildPane(controller),
                             ),
                           ),
                         ),
@@ -220,73 +230,96 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _SectionLabel(icon: Icons.palette_outlined, label: '主题'),
-            const SizedBox(height: 10),
-            const SizedBox(height: 10),
-            _ThemeModeSelector(
-              value: controller.themePreference,
-              onChanged: controller.setThemePreference,
+            _SettingsGroupCard(
+              title: '主题',
+              icon: Icons.palette_outlined,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: _ThemeModeSelector(
+                  value: controller.themePreference,
+                  onChanged: controller.setThemePreference,
+                ),
+              ),
             ),
-            if (Theme.of(context).platform != TargetPlatform.windows) ...[
-              const SizedBox(height: 18),
-              ThemePaletteSection(controller: controller),
-            ],
+            const SizedBox(height: 16),
+            ThemePaletteSection(
+              controller: controller,
+              showDynamicColor:
+                  Theme.of(context).platform != TargetPlatform.windows,
+            ),
             if (Theme.of(context).platform == TargetPlatform.windows) ...[
-              const SizedBox(height: 18),
-              const _SectionLabel(
+              const SizedBox(height: 16),
+              _SettingsGroupCard(
+                title: '界面字体',
                 icon: Icons.font_download_outlined,
-                label: '界面字体',
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: _FontSettings(),
+                ),
               ),
-              const SizedBox(height: 8),
-              const _FontSettings(),
-              const SizedBox(height: 18),
-              const _SectionLabel(icon: Icons.format_size, label: '字体大小'),
-              Row(
-                children: [
-                  const Text('小'),
-                  Expanded(
-                    child: Semantics(
-                      label: '字体大小',
-                      child: Slider(
-                        value: controller.settings.fontSizePreference.index
-                            .toDouble(),
-                        max: (fontSizes.length - 1).toDouble(),
-                        divisions: fontSizes.length - 1,
-                        onChanged: (position) => controller
-                            .setFontSizePreference(fontSizes[position.round()]),
-                        semanticFormatterCallback: (position) {
-                          final scale = fontSizes[position.round()].scale;
-                          return '${(scale * 100).round()}%';
-                        },
+              const SizedBox(height: 16),
+              _SettingsGroupCard(
+                title: '字体大小',
+                icon: Icons.format_size,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      const Text('小'),
+                      Expanded(
+                        child: Semantics(
+                          label: '字体大小',
+                          child: Slider(
+                            value: controller.settings.fontSizePreference.index
+                                .toDouble(),
+                            max: (fontSizes.length - 1).toDouble(),
+                            divisions: fontSizes.length - 1,
+                            onChanged: (position) =>
+                                controller.setFontSizePreference(
+                                  fontSizes[position.round()],
+                                ),
+                            semanticFormatterCallback: (position) {
+                              final scale = fontSizes[position.round()].scale;
+                              return '${(scale * 100).round()}%';
+                            },
+                          ),
+                        ),
                       ),
-                    ),
+                      const Text('大'),
+                    ],
                   ),
-                  const Text('大'),
-                ],
+                ),
               ),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 8),
           ],
         );
       case 1:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _SectionLabel(
+            _SettingsGroupCard(
+              title: '每周起始日',
               icon: Icons.calendar_today_outlined,
-              label: '每周起始日',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _WeekStartSelector(
+                      value: controller.weekStart,
+                      onChanged: controller.setWeekStart,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '学校默认周日为起始日，此处只修改课表显示逻辑',
+                      style: TextStyle(color: AppColors.muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(height: 10),
-            _WeekStartSelector(
-              value: controller.weekStart,
-              onChanged: controller.setWeekStart,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '学校默认周日为起始日，此处只修改课表显示逻辑',
-              style: TextStyle(color: AppColors.muted, fontSize: 11),
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             const _CourseOverlaySection(),
           ],
         );
@@ -294,12 +327,14 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _SectionLabel(
+            const _SettingsGroupCard(
+              title: '系统通知',
               icon: Icons.notifications_active_outlined,
-              label: '系统通知',
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 6),
+                child: NotificationSettingsContent(borderless: true),
+              ),
             ),
-            const SizedBox(height: 10),
-            const NotificationSettingsContent(),
           ],
         );
       default:
@@ -317,7 +352,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                     value: controller.autoUpdate,
                     onChanged: controller.setAutoUpdate,
                   ),
-                  Divider(height: 1, color: AppColors.line),
+                  Divider(height: 0.6, thickness: 0.6, color: AppColors.lineSoft),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
@@ -354,7 +389,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
               ),
             ),
             if (Platform.isWindows) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               _SettingsGroupCard(
                 title: '启动',
                 icon: Icons.power_settings_new_outlined,
@@ -366,7 +401,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                       value: controller.autoStart,
                       onChanged: controller.setAutoStart,
                     ),
-                    Divider(height: 1, color: AppColors.line),
+                    Divider(height: 0.6, thickness: 0.6, color: AppColors.lineSoft),
                     _SwitchRow(
                       icon: Icons.minimize_rounded,
                       title: '开机启动时自动最小化到托盘',
@@ -380,7 +415,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               _SettingsGroupCard(
                 title: '窗口',
                 icon: Icons.desktop_windows_outlined,
@@ -397,7 +432,7 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
                         }
                       },
                     ),
-                    Divider(height: 1, color: AppColors.line),
+                    Divider(height: 0.6, thickness: 0.6, color: AppColors.lineSoft),
                     _SwitchRow(
                       icon: Icons.picture_in_picture_rounded,
                       title: '关闭窗口时最小化到托盘',

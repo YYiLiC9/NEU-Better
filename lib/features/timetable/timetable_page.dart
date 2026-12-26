@@ -1042,6 +1042,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
 
     final controls = Wrap(
+      alignment: WrapAlignment.end,
       spacing: 8,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -1056,8 +1057,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           icon: Icon(Icons.today_outlined, size: 15),
           label: Text('今天'),
           style: OutlinedButton.styleFrom(
+            backgroundColor: AppColors.surface,
             foregroundColor: AppColors.ink,
-            side: BorderSide(color: AppColors.line),
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             minimumSize: const Size(0, 36),
             textStyle: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
@@ -1085,10 +1090,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
 
     return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Expanded(child: title),
-        controls,
+        Flexible(flex: 2, child: title),
+        const SizedBox(width: 12),
+        Flexible(flex: 5, child: controls),
       ],
     );
   }

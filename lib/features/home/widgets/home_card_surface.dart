@@ -4,44 +4,39 @@ import '../../../app/theme/app_theme.dart';
 import '../../../app/widgets/m3_surfaces.dart';
 import '../home_card_layout.dart';
 
-/// 首页卡片的统一交互面：桌面端保留描边/悬浮反馈，移动端采用 HyperOS / MIUIX 无描边卡片。
+/// 首页卡片的统一交互面：双端采用 HyperOS / MIUIX 无描边大圆角卡片，
+/// 桌面端保留鼠标手型与极淡悬停反馈。
 class HomeCardSurface extends StatelessWidget {
   const HomeCardSurface({super.key, required this.child, this.onTap});
 
   final Widget child;
   final VoidCallback? onTap;
 
-  static const double _desktopRadius = 16;
-  static const double _mobileRadius = 20;
+  static const double _radius = 20;
 
   @override
   Widget build(BuildContext context) {
     if (!AppColors.isDesktop) {
-      return M3SurfaceCard(radius: _mobileRadius, onTap: onTap, child: child);
+      return M3SurfaceCard(radius: _radius, onTap: onTap, child: child);
     }
-    final borderRadius = BorderRadius.circular(_desktopRadius);
+    final scheme = Theme.of(context).colorScheme;
+    final borderRadius = BorderRadius.circular(_radius);
     final interactive = onTap != null;
+    final hoverTint = scheme.primary.withValues(alpha: 0.05);
     return Material(
-      color: Colors.transparent,
+      color: AppColors.surface,
       borderRadius: borderRadius,
       clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: borderRadius,
-          border: Border.all(color: AppColors.line),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          mouseCursor: interactive
-              ? SystemMouseCursors.click
-              : MouseCursor.defer,
-          hoverColor: AppColors.blueWash,
-          focusColor: AppColors.blueWash,
-          highlightColor: AppColors.blueWash,
-          splashColor: AppColors.campusBlue.withValues(alpha: 0.10),
-          child: child,
-        ),
+      child: InkWell(
+        onTap: onTap,
+        mouseCursor: interactive
+            ? SystemMouseCursors.click
+            : MouseCursor.defer,
+        hoverColor: hoverTint,
+        focusColor: hoverTint,
+        highlightColor: hoverTint,
+        splashColor: scheme.primary.withValues(alpha: 0.08),
+        child: child,
       ),
     );
   }
@@ -98,9 +93,7 @@ class HomeCardHeader extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
             decoration: BoxDecoration(
-              color: AppColors.isDesktop
-                  ? AppColors.blueWash
-                  : scheme.primaryContainer,
+              color: scheme.primaryContainer,
               borderRadius: BorderRadius.circular(AppRadii.pill),
             ),
             child: Text(
@@ -192,10 +185,8 @@ class _HomeIconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bg = AppColors.isDesktop
-        ? AppColors.campusBlue.withValues(alpha: 0.12)
-        : scheme.primaryContainer;
-    final fg = AppColors.isDesktop ? AppColors.campusBlue : scheme.primary;
+    final bg = scheme.primaryContainer;
+    final fg = scheme.primary;
     return Container(
       width: 32,
       height: 32,

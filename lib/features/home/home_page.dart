@@ -1326,12 +1326,15 @@ class _HomePageState extends ConsumerState<HomePage>
     final reading = prefs?.lastReading;
     final remaining = reading?.rawRemain.trim() ?? '';
     final text = remaining.isEmpty ? '--' : remaining;
+    final barBg = AppColors.isDark ? const Color(0xFF101012) : Colors.white;
     return Container(
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.line)),
+        color: barBg,
+        border: Border(
+          top: BorderSide(color: AppColors.lineSoft, width: 0.5),
+        ),
       ),
       child: Row(
         children: [
@@ -1388,8 +1391,10 @@ class _HomePageState extends ConsumerState<HomePage>
         Container(
           width: 232,
           decoration: BoxDecoration(
-            color: AppColors.surface,
-            border: Border(right: BorderSide(color: AppColors.line)),
+            color: AppColors.isDark ? const Color(0xFF101012) : Colors.white,
+            border: Border(
+              right: BorderSide(color: AppColors.lineSoft, width: 0.5),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1619,43 +1624,21 @@ class _HomePageState extends ConsumerState<HomePage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (AppColors.isDesktop)
-                Container(
-                  padding: EdgeInsets.fromLTRB(
-                    isWide ? 24 : 18,
-                    isWide ? 22 : 18,
-                    isWide ? 20 : 14,
-                    isWide ? 22 : 18,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.blueWash,
-                    borderRadius: BorderRadius.circular(AppRadii.card),
-                    border: Border.all(color: AppColors.line),
-                  ),
-                  child: _HomeMasthead(
-                    accountLabel: widget.session.accountLabel,
-                    week: week,
-                    designMode: _designMode,
-                    onAdd: () => _showHomeSection(_HomeSection.gallery),
-                    onDone: _exitDesign,
-                  ),
-                )
-              else
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    isWide ? 4 : 2,
-                    isWide ? 4 : 4,
-                    isWide ? 4 : 2,
-                    0,
-                  ),
-                  child: _HomeMasthead(
-                    accountLabel: widget.session.accountLabel,
-                    week: week,
-                    designMode: _designMode,
-                    onAdd: () => _showHomeSection(_HomeSection.gallery),
-                    onDone: _exitDesign,
-                  ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  isWide ? 4 : 2,
+                  isWide ? 4 : 4,
+                  isWide ? 4 : 2,
+                  0,
                 ),
+                child: _HomeMasthead(
+                  accountLabel: widget.session.accountLabel,
+                  week: week,
+                  designMode: _designMode,
+                  onAdd: () => _showHomeSection(_HomeSection.gallery),
+                  onDone: _exitDesign,
+                ),
+              ),
               const SizedBox(height: 20),
               AnimatedOpacity(
                 opacity: _layoutLoaded ? 1 : 0,
