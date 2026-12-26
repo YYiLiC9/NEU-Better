@@ -27,6 +27,8 @@ import '../../core/electricity/electricity_models.dart';
 import '../../core/network/campus_card_client.dart';
 import '../../core/network/mail_client.dart';
 import '../../core/plugins/campus_network_plugin.dart';
+import '../../core/plugins/grades_plugin.dart';
+import '../../core/models/grade_models.dart';
 import '../../core/network/neu_service_session.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/plugins/plugin_placement_store.dart';
@@ -52,6 +54,9 @@ import '../../core/models/news_models.dart';
 import '../../core/network/news_client.dart';
 import '../news/news_page.dart';
 import '../news/news_store.dart';
+import '../grades/grades_cache.dart';
+import '../grades/grades_feed.dart';
+import '../grades/grades_page.dart';
 import '../plugins/plugin_runtime_page.dart';
 import '../settings/settings_page.dart';
 import '../timetable/timetable_page.dart';
@@ -64,6 +69,7 @@ import 'home_card_layout.dart';
 import 'home_layout_store.dart';
 import '../../core/update/update_service.dart';
 import 'widgets/campus_network_card.dart';
+import 'widgets/grades_card.dart';
 import 'widgets/home_card_surface.dart';
 import 'widgets/news_card.dart';
 import 'widgets/plugin_card.dart';
@@ -87,6 +93,7 @@ enum _HomeSection {
   notifications,
   network,
   news,
+  grades,
   library,
 }
 
@@ -196,6 +203,11 @@ class _HomePageState extends ConsumerState<HomePage>
   /// 首页「新闻」卡片展示用（best-effort 拉取，失败不影响首页）。
   final _newsSummary = ValueNotifier<(int, List<NewsItem>)>((0, const []));
 
+  /// 首页「成绩」卡片展示用（按账号缓存秒开，仅在插件启用时拉取）。
+  final _gradesSummary = ValueNotifier<GradesSnapshot?>(null);
+  bool _gradesLoading = false;
+  late final GradesFeed _gradesFeed;
+
   final _visitedTabs = <int>{0};
 
   /// 一级标签「淡入淡出」转场（Material 3 Fade Through）：旧页淡出→换页→新页
@@ -221,6 +233,13 @@ class _HomePageState extends ConsumerState<HomePage>
       credentials: ref.read(credentialStoreProvider),
       isCurrent: _isSessionActive,
     );
+    _gradesFeed = GradesFeed(
+      widget.session,
+      credentials: ref.read(credentialStoreProvider),
+      timetableSnapshot: () => ref.read(timetableDataProvider),
+      isCurrent: _isSessionActive,
+    );
+    gradesCacheChanged.addListener(_syncGradesFromCache);
     WidgetsBinding.instance.addObserver(this);
     // 预热邮件本地缓存：首页卡片与邮件页可先用上次结果秒开。
     final account = widget.session.studentId;
@@ -245,6 +264,13 @@ class _HomePageState extends ConsumerState<HomePage>
       CampusCardCache.instance.loadFor(account).then((reading) {
         if (_isSessionActive() && reading != null) {
           _campusCard.value = reading;
+        }
+      }),
+    );
+    unawaited(
+      GradesCache.instance.loadFor(account).then((snapshot) {
+        if (_isSessionActive() && snapshot != null) {
+          _gradesSummary.value = snapshot;
         }
       }),
     );
@@ -273,9 +299,12 @@ class _HomePageState extends ConsumerState<HomePage>
       unawaited(_loadNotifySummary());
       unawaited(
         layout.then((_) {
-          if (_isSessionActive() &&
-              _homeCards.any((card) => card.id == 'news')) {
-            return _loadNewsSummary();
+          if (!_isSessionActive()) return;
+          if (_homeCards.any((card) => card.id == 'news')) {
+            unawaited(_loadNewsSummary());
+          }
+          if (_homeCards.any((card) => card.id == gradesPluginId)) {
+            unawaited(_loadGradesSummary());
           }
         }),
       );
@@ -536,6 +565,10 @@ class _HomePageState extends ConsumerState<HomePage>
         if (_displayedPluginId == id) _displayedPluginId = null;
       });
       await _placementStore.remove(id);
+      if (id == gradesPluginId) {
+        _gradesSummary.value = null;
+        unawaited(GradesCache.instance.clear(widget.session.studentId));
+      }
       ref.read(appSettingsProvider.notifier).removeNotifySource('plugin:$id');
       await _saveHomeLayout();
     } catch (error) {
@@ -551,6 +584,9 @@ class _HomePageState extends ConsumerState<HomePage>
     switch (manifest.id) {
       case campusNetworkPluginId:
         _showHomeSection(_HomeSection.network);
+        return;
+      case gradesPluginId:
+        _showHomeSection(_HomeSection.grades);
         return;
       case 'library':
         _showHomeSection(_HomeSection.library, plugin: manifest);
@@ -590,6 +626,7 @@ class _HomePageState extends ConsumerState<HomePage>
       );
     });
     unawaited(_saveHomeLayout());
+    if (id == gradesPluginId) unawaited(_loadGradesSummary());
   }
 
   void _deleteCard(String id) {
@@ -700,6 +737,12 @@ class _HomePageState extends ConsumerState<HomePage>
           onBack: _returnFromSidebarPlugin,
           visible: true,
         );
+      case gradesPluginId:
+        return GradesPage(
+          session: widget.session,
+          feed: _gradesFeed,
+          onBack: _returnFromSidebarPlugin,
+        );
       case 'news':
         return NewsPage(onBack: _returnFromSidebarPlugin);
     }
@@ -778,6 +821,9 @@ class _HomePageState extends ConsumerState<HomePage>
       }
     });
     if (id == 'news' && !appearance.none) unawaited(_loadNewsSummary());
+    if (id == gradesPluginId && !appearance.none) {
+      unawaited(_loadGradesSummary());
+    }
     await _saveHomeLayout();
   }
 
@@ -835,6 +881,7 @@ class _HomePageState extends ConsumerState<HomePage>
     WidgetsBinding.instance.removeObserver(this);
     dormPrefsChanged.removeListener(_loadStatus);
     campusCardBalanceChanged.removeListener(_syncCampusCardFromCache);
+    gradesCacheChanged.removeListener(_syncGradesFromCache);
     _notifyPoller?.stop();
     _mailPoller?.stop();
     _mailFeed.dispose();
@@ -846,6 +893,7 @@ class _HomePageState extends ConsumerState<HomePage>
     _mailSummary.dispose();
     _notifySummary.dispose();
     _newsSummary.dispose();
+    _gradesSummary.dispose();
     _tabFade.dispose();
     super.dispose();
   }
@@ -1079,6 +1127,8 @@ class _HomePageState extends ConsumerState<HomePage>
           unawaited(_loadNotifySummary());
         case _HomeSection.news:
           unawaited(_loadNewsSummary());
+        case _HomeSection.grades:
+          _syncGradesFromCache();
         default:
           break;
       }
@@ -1511,6 +1561,11 @@ class _HomePageState extends ConsumerState<HomePage>
         visible: _displayedTab == 0,
       ),
       _HomeSection.news => NewsPage(onBack: _returnHome),
+      _HomeSection.grades => GradesPage(
+        session: widget.session,
+        feed: _gradesFeed,
+        onBack: _returnHome,
+      ),
       _HomeSection.library => PluginRuntimePage(
         manifest: plugin!,
         session: widget.session,
@@ -1713,6 +1768,18 @@ class _HomePageState extends ConsumerState<HomePage>
             onTap: () => _openCardFeature(plugin.id, () => _openPlugin(plugin)),
           );
         }
+        if (id == gradesPluginId) {
+          return ValueListenableBuilder<GradesSnapshot?>(
+            valueListenable: _gradesSummary,
+            builder: (context, snapshot, _) => GradesCard(
+              size: size,
+              snapshot: snapshot,
+              loading: _gradesLoading && snapshot == null,
+              onOpen: () =>
+                  _openCardFeature(plugin.id, () => _openPlugin(plugin)),
+            ),
+          );
+        }
         return PluginCard(
           size: size,
           manifest: plugin,
@@ -1729,6 +1796,26 @@ class _HomePageState extends ConsumerState<HomePage>
       widget.session.studentId,
     );
     if (latest != null) _campusCard.value = latest;
+  }
+
+  void _syncGradesFromCache() {
+    if (!_isSessionActive()) return;
+    final latest = GradesCache.instance.snapshotFor(widget.session.studentId);
+    if (latest != null) _gradesSummary.value = latest;
+  }
+
+  Future<void> _loadGradesSummary() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    if (_gradesLoading || !_isSessionActive()) return;
+    _gradesLoading = true;
+    try {
+      final snapshot = await _gradesFeed.refresh();
+      if (_isSessionActive()) _gradesSummary.value = snapshot;
+    } catch (_) {
+      // 保留本地缓存结果，不影响首页其它卡片。
+    } finally {
+      _gradesLoading = false;
+    }
   }
 
   Future<void> _loadCampusCardSummary() async {
@@ -1927,6 +2014,7 @@ class _HomePageState extends ConsumerState<HomePage>
     unawaited(MailCache.instance.clear(widget.session.studentId));
     unawaited(NotificationCache.instance.clear(widget.session.studentId));
     unawaited(CampusCardCache.instance.clear(widget.session.studentId));
+    unawaited(GradesCache.instance.clear(widget.session.studentId));
     await ref.read(authControllerProvider.notifier).logout();
   }
 }

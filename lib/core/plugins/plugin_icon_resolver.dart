@@ -30,4 +30,7 @@ const Map<String, IconData> _materialIcons = <String, IconData>{
   'restaurant': Icons.restaurant_outlined,
   'sports_basketball': Icons.sports_basketball_outlined,
   'router': Icons.router_rounded,
+  'school': Icons.school_outlined,
+  'grade': Icons.workspace_premium_outlined,
+  'assessment': Icons.assessment_outlined,
 };
