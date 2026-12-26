@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../storage/account_scope.dart';
 import 'campus_network_plugin.dart';
+import 'grades_plugin.dart';
 import 'plugin_models.dart';
 import 'plugin_registry.dart';
 
@@ -85,8 +86,11 @@ class PluginService {
       version: catalog.version,
       plugins: [
         if (_supportsCampusNetwork) campusNetworkPlugin,
+        if (_supportsCampusNetwork) gradesPlugin,
         for (final manifest in catalog.plugins)
-          if (manifest.id != campusNetworkPluginId) manifest,
+          if (manifest.id != campusNetworkPluginId &&
+              manifest.id != gradesPluginId)
+            manifest,
       ],
     );
   }
@@ -199,6 +203,10 @@ class PluginService {
         if (_supportsCampusNetwork) result.add(campusNetworkPlugin);
         continue;
       }
+      if (id == gradesPluginId) {
+        if (_supportsCampusNetwork) result.add(gradesPlugin);
+        continue;
+      }
       final manifest = await _readInstalledManifest(id);
       if (manifest != null) result.add(manifest);
     }
@@ -244,6 +252,11 @@ class PluginService {
     if (manifest.id == campusNetworkPluginId) {
       if (!_supportsCampusNetwork) throw PluginException('网络连接仅支持 Windows 和 Android');
       await _registry.install(campusNetworkPluginId, campusNetworkPlugin.version);
+      return;
+    }
+    if (manifest.id == gradesPluginId) {
+      if (!_supportsCampusNetwork) throw PluginException('课程成绩仅支持 Windows 和 Android');
+      await _registry.install(gradesPluginId, gradesPlugin.version);
       return;
     }
     final payload = jsonEncode(manifest.toJson());
