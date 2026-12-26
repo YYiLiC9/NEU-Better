@@ -39,7 +39,16 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         campusWifi = CampusWifiChannel(this, messenger)
-        DynamicColorBridge(resources).register(messenger)
+        DynamicColorBridge(this).register(messenger)
+
+        MethodChannel(messenger, STORAGE_CHANNEL_NAME).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getAppFilesDir" -> {
+                    result.success(runCatching { filesDir.absolutePath }.getOrNull())
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         if (!::notificationBridge.isInitialized) notificationBridge = NotificationBridge(this)
         if (!::updateBridge.isInitialized) updateBridge = UpdateInstallerBridge(this)
@@ -113,6 +122,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val WIDGET_CHANNEL_NAME = "neu_better/widget"
+        private const val STORAGE_CHANNEL_NAME = "neu_better/storage"
         const val EXTRA_OPEN_TAB = NotificationBridge.EXTRA_OPEN_TAB
     }
 }

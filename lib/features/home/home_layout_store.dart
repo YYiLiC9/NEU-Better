@@ -151,6 +151,7 @@ class HomeLayoutStore {
   }
 
   Future<void> save(List<HomeCardLayout> cards) async {
+    final targets = List<File>.from(_primary);
     final payload = jsonEncode(<String, dynamic>{
       'version': _layoutVersion,
       'order': <String>[for (final card in cards) card.id],
@@ -163,10 +164,9 @@ class HomeLayoutStore {
             card.id: <String, int>{'row': card.row!, 'col': card.col!},
       },
     });
-    for (final file in _primary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[home_layout] save failed at ${file.path}: $error');

@@ -41,12 +41,12 @@ class MailCacheStore {
 
   /// 写入缓存：按候选目录顺序逐个尝试，成功即返回。
   Future<void> write(MailCacheData data) async {
+    final targets = List<File>.from(_candidates);
     final payload = jsonEncode(data.toJson());
     Object? lastError;
-    for (final file in _candidates) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         lastError = error;

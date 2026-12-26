@@ -67,12 +67,12 @@ class TimetableStore {
   }
 
   Future<void> _write(TimetableData data, List<File> primary) async {
+    final targets = List<File>.from(primary);
     final payload = jsonEncode(data.toJson());
     Object? lastError;
-    for (final file in primary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         debugPrint('[timetable] saved to ${file.path}');
         return;
       } catch (error) {

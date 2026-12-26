@@ -164,6 +164,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     final savedView = ref.read(timetableViewProvider);
     // 周/日视图选择持久化在 settings.json；冷启动与主题重挂载都从设置读取。
     _weekView = ref.read(appSettingsProvider).timetableWeekView;
+    ref.listenManual<bool>(
+      appSettingsProvider.select((settings) => settings.timetableWeekView),
+      (previous, next) {
+        if (!mounted || _weekView == next) return;
+        setState(() => _weekView = next);
+      },
+    );
     if (shared != null) {
       // 从 Provider 恢复（主题重挂载后仍保留课表、考试数据与正在查看的周）。
       _officialData = shared;

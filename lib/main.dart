@@ -13,23 +13,29 @@ import 'app/theme/theme_palette.dart';
 import 'core/auth/auth_session.dart';
 import 'core/auth/session_store.dart';
 import 'core/platform/app_launch.dart';
+import 'core/settings/app_settings.dart';
+import 'core/storage/account_scope.dart';
 import 'features/auth/auth_controller.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   launchedFromWindowsStartup = args.contains('--startup');
-  Future<AuthSession?>? startupSession;
-  // 安卓端固定竖屏、启用全局 Edge-to-Edge，并并行预热动态取色与本地会话读取。
+  AuthSession? resolvedSession;
+  // 安卓端固定竖屏、启用全局 Edge-to-Edge，并并行预热存储目录、动态取色与本地会话读取。
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
     ]);
     final sessionFuture = readStartupSession(const SecureSessionStore());
-    await Future.wait([DynamicPalette.init(), sessionFuture]);
-    startupSession = sessionFuture;
+    await Future.wait([
+      AccountScope.initPlatformStorage(),
+      DynamicPalette.init(),
+      sessionFuture,
+    ]);
+    resolvedSession = await sessionFuture;
   } else if (Platform.isWindows) {
-    startupSession = readStartupSession(const SecureSessionStore());
+    final sessionFuture = readStartupSession(const SecureSessionStore());
     final task = developer.TimelineTask()..start('Load Windows font');
     try {
       await AppTheme.loadWindowsFont();
@@ -38,12 +44,29 @@ Future<void> main(List<String> args) async {
     } finally {
       task.finish();
     }
+    resolvedSession = await sessionFuture;
   }
+  if (resolvedSession != null && resolvedSession.studentId.trim().isNotEmpty) {
+    AccountScope.setAccount(resolvedSession.studentId);
+  } else {
+    AccountScope.clear();
+  }
+  final startupAccount = AccountScope.id;
+  final initialSettings = await const AppSettingsStore().readForAccount(
+    startupAccount,
+  );
+  final settingsController = AppSettingsController(
+    initial: initialSettings,
+    initialAccount: startupAccount,
+    initialLoaded: true,
+  );
+  settingsController.syncStartupSideEffects();
+  final startupSession = Future<AuthSession?>.value(resolvedSession);
   runApp(
     ProviderScope(
       overrides: [
-        if (startupSession != null)
-          initialSessionReadProvider.overrideWithValue(startupSession),
+        initialSessionReadProvider.overrideWithValue(startupSession),
+        appSettingsProvider.overrideWith((_) => settingsController),
       ],
       child: const NeuBetterApp(),
     ),

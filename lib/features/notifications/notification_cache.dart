@@ -140,12 +140,12 @@ class NotificationCacheStore {
   }
 
   Future<void> write(NotificationCacheData data) async {
+    final targets = List<File>.from(_candidates);
     final payload = jsonEncode(data.toJson());
     Object? lastError;
-    for (final file in _candidates) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         lastError = error;

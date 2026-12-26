@@ -60,12 +60,12 @@ class CourseOverrideStore {
   }
 
   Future<void> save(TimetableOverlay overlay) async {
+    final targets = List<File>.from(_primary);
     final payload = jsonEncode(overlay.toJson());
     Object? lastError;
-    for (final file in _primary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         courseOverridesChanged.value++;
         return;
       } catch (error) {
