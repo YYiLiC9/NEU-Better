@@ -12,7 +12,7 @@ import 'timetable_models.dart';
 /// 每个格子的课程与考试都按该格的真实日期读取；课程数据里
 /// [CourseSession.day] 恒为 1=周一 … 7=周日。
 class TimetableSchedule {
-  TimetableSchedule(this.data, {this.weekStartSetting = WeekStart.monday});
+  TimetableSchedule(this.data, {this.weekStartSetting = WeekStart.sunday});
 
   final TimetableData data;
   final _weekSessions = <int, List<CourseSession>>{};
