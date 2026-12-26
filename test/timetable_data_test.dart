@@ -236,8 +236,8 @@ void main() {
 
     test('computes week starts and current week from the calendar', () {
       final schedule = TimetableSchedule(data);
-      expect(schedule.weekStartFor(1), DateTime(2026, 8, 31));
-      expect(schedule.weekStartFor(11), DateTime(2026, 11, 9));
+      expect(schedule.weekStartFor(1), DateTime(2026, 8, 30));
+      expect(schedule.weekStartFor(11), DateTime(2026, 11, 8));
       expect(schedule.logicWeekStartFor(1), DateTime(2026, 8, 30));
       expect(schedule.logicWeekStartFor(11), DateTime(2026, 11, 8));
       expect(schedule.nowWeek(DateTime(2026, 11, 11)), 11);
@@ -246,15 +246,19 @@ void main() {
       expect(schedule.isWeekToday(11, now: DateTime(2026, 11, 11)), isTrue);
       expect(schedule.isWeekToday(10, now: DateTime(2026, 11, 11)), isFalse);
 
-      final sundayDisplay = TimetableSchedule(
+      final mondayDisplay = TimetableSchedule(
         data,
-        weekStartSetting: WeekStart.sunday,
+        weekStartSetting: WeekStart.monday,
       );
-      expect(sundayDisplay.weekStartFor(1), DateTime(2026, 8, 30));
+      expect(mondayDisplay.weekStartFor(1), DateTime(2026, 8, 31));
+      expect(mondayDisplay.weekStartFor(11), DateTime(2026, 11, 9));
     });
 
     test('logic week exams and page window exams are consistent', () {
-      final mondaySchedule = TimetableSchedule(data);
+      final mondaySchedule = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.monday,
+      );
       expect(mondaySchedule.examsForLogicWeek(11).map((e) => e.id), ['e1']);
       expect(mondaySchedule.examsForLogicWeek(12).map((e) => e.id), ['e2']);
       // 周一起始显示页：第 11 周窗口为 11/9（周一）～11/15（周日），e1(11/11) 在内。

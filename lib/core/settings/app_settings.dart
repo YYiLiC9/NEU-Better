@@ -51,7 +51,7 @@ class AppSettings {
     this.lightStart = const TimeOfDay(hour: 7, minute: 0),
     this.minimizeOnClose = true,
     this.showTrayIcon = true,
-    this.weekStart = WeekStart.monday,
+    this.weekStart = WeekStart.sunday,
     this.timetableWeekView = true,
     this.autoUpdate = true,
     this.autoStart = false,
@@ -239,7 +239,7 @@ class AppSettings {
         if (weekStart.name == value) return weekStart;
       }
     }
-    return WeekStart.monday;
+    return WeekStart.sunday;
   }
 
   static ThemePreference _parseThemePreference(Object? value) {
