@@ -9,23 +9,23 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = AppColors.isDesktop;
-    final row = Row(
-      children: [
-        Icon(icon, size: isDesktop ? 13 : 13.5, color: AppColors.muted),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: AppColors.muted,
-            fontSize: isDesktop ? 11 : 13,
-            fontWeight: isDesktop ? FontWeight.w700 : FontWeight.w600,
-            letterSpacing: isDesktop ? 1.0 : null,
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 13.5, color: AppColors.muted),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
-    return isDesktop ? row : Padding(padding: const EdgeInsets.only(left: 4), child: row);
   }
 }
 
@@ -79,9 +79,8 @@ class _ThemeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final accent = isM3 ? scheme.primary : AppColors.campusBlue;
+    final accent = scheme.primary;
     final card = MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -91,17 +90,11 @@ class _ThemeOption extends StatelessWidget {
           curve: AppMotion.emphasized,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: isM3
-                ? (selected ? AppColors.blueWash : AppColors.surfaceAlt)
-                : (selected
-                      ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
-                      : AppColors.surface),
-            borderRadius: BorderRadius.circular(AppRadii.small),
+            color: selected ? AppColors.blueWash : AppColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected
-                  ? accent
-                  : (isM3 ? Colors.transparent : AppColors.lineSoft),
-              width: isM3 ? 1.5 : 1.4,
+              color: selected ? accent : Colors.transparent,
+              width: 1.5,
             ),
           ),
           child: Column(
@@ -113,7 +106,7 @@ class _ThemeOption extends StatelessWidget {
                     icon,
                     size: 18,
                     color: selected
-                        ? (isM3 ? scheme.onSecondaryContainer : accent)
+                        ? scheme.onSecondaryContainer
                         : AppColors.muted,
                   ),
                   const Spacer(),
@@ -132,9 +125,7 @@ class _ThemeOption extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  color: selected
-                      ? (isM3 ? scheme.onSecondaryContainer : AppColors.ink)
-                      : AppColors.muted,
+                  color: selected ? scheme.onSecondaryContainer : AppColors.muted,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -143,11 +134,9 @@ class _ThemeOption extends StatelessWidget {
               Text(
                 hint,
                 style: TextStyle(
-                  color: isM3
-                      ? (selected
-                            ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
-                            : scheme.onSurfaceVariant)
-                      : AppColors.muted,
+                  color: selected
+                      ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                      : scheme.onSurfaceVariant,
                   fontSize: 11,
                 ),
               ),
@@ -156,7 +145,7 @@ class _ThemeOption extends StatelessWidget {
         ),
       ),
     );
-    return isM3 ? M3Pressable(child: card) : card;
+    return M3Pressable(enabled: !AppColors.isDesktop, child: card);
   }
 }
 
@@ -232,25 +221,15 @@ class _WeekStartSelector extends StatelessWidget {
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
-                    color: !AppColors.isDesktop
-                        ? (value == options[index].$1
-                              ? AppColors.blueWash
-                              : AppColors.surfaceAlt)
-                        : (value == options[index].$1
-                              ? accent.withValues(
-                                  alpha: AppColors.isDark ? 0.18 : 0.08,
-                                )
-                              : AppColors.surface),
-                    borderRadius: BorderRadius.circular(
-                      !AppColors.isDesktop ? 12 : AppRadii.control,
-                    ),
+                    color: value == options[index].$1
+                        ? AppColors.blueWash
+                        : AppColors.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: value == options[index].$1
                           ? accent
-                          : (!AppColors.isDesktop
-                                ? Colors.transparent
-                                : AppColors.lineSoft),
-                      width: !AppColors.isDesktop ? 1.5 : 1.4,
+                          : Colors.transparent,
+                      width: 1.5,
                     ),
                   ),
                   child: Text(
@@ -401,13 +380,10 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
         const _SectionLabel(icon: Icons.edit_note_rounded, label: '课表修改'),
         const SizedBox(height: 10),
         Container(
-          padding: AppColors.isDesktop
-              ? const EdgeInsets.fromLTRB(14, 12, 14, 8)
-              : const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
+            borderRadius: BorderRadius.circular(18),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -758,7 +734,7 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(AppRadii.small),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
@@ -774,7 +750,7 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
                   style: TextStyle(
                     color: selected ? AppColors.campusBlue : AppColors.ink,
                     fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
               ),
@@ -804,17 +780,12 @@ class _SettingsGroupCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionLabel(icon: icon, label: title),
-        SizedBox(height: AppColors.isDesktop ? 10 : 8),
+        const SizedBox(height: 8),
         Container(
-          padding: AppColors.isDesktop
-              ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
-              : const EdgeInsets.fromLTRB(14, 4, 14, 4),
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(
-              AppColors.isDesktop ? 16 : AppRadii.card,
-            ),
-            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
+            borderRadius: BorderRadius.circular(18),
           ),
           child: child,
         ),

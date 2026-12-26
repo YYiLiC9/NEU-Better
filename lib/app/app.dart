@@ -192,24 +192,25 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     final isDark = settings.isDarkNow;
     AppColors.setDark(isDark);
     AppColors.setDesktop(isDesktop);
-    if (isDesktop) {
-      return 'desktop-$isDark-${settings.fontPreference.index}-'
-          '${settings.importedFont?.id ?? ''}-'
-          '${settings.fontSizePreference.index}';
-    }
-    final mobileSchemes = resolveMobileSchemes(
-      dynamicColor: settings.dynamicColor,
+    final effectiveDynamic = !isDesktop && settings.dynamicColor;
+    final schemes = resolveMobileSchemes(
+      dynamicColor: effectiveDynamic,
       variant: settings.paletteVariant,
       themeColorValue: settings.themeColorValue,
     );
-    AppColors.setMobileSchemes(mobileSchemes.light, mobileSchemes.dark);
-    return 'mobile-$isDark-'
-        '${mobileSchemes.light.primary.toARGB32()}-'
-        '${mobileSchemes.dark.primary.toARGB32()}-'
-        '${settings.dynamicColor}-'
+    AppColors.setMobileSchemes(schemes.light, schemes.dark);
+    final common =
+        '${isDesktop ? "desktop" : "mobile"}-$isDark-'
+        '${schemes.light.primary.toARGB32()}-'
+        '${schemes.dark.primary.toARGB32()}-'
         '${settings.paletteVariant.name}-'
-        '${settings.themeColorValue}-'
-        '${DynamicPalette.version}';
+        '${settings.themeColorValue}';
+    if (isDesktop) {
+      return '$common-${settings.fontPreference.index}-'
+          '${settings.importedFont?.id ?? ''}-'
+          '${settings.fontSizePreference.index}';
+    }
+    return '$common-$effectiveDynamic-${DynamicPalette.version}';
   }
 
   Future<void> _refreshDynamicPalette({bool force = false}) async {
@@ -282,7 +283,9 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     }
     _lastThemeSignature = _syncThemeTokens(settings, isDesktop: isDesktop);
     final themeDataKey = isDesktop
-        ? 'desktop-${windowsFontFamily ?? ''}'
+        ? 'desktop-${windowsFontFamily ?? ''}-'
+              '${settings.paletteVariant.index}-'
+              '${settings.themeColorValue}'
         : 'mobile-${settings.dynamicColor}-'
               '${settings.paletteVariant.index}-'
               '${settings.themeColorValue}-'
@@ -294,12 +297,12 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
       _cachedLightTheme = AppTheme.forBrightness(
         Brightness.light,
         windowsFontFamily: windowsFontFamily,
-        mobileColorScheme: isDesktop ? null : AppColors.m3LightScheme,
+        mobileColorScheme: AppColors.m3LightScheme,
       );
       _cachedDarkTheme = AppTheme.forBrightness(
         Brightness.dark,
         windowsFontFamily: windowsFontFamily,
-        mobileColorScheme: isDesktop ? null : AppColors.m3DarkScheme,
+        mobileColorScheme: AppColors.m3DarkScheme,
       );
     }
 

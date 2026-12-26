@@ -146,27 +146,29 @@ void main() {
     expect(homeFont(), AppTheme.windowsBundledFontFamily);
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('系统默认'));
-    await tester.pumpAndSettle();
+    Future<void> tapInSettings(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tapInSettings(find.text('系统默认'));
     expect(homeFont(), AppTheme.windowsSystemFontFamily);
 
     library.invalid = true;
-    await tester.tap(find.text('从文件导入'));
-    await tester.pumpAndSettle();
+    await tapInSettings(find.text('从文件导入'));
     expect(find.text('无效字体'), findsOneWidget);
     expect(homeFont(), AppTheme.windowsSystemFontFamily);
 
     library.invalid = false;
-    await tester.tap(find.text('从文件导入'));
-    await tester.pumpAndSettle();
+    await tapInSettings(find.text('从文件导入'));
     final importedFamily = 'Test font ${_TestFontLibrary.font.id}';
     expect(homeFont(), importedFamily);
     expect(find.text('Custom.otf'), findsOneWidget);
-    await tester.tap(find.text('内置字体'));
-    await tester.pumpAndSettle();
+    await tapInSettings(find.text('内置字体'));
     expect(homeFont(), AppTheme.windowsBundledFontFamily);
-    await tester.tap(find.text('已导入'));
-    await tester.pumpAndSettle();
+    await tapInSettings(find.text('已导入'));
     expect(homeFont(), importedFamily);
     await controller.flush();
 
@@ -235,6 +237,8 @@ void main() {
     expect(find.text('特大'), findsNothing);
 
     final slider = find.byType(Slider);
+    await tester.ensureVisible(slider);
+    await tester.pumpAndSettle();
     expect(tester.widget<Slider>(slider).divisions, 3);
     expect(tester.widget<Slider>(slider).value, 1);
     const presets = FontSizePreference.values;
