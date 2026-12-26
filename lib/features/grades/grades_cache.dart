@@ -37,11 +37,11 @@ class GradesCacheStore {
 
   /// 写入本地缓存：按候选目录顺序逐个尝试。
   Future<void> write(GradesSnapshot snapshot) async {
+    final targets = List<File>.from(_candidates);
     final payload = jsonEncode(snapshot.toJson());
-    for (final file in _candidates) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[grades] cache write failed at ${file.path}: $error');

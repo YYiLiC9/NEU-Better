@@ -60,6 +60,7 @@ class CourseNoteStore {
   }
 
   Future<void> save(Map<String, String> notes) async {
+    final targets = List<File>.from(_primary);
     final cleaned = <String, String>{};
     notes.forEach((key, value) {
       if (key.trim().isNotEmpty && value.trim().isNotEmpty) {
@@ -67,10 +68,9 @@ class CourseNoteStore {
       }
     });
     final payload = jsonEncode(cleaned);
-    for (final file in _primary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[notes] save failed at ${file.path}: $error');

@@ -185,8 +185,7 @@ class PluginService {
   Future<void> _writeCache(String body) async {
     for (final file in _catalogCacheFiles) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(body, flush: true);
+        await AccountScope.writeStringAtomic(file, body);
         return;
       } catch (error) {
         debugPrint('[plugin_service] cache write failed at ${file.path}: $error');
@@ -225,7 +224,7 @@ class PluginService {
             if (desc.trim().isEmpty || desc.contains('即将上线')) {
               raw['description'] = '东大校刊 · 校内通知与要闻';
               try {
-                await file.writeAsString(jsonEncode(raw), flush: true);
+                await AccountScope.writeStringAtomic(file, jsonEncode(raw));
               } catch (error) {
                 debugPrint('[plugin_service] migrate news description failed: $error');
               }
@@ -263,8 +262,7 @@ class PluginService {
     var written = false;
     for (final file in _pluginFiles(manifest.id)) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         written = true;
         break;
       } catch (error) {

@@ -248,8 +248,10 @@ class _HomePageState extends ConsumerState<HomePage>
         if (_isSessionActive()) _showMailSummary(items);
       }),
     );
-    unawaited(ref.read(appSettingsProvider.notifier).reload());
-    final layout = _bootstrapPlugins();
+    final settingsReady = ref
+        .read(appSettingsProvider.notifier)
+        .reload(account: widget.session.studentId);
+    final layout = _bootstrapPlugins(settingsReady: settingsReady);
     // 监听「点击用电提醒通知 → 打开寝室用电页」：先装 MethodChannel 回调，
     // 再查询冷启动时原生是否已有待处理请求。
     NotificationRouter.ensureHandlerInstalled();
@@ -285,15 +287,28 @@ class _HomePageState extends ConsumerState<HomePage>
         }
       }),
     );
-    final settings = ref.read(appSettingsProvider);
     unawaited(
-      WindowsWindow.setCloseBehavior(
-        minimizeToTaskbar: settings.minimizeOnClose && settings.showTrayIcon,
-      ),
+      settingsReady.then((_) {
+        if (!mounted) return;
+        final settings = ref.read(appSettingsProvider);
+        unawaited(
+          WindowsWindow.setCloseBehavior(
+            minimizeToTaskbar:
+                settings.minimizeOnClose && settings.showTrayIcon,
+          ),
+        );
+      }),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_runDailyElectricityCheck());
+      unawaited(
+        settingsReady.then((_) {
+          if (!_isSessionActive()) return;
+          unawaited(_runDailyElectricityCheck());
+          unawaited(_syncNotificationBackground());
+          _syncMailPoller();
+        }),
+      );
       unawaited(_loadCampusCardSummary());
       unawaited(_loadMailSummary());
       unawaited(_loadNotifySummary());
@@ -309,8 +324,6 @@ class _HomePageState extends ConsumerState<HomePage>
         }),
       );
       unawaited(_startNotificationPoller());
-      unawaited(_syncNotificationBackground());
-      _syncMailPoller();
       unawaited(_ensureTimetable());
       if (Platform.isAndroid &&
           !Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -347,13 +360,15 @@ class _HomePageState extends ConsumerState<HomePage>
     for (final plugin in _installedPlugins) plugin.id,
   };
 
-  Future<void> _bootstrapPlugins() async {
+  Future<void> _bootstrapPlugins({required Future<void> settingsReady}) async {
     final placements = _placementStore.load();
     try {
       final installed = await _pluginService.readInstalledManifests();
       if (!_isSessionActive()) return;
       _installedPlugins = installed;
       _installedPluginVersions = _pluginService.registry.installed;
+      await settingsReady;
+      if (!_isSessionActive()) return;
       _syncPluginNotifySources(installed);
     } catch (error) {
       debugPrint('[plugins] load installed failed: $error');

@@ -307,29 +307,65 @@ class AppSettings {
   }
 }
 
-/// settings.json 持久化。路径策略与 [ElectricityStore] 一致：
-/// exe 同目录 data\ → cwd\data → systemTemp\NEU Better → LOCALAPPDATA\NEU Better。
+/// settings.json 持久化。路径策略与 [AccountScope] 一致：
+/// - Windows：`%LOCALAPPDATA%\NEU Better` 优先；
+/// - Android：原生 `context.filesDir/NEU Better` 优先（回退 `systemTemp.parent/files/NEU Better`）。
 class AppSettingsStore {
-  const AppSettingsStore();
+  const AppSettingsStore({this.candidates});
+
+  final List<File>? candidates;
 
   static const _fileName = 'settings.json';
 
-  List<File> get _candidates => AccountScope.scopedFiles(_fileName);
+  List<File> _scopedFor(String? account) =>
+      candidates ?? AccountScope.scopedFiles(_fileName, account: account);
 
-  Future<AppSettings> read() =>
-      _read([..._candidates, ...AccountScope.legacyFiles(_fileName)]);
+  Future<AppSettings> read() {
+    if (candidates != null) {
+      return _readFromFiles(candidates!);
+    }
+    return readForAccount(AccountScope.id);
+  }
 
   /// Startup can read the saved account before the home page sets its scope.
-  Future<AppSettings> readForAccount(String account) =>
-      _read(AccountScope.scopedFiles(_fileName, account: account));
+  Future<AppSettings> readForAccount(String account) {
+    if (candidates != null) {
+      return _readFromFiles(candidates!);
+    }
+    final scope = AccountScope.normalize(account);
+    final primary = AccountScope.scopedFiles(_fileName, account: scope);
+    final search = <File>[
+      ...primary,
+      ...AccountScope.legacyFiles(_fileName),
+      if (scope == 'guest') ...AccountScope.emptyScopeLegacyFiles(_fileName),
+    ];
+    return _readFromFiles(search, migrateTo: primary);
+  }
 
-  Future<AppSettings> _read(Iterable<File> files) async {
+  Future<AppSettings> _readFromFiles(
+    Iterable<File> files, {
+    List<File>? migrateTo,
+  }) async {
+    final seen = <String>{};
     for (final file in files) {
+      final key = Platform.isWindows ? file.path.toLowerCase() : file.path;
+      if (!seen.add(key)) continue;
       try {
         if (!await file.exists()) continue;
         final decoded = jsonDecode(await file.readAsString());
         if (decoded is Map) {
-          return AppSettings.fromJson(Map<String, dynamic>.from(decoded));
+          final parsed = AppSettings.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+          if (migrateTo != null && migrateTo.isNotEmpty) {
+            final primaryKey = Platform.isWindows
+                ? migrateTo.first.path.toLowerCase()
+                : migrateTo.first.path;
+            if (key != primaryKey) {
+              await _writeToFiles(parsed, migrateTo);
+            }
+          }
+          return parsed;
         }
       } catch (error) {
         debugPrint('[settings] read failed at ${file.path}: $error');
@@ -338,13 +374,18 @@ class AppSettingsStore {
     return const AppSettings();
   }
 
-  Future<void> save(AppSettings settings) async {
+  Future<void> save(AppSettings settings) =>
+      _writeToFiles(settings, _scopedFor(null));
+
+  Future<void> saveForAccount(AppSettings settings, String account) =>
+      _writeToFiles(settings, _scopedFor(account));
+
+  Future<void> _writeToFiles(AppSettings settings, List<File> targets) async {
     final payload = jsonEncode(settings.toJson());
     Object? lastError;
-    for (final file in _candidates) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         debugPrint('[settings] saved to ${file.path}');
         return;
       } catch (error) {
@@ -364,22 +405,37 @@ class AppSettingsController extends ChangeNotifier {
     AppSettingsStore? store,
     AppSettings initial = const AppSettings(),
     Brightness? platformBrightness,
+    String? initialAccount,
+    bool initialLoaded = false,
   }) : _store = store ?? const AppSettingsStore(),
        _settings = initial,
        _platformBrightness =
            platformBrightness ??
-           PlatformDispatcher.instance.platformBrightness {
+           PlatformDispatcher.instance.platformBrightness,
+       _account = AccountScope.normalize(initialAccount ?? AccountScope.id),
+       _loaded = initialLoaded {
+    _usesScopedStore = _store.runtimeType == AppSettingsStore;
+    _loadedAccount = initialLoaded ? _account : null;
     _lastResolvedDark = isDarkNow;
   }
 
   final AppSettingsStore _store;
+  late final bool _usesScopedStore;
   AppSettings _settings;
   Brightness _platformBrightness;
   late bool _lastResolvedDark;
+  String _account;
+  String? _loadedAccount;
   Future<void> _pendingSave = Future<void>.value();
-  bool _loaded = false;
+  Future<void>? _inFlightLoad;
+  bool _loaded;
+  int _loadGeneration = 0;
+  int _mutationVersion = 0;
+  final Map<String, bool?> _pendingNotifySourceOps = <String, bool?>{};
 
   AppSettings get settings => _settings;
+  bool get isLoaded => _loaded;
+  String get account => _account;
   ThemePreference get themePreference => _settings.themePreference;
   bool get dynamicColor => _settings.dynamicColor;
   FlexSchemeVariant get paletteVariant => _settings.paletteVariant;
@@ -418,6 +474,10 @@ class AppSettingsController extends ChangeNotifier {
 
   /// 确保某来源在设置里有一项（插件安装后使用；默认关闭，避免新插件默认打扰）。
   void ensureNotifySource(String key, {bool enabled = false}) {
+    if (_inFlightLoad != null) {
+      _pendingNotifySourceOps.putIfAbsent(key, () => enabled);
+      return;
+    }
     if (_settings.notifySources.containsKey(key)) return;
     final next = Map<String, bool>.from(_settings.notifySources);
     next[key] = enabled;
@@ -427,6 +487,10 @@ class AppSettingsController extends ChangeNotifier {
 
   /// 移除某来源（插件卸载后使用）。
   void removeNotifySource(String key) {
+    if (_inFlightLoad != null) {
+      _pendingNotifySourceOps[key] = null;
+      return;
+    }
     if (!_settings.notifySources.containsKey(key)) return;
     final next = Map<String, bool>.from(_settings.notifySources);
     next.remove(key);
@@ -446,16 +510,23 @@ class AppSettingsController extends ChangeNotifier {
   }
 
   /// 应用启动时加载持久化设置。重复调用安全。
-  Future<void> load() async {
-    if (_loaded) return;
-    _loaded = true;
-    final loaded = await _store.read();
-    _settings = loaded;
-    _lastResolvedDark = isDarkNow;
-    notifyListeners();
-    // 已开启自启动时，每次启动都按当前 exe 路径重写一次 Run 项，
-    // 避免安装目录变化后仍指向旧路径。
-    if (loaded.autoStart && Platform.isWindows) {
+  Future<void> load({String? account}) {
+    final target = AccountScope.normalize(account ?? AccountScope.id);
+    if (_loaded && _loadedAccount == target && _inFlightLoad == null) {
+      return Future<void>.value();
+    }
+    if (_inFlightLoad != null && _account == target) {
+      return _inFlightLoad!;
+    }
+    return _loadForAccount(target);
+  }
+
+  /// 已开启自启动时，每次启动都按当前 exe 路径重写一次 Run 项，
+  /// 避免安装目录变化后仍指向旧路径。
+  void syncStartupSideEffects() {
+    if (_settings.autoStart &&
+        Platform.isWindows &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
       unawaited(WindowsStartup.setEnabled(true));
     }
   }
@@ -584,9 +655,80 @@ class AppSettingsController extends ChangeNotifier {
   }
 
   /// 账号切换后重新读取该账号的持久化设置。
-  Future<void> reload() async {
-    _loaded = false;
-    await load();
+  Future<void> reload({String? account, bool force = false}) {
+    final target = AccountScope.normalize(account ?? AccountScope.id);
+    if (!force &&
+        _loaded &&
+        _loadedAccount == target &&
+        _inFlightLoad == null) {
+      return Future<void>.value();
+    }
+    if (!force && _inFlightLoad != null && _account == target) {
+      return _inFlightLoad!;
+    }
+    return _loadForAccount(target);
+  }
+
+  Future<void> _loadForAccount(String target) {
+    if (_account != target) {
+      _pendingNotifySourceOps.clear();
+    }
+    final gen = ++_loadGeneration;
+    _account = target;
+    final mutAtStart = _mutationVersion;
+    final waitSave = _pendingSave;
+    late final Future<void> future;
+    future = () async {
+      try {
+        await waitSave;
+        if (gen != _loadGeneration) return;
+        final loaded = _usesScopedStore
+            ? await _store.readForAccount(target)
+            : await _store.read();
+        if (gen != _loadGeneration) return;
+        final pendingOps = Map<String, bool?>.from(_pendingNotifySourceOps);
+        _pendingNotifySourceOps.clear();
+        var pendingChanged = false;
+        AppSettings applyPending(AppSettings base) {
+          if (pendingOps.isEmpty) return base;
+          final nextSources = Map<String, bool>.from(base.notifySources);
+          for (final entry in pendingOps.entries) {
+            final value = entry.value;
+            if (value == null) {
+              if (nextSources.remove(entry.key) != null) {
+                pendingChanged = true;
+              }
+            } else if (!nextSources.containsKey(entry.key)) {
+              nextSources[entry.key] = value;
+              pendingChanged = true;
+            }
+          }
+          return pendingChanged ? base.copyWith(notifySources: nextSources) : base;
+        }
+
+        if (_mutationVersion == mutAtStart) {
+          _settings = applyPending(loaded);
+          _loaded = true;
+          _loadedAccount = target;
+          _lastResolvedDark = isDarkNow;
+          notifyListeners();
+        } else {
+          _settings = applyPending(_settings);
+          _loaded = true;
+          _loadedAccount = target;
+        }
+        if (pendingChanged) {
+          _commit(bumpMutation: false);
+        }
+        syncStartupSideEffects();
+      } finally {
+        if (identical(_inFlightLoad, future)) {
+          _inFlightLoad = null;
+        }
+      }
+    }();
+    _inFlightLoad = future;
+    return future;
   }
 
   /// 系统亮度变化时由根组件调用。
@@ -605,11 +747,26 @@ class AppSettingsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _commit() {
+  void _commit({bool bumpMutation = true}) {
+    if (bumpMutation) _mutationVersion++;
     _lastResolvedDark = isDarkNow;
     notifyListeners();
     final snapshot = _settings;
-    _pendingSave = _pendingSave.then((_) => _store.save(snapshot));
+    final targetAccount = _account;
+    _pendingSave = _pendingSave
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[settings] previous save error ignored: $error');
+        })
+        .then((_) => _writeSnapshot(snapshot, targetAccount))
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[settings] save failed: $error');
+        });
+  }
+
+  Future<void> _writeSnapshot(AppSettings snapshot, String targetAccount) {
+    return _usesScopedStore
+        ? _store.saveForAccount(snapshot, targetAccount)
+        : _store.save(snapshot);
   }
 
   /// 等待所有排队中的写盘完成（测试 / 退出前可用）。

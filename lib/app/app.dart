@@ -251,6 +251,13 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(ref.read(appSettingsProvider.notifier).flush());
+      return;
+    }
     if (state != AppLifecycleState.resumed) return;
     unawaited(_resumeUpdate());
     if (defaultTargetPlatform == TargetPlatform.android) {

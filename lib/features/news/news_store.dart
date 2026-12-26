@@ -58,12 +58,12 @@ class NewsStore {
   }
 
   Future<void> savePrefs(NewsPrefs prefs) async {
+    final targets = List<File>.from(_prefsPrimary);
     final payload = jsonEncode(prefs.toJson());
     Object? lastError;
-    for (final file in _prefsPrimary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         lastError = error;
@@ -96,11 +96,11 @@ class NewsStore {
   }
 
   Future<void> saveReadIds(Set<String> ids) async {
+    final targets = List<File>.from(_readPrimary);
     final payload = jsonEncode(<String, dynamic>{'ids': ids.toList()});
-    for (final file in _readPrimary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[news] save ids failed at ${file.path}: $error');
@@ -146,6 +146,7 @@ class NewsStore {
   }
 
   Future<void> saveSectionsCache(List<NewsSection> sections) async {
+    final targets = List<File>.from(_cachePrimary);
     final payload = jsonEncode(<String, dynamic>{
       'fetchedAt': DateTime.now().millisecondsSinceEpoch,
       'sections': <Map<String, dynamic>>[
@@ -157,10 +158,9 @@ class NewsStore {
           },
       ],
     });
-    for (final file in _cachePrimary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[news] save sections cache failed at ${file.path}: $error');

@@ -1,13 +1,13 @@
 package com.neubetterpro.neu_better_pro
 
-import android.content.res.Resources
+import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /** Reads Android 12+ Material You 65-color CorePalette over `neu_better/dynamic_color`. */
-class DynamicColorBridge(private val resources: Resources) {
+class DynamicColorBridge(private val context: Context) {
     fun register(messenger: BinaryMessenger) {
         MethodChannel(messenger, CHANNEL_NAME).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -25,7 +25,7 @@ class DynamicColorBridge(private val resources: Resources) {
 
     @RequiresApi(Build.VERSION_CODES.S)
     private fun readSystemCorePalette(): IntArray {
-        val r = resources
+        val r = context.resources
         return intArrayOf(
             // Primary tonal palette (accent1)
             r.getColor(android.R.color.system_accent1_1000, null),
