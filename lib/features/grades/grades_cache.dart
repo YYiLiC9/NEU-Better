@@ -96,6 +96,7 @@ class GradesCache {
             studentId: key,
             updatedAt: snapshot.updatedAt,
             courses: snapshot.courses,
+            trainingPlan: snapshot.trainingPlan,
           );
     final store = GradesCacheStore(studentId: key);
     await _snapshots.save(key, normalized, () => store.write(normalized));

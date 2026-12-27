@@ -48,6 +48,10 @@ class GradesCard extends StatelessWidget {
   String? get _badgeText {
     final data = snapshot;
     if (data == null || data.isEmpty) return null;
+    final progress = data.trainingProgress;
+    if (size == HomeCardSize.s2x4 && progress.hasPlanTarget) {
+      return '${formatCredits(progress.earnedInPlan)}/${formatCredits(progress.requiredTotal)}分';
+    }
     final stats = data.stats;
     if (stats.gradedCount > 0 && stats.pendingCount > 0) {
       return '${stats.gradedCount}/${stats.totalCount}门';
@@ -95,6 +99,7 @@ class GradesCard extends StatelessWidget {
       return _buildEmptyBody(wide: false, showBadge: showBadge);
     }
     final stats = data.stats;
+    final progress = data.trainingProgress;
 
     if (stats.gradedCount == 0 && stats.pendingCount > 0) {
       return Column(
@@ -124,7 +129,9 @@ class GradesCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '暂未公布成绩',
+                      progress.hasPlanTarget
+                          ? '培养要求 ${formatCredits(progress.requiredTotal)} 学分'
+                          : '暂未公布成绩',
                       maxLines: 1,
                       style: TextStyle(fontSize: 11.5, color: AppColors.muted),
                     ),
@@ -156,11 +163,18 @@ class GradesCard extends StatelessWidget {
               ),
               Divider(height: 0.6, thickness: 0.6, color: AppColors.lineSoft),
               Expanded(
-                child: _MetricRow(
-                  label: '已获学分',
-                  value: creditsText,
-                  unit: '学分',
-                ),
+                child: progress.hasPlanTarget
+                    ? _MetricRow(
+                        label: '培养学分',
+                        value:
+                            '${formatCredits(progress.earnedInPlan)}/${formatCredits(progress.requiredTotal)}',
+                        unit: '分',
+                      )
+                    : _MetricRow(
+                        label: '已获学分',
+                        value: creditsText,
+                        unit: '学分',
+                      ),
               ),
             ],
           ),
@@ -173,6 +187,7 @@ class GradesCard extends StatelessWidget {
     final data = snapshot;
     if (data == null || data.isEmpty) return _buildEmptyBody(wide: true);
     final stats = data.stats;
+    final progress = data.trainingProgress;
     final recent = data.recentForCard(limit: 2);
     final onlyPending = stats.gradedCount == 0 && stats.pendingCount > 0;
 
@@ -220,9 +235,11 @@ class GradesCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          onlyPending
-                              ? '暂未公布成绩'
-                              : '已获 ${formatCredits(stats.earnedCredits)} 学分',
+                          progress.hasPlanTarget
+                              ? '培养 ${formatCredits(progress.earnedInPlan)}/${formatCredits(progress.requiredTotal)} 学分'
+                              : (onlyPending
+                                    ? '暂未公布成绩'
+                                    : '已获 ${formatCredits(stats.earnedCredits)} 学分'),
                           maxLines: 1,
                           style: TextStyle(
                             fontSize: 11,
@@ -230,6 +247,18 @@ class GradesCard extends StatelessWidget {
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
+                        if (progress.hasPlanTarget) ...[
+                          const SizedBox(height: 5),
+                          SizedBox(
+                            width: 96,
+                            height: 4,
+                            child: _CardProgressBar(
+                              earnedRatio: progress.earnedRatio,
+                              projectedRatio: progress.projectedRatio,
+                              isMet: progress.isFullyCompleted,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -328,6 +357,52 @@ class _MetricRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CardProgressBar extends StatelessWidget {
+  const _CardProgressBar({
+    required this.earnedRatio,
+    required this.projectedRatio,
+    required this.isMet,
+  });
+
+  final double earnedRatio;
+  final double projectedRatio;
+  final bool isMet;
+
+  @override
+  Widget build(BuildContext context) {
+    final earned = earnedRatio.clamp(0.0, 1.0);
+    final projected = projectedRatio.clamp(earned, 1.0);
+    final trackColor = AppColors.isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : AppColors.campusBlue.withValues(alpha: 0.12);
+    final projectedColor = AppColors.campusBlue.withValues(
+      alpha: AppColors.isDark ? 0.35 : 0.28,
+    );
+    final fillColor = isMet ? const Color(0xFF1E9E63) : AppColors.campusBlue;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: trackColor),
+          if (projected > earned)
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: projected,
+              child: ColoredBox(color: projectedColor),
+            ),
+          if (earned > 0)
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: earned,
+              child: ColoredBox(color: fillColor),
+            ),
+        ],
+      ),
     );
   }
 }
