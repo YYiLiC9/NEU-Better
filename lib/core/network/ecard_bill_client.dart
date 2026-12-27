@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -6,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../auth/auth_session.dart';
 import '../auth/credential_store.dart';
 import '../models/campus_card_bill_models.dart';
+import '../storage/account_scope.dart';
 import 'mail_client.dart';
 import 'neu_cas_client.dart';
 import 'neu_service_session.dart';
@@ -307,7 +310,32 @@ abstract final class EcardBillParser {
   }
 }
 
+class _EcardWarmSession {
+  _EcardWarmSession({
+    required this.viaWebVpn,
+    required this.sessionCreatedAt,
+    required this.establishedAt,
+    required this.jar,
+    this.overview,
+    this.overviewAt,
+    this.consumeHiddenFields,
+    this.searchButtonValue,
+  });
+
+  final bool viaWebVpn;
+  final DateTime sessionCreatedAt;
+  final DateTime establishedAt;
+  Map<String, Map<String, String>> jar;
+  CampusCardAccountOverview? overview;
+  DateTime? overviewAt;
+  Map<String, String>? consumeHiddenFields;
+  String? searchButtonValue;
+}
+
 /// 校园卡自助服务消费流水客户端：优先校内直连，不可达时自动无感切换 WebVPN。
+///
+/// 内置快探直连、外网路由记忆、按账号热会话复用（含 `__VIEWSTATE` 与余额短缓存）
+/// 以及按账号串行锁，避免多月切换时反复重跑双层 SSO 与 ASP.NET Session 并发冲突。
 class EcardBillClient {
   EcardBillClient(
     this._session, {
@@ -315,13 +343,32 @@ class EcardBillClient {
     Dio? vpnDio,
     CredentialStore? credentials,
     NeuWebVpnSession? webVpnSession,
+    Future<bool> Function()? directReachableProbe,
+    bool? useSharedCache,
     DateTime Function()? now,
-  }) : _directDio = directDio ?? _buildDio(const Duration(seconds: 5)),
-       _ownsDirectDio = directDio == null,
-       _vpnDio = vpnDio ?? _buildDio(const Duration(seconds: 15)),
-       _ownsVpnDio = vpnDio == null,
+  }) : _useSharedCache =
+           useSharedCache ?? (directDio == null && vpnDio == null),
+       _directDio =
+           directDio ??
+           ((useSharedCache ?? (directDio == null && vpnDio == null))
+               ? (_sharedDirectDio ??= _buildDio(const Duration(seconds: 3)))
+               : _buildDio(const Duration(seconds: 3))),
+       _ownsDirectDio =
+           directDio == null &&
+           !(useSharedCache ?? (directDio == null && vpnDio == null)),
+       _vpnDio =
+           vpnDio ??
+           ((useSharedCache ?? (directDio == null && vpnDio == null))
+               ? (_sharedVpnDio ??= _buildDio(const Duration(seconds: 15)))
+               : _buildDio(const Duration(seconds: 15))),
+       _ownsVpnDio =
+           vpnDio == null &&
+           !(useSharedCache ?? (directDio == null && vpnDio == null)),
        _credentials = credentials ?? const SecureCredentialStore(),
        _webVpnSession = webVpnSession, // ignore: prefer_initializing_formals
+       _directReachableProbe =
+           directReachableProbe ??
+           (directDio == null ? _defaultDirectProbe : null),
        _now = now ?? DateTime.now;
 
   static const serviceCard = 'http://ecard.neu.edu.cn/selflogin/login.aspx';
@@ -332,19 +379,67 @@ class EcardBillClient {
       'http://ecard.neu.edu.cn/selfsearch/User/ConsumeInfo.aspx';
   static const maxBillPages = 10;
 
+  static const Duration warmSessionTtl = Duration(minutes: 15);
+  static const Duration overviewCacheTtl = Duration(minutes: 3);
+  static const Duration routeMemoryTtl = Duration(minutes: 10);
+  static const Duration directProbeTimeout = Duration(milliseconds: 1200);
+
   static const _browserUa =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
       'AppleWebKit/537.36 (KHTML, like Gecko) '
       'Chrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0';
 
+  static final Map<String, _EcardWarmSession> _warmSessions =
+      <String, _EcardWarmSession>{};
+  static final Map<String, Future<void>> _accountLocks =
+      <String, Future<void>>{};
+  static DateTime? _preferWebVpnUntil;
+  static Dio? _sharedDirectDio;
+  static Dio? _sharedVpnDio;
+
   final AuthSession _session;
+  final bool _useSharedCache;
   final Dio _directDio;
   final bool _ownsDirectDio;
   final Dio _vpnDio;
   final bool _ownsVpnDio;
   final CredentialStore _credentials;
   final NeuWebVpnSession? _webVpnSession;
+  final Future<bool> Function()? _directReachableProbe;
   final DateTime Function() _now;
+
+  _EcardWarmSession? _localWarmSession;
+  DateTime? _localPreferWebVpnUntil;
+  Future<void>? _localLock;
+
+  /// 清空指定账号（或全部账号）的校园卡与 WebVPN 热会话缓存及路由记忆。
+  static void clearSessionCache([String? studentId]) {
+    if (studentId == null) {
+      _warmSessions.clear();
+      _preferWebVpnUntil = null;
+      NeuWebVpnSession.clearAll();
+    } else {
+      _warmSessions.remove(AccountScope.normalize(studentId));
+      _preferWebVpnUntil = null;
+      NeuWebVpnSession.invalidate(studentId);
+    }
+  }
+
+  static Future<bool> _defaultDirectProbe() async {
+    Socket? socket;
+    try {
+      socket = await Socket.connect(
+        'ecard.neu.edu.cn',
+        80,
+        timeout: directProbeTimeout,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      socket?.destroy();
+    }
+  }
 
   static Dio _buildDio(Duration connectTimeout) {
     return Dio(
@@ -370,37 +465,200 @@ class EcardBillClient {
     if (_ownsVpnDio) _vpnDio.close(force: true);
   }
 
-  /// 查询指定年月的校园卡流水；校内直连失败时自动切换 WebVPN 重试。
+  String get _accountKey => AccountScope.normalize(_session.studentId);
+
+  _EcardWarmSession? _getValidWarmSession() {
+    final stored = _useSharedCache
+        ? _warmSessions[_accountKey]
+        : _localWarmSession;
+    if (stored == null) return null;
+    final age = _now().difference(stored.establishedAt);
+    if (stored.sessionCreatedAt != _session.createdAt ||
+        age.isNegative ||
+        age >= warmSessionTtl) {
+      _clearWarmSession();
+      return null;
+    }
+    return stored;
+  }
+
+  void _setWarmSession(_EcardWarmSession warm) {
+    if (_useSharedCache) {
+      _warmSessions[_accountKey] = warm;
+    } else {
+      _localWarmSession = warm;
+    }
+  }
+
+  void _clearWarmSession() {
+    if (_useSharedCache) {
+      _warmSessions.remove(_accountKey);
+    } else {
+      _localWarmSession = null;
+    }
+  }
+
+  bool _isPreferWebVpnActive() {
+    final until = _useSharedCache ? _preferWebVpnUntil : _localPreferWebVpnUntil;
+    if (until == null) return false;
+    if (_now().isBefore(until)) return true;
+    _clearPreferWebVpn();
+    return false;
+  }
+
+  void _markPreferWebVpn() {
+    final until = _now().add(routeMemoryTtl);
+    if (_useSharedCache) {
+      _preferWebVpnUntil = until;
+    } else {
+      _localPreferWebVpnUntil = until;
+    }
+  }
+
+  void _clearPreferWebVpn() {
+    if (_useSharedCache) {
+      _preferWebVpnUntil = null;
+    } else {
+      _localPreferWebVpnUntil = null;
+    }
+  }
+
+  Future<T> _runSerialized<T>(Future<T> Function() action) async {
+    final prev = _useSharedCache ? _accountLocks[_accountKey] : _localLock;
+    final gate = Completer<void>();
+    if (_useSharedCache) {
+      _accountLocks[_accountKey] = gate.future;
+    } else {
+      _localLock = gate.future;
+    }
+    if (prev != null) {
+      await prev.catchError((Object _) {});
+    }
+    try {
+      return await action();
+    } finally {
+      gate.complete();
+      if (_useSharedCache && identical(_accountLocks[_accountKey], gate.future)) {
+        _accountLocks.remove(_accountKey);
+      } else if (!_useSharedCache && identical(_localLock, gate.future)) {
+        _localLock = null;
+      }
+    }
+  }
+
+  /// 查询指定年月的校园卡流水；校内直连不可达或失败时自动切换 WebVPN。
   Future<CampusCardMonthBills> fetchMonth({
     required int year,
     required int month,
+    bool forceOverview = false,
+  }) => _runSerialized(
+    () => _fetchMonthUnlocked(
+      year: year,
+      month: month,
+      forceOverview: forceOverview,
+    ),
+  );
+
+  Future<CampusCardMonthBills> _fetchMonthUnlocked({
+    required int year,
+    required int month,
+    required bool forceOverview,
   }) async {
-    try {
-      return await _fetchMonthWithMode(
-        year: year,
-        month: month,
-        viaWebVpn: false,
-      );
-    } on SessionExpiredException {
-      rethrow;
-    } catch (error) {
-      debugPrint('[ecard] direct failed, falling back to WebVPN: $error');
+    final activeWarm = _getValidWarmSession();
+    final skipDirect =
+        _isPreferWebVpnActive() || (activeWarm?.viaWebVpn == true);
+
+    if (!skipDirect) {
+      var shouldTryDirect = activeWarm != null && !activeWarm.viaWebVpn;
+      if (!shouldTryDirect) {
+        if (_directReachableProbe != null) {
+          shouldTryDirect = await _directReachableProbe();
+          if (!shouldTryDirect) {
+            debugPrint('[ecard] direct probe unreachable, routing via WebVPN');
+          }
+        } else {
+          shouldTryDirect = true;
+        }
+      }
+
+      if (shouldTryDirect) {
+        try {
+          return await _fetchMonthWithSelfHeal(
+            year: year,
+            month: month,
+            viaWebVpn: false,
+            forceOverview: forceOverview,
+          );
+        } on SessionExpiredException {
+          rethrow;
+        } catch (error) {
+          debugPrint('[ecard] direct failed, falling back to WebVPN: $error');
+          _clearWarmSession();
+        }
+      }
     }
 
     try {
-      return await _fetchMonthWithMode(
+      final result = await _fetchMonthWithSelfHeal(
         year: year,
         month: month,
         viaWebVpn: true,
+        forceOverview: forceOverview,
       );
+      _markPreferWebVpn();
+      return result;
     } on EcardBillQueryException {
       rethrow;
     } on SessionExpiredException catch (error) {
       throw EcardBillQueryException(error.message);
     } catch (error) {
+      if (error is DioException &&
+          error.type == DioExceptionType.connectionError) {
+        _clearPreferWebVpn();
+      }
       debugPrint('[ecard] WebVPN failed: $error');
       throw EcardBillQueryException(_friendlyErrorMessage(error));
     }
+  }
+
+  Future<CampusCardMonthBills> _fetchMonthWithSelfHeal({
+    required int year,
+    required int month,
+    required bool viaWebVpn,
+    required bool forceOverview,
+  }) async {
+    final warm = _getValidWarmSession();
+    final canUseWarm = warm != null && warm.viaWebVpn == viaWebVpn;
+    if (canUseWarm) {
+      try {
+        return await _fetchMonthWithMode(
+          year: year,
+          month: month,
+          viaWebVpn: viaWebVpn,
+          forceOverview: forceOverview,
+          warm: warm,
+        );
+      } on SessionExpiredException {
+        _clearWarmSession();
+        if (viaWebVpn && _useSharedCache) {
+          NeuWebVpnSession.invalidate(_accountKey);
+        }
+        rethrow;
+      } catch (error) {
+        debugPrint('[ecard] warm session retry needed ($error), re-establishing');
+        _clearWarmSession();
+        if (viaWebVpn && _useSharedCache) {
+          NeuWebVpnSession.invalidate(_accountKey);
+        }
+      }
+    }
+    return _fetchMonthWithMode(
+      year: year,
+      month: month,
+      viaWebVpn: viaWebVpn,
+      forceOverview: forceOverview,
+      warm: null,
+    );
   }
 
   static String _friendlyErrorMessage(Object error) {
@@ -424,42 +682,90 @@ class EcardBillClient {
     required int year,
     required int month,
     required bool viaWebVpn,
+    required bool forceOverview,
+    required _EcardWarmSession? warm,
   }) async {
+    final sw = Stopwatch()..start();
     final dio = viaWebVpn ? _vpnDio : _directDio;
-    final jar = viaWebVpn
-        ? await (_webVpnSession ??
-                  NeuWebVpnSession(dio: _vpnDio, credentials: _credentials))
-              .establish(session: _session)
-        : NeuServiceSession.parseCookieJar(_session.cookies);
-
-    await _establishEcardSso(dio: dio, jar: jar, viaWebVpn: viaWebVpn);
-
-    final baseHtml = await _getWithRedirects(
-      dio: dio,
-      jar: jar,
-      uri: resolveIntranetUri(baseInfoUrl, viaWebVpn: viaWebVpn),
-      viaWebVpn: viaWebVpn,
-    );
-    if (EcardBillParser.looksSessionLost(baseHtml)) {
-      throw const EcardBillQueryException('未能进入校园卡账户页，请检查校园网连接或重新登录');
+    final usedWarm = warm != null;
+    final Map<String, Map<String, String>> jar;
+    if (warm != null) {
+      jar = _copyJar(warm.jar);
+    } else if (viaWebVpn) {
+      jar = await (_webVpnSession ??
+              NeuWebVpnSession(
+                dio: _vpnDio,
+                credentials: _credentials,
+                now: _now,
+                useCache: _useSharedCache,
+              ))
+          .establish(session: _session);
+      await _establishEcardSso(dio: dio, jar: jar, viaWebVpn: true);
+    } else {
+      jar = NeuServiceSession.parseCookieJar(_session.cookies);
+      await _establishEcardSso(dio: dio, jar: jar, viaWebVpn: false);
     }
-    final overview = EcardBillParser.parseAccountOverview(
-      baseHtml,
-      viaWebVpn: viaWebVpn,
-    );
-    if (overview.balance == null) {
-      throw const EcardBillQueryException('未能进入校园卡账户页，请检查校园网连接或重新登录');
+
+    CampusCardAccountOverview? overview;
+    DateTime? overviewAt;
+    var overviewCached = false;
+    if (warm != null &&
+        !forceOverview &&
+        warm.overview != null &&
+        warm.overviewAt != null) {
+      final overviewAge = _now().difference(warm.overviewAt!);
+      if (!overviewAge.isNegative && overviewAge < overviewCacheTtl) {
+        overview = warm.overview;
+        overviewAt = warm.overviewAt;
+        overviewCached = true;
+      }
+    }
+    if (overview == null) {
+      final baseHtml = await _getWithRedirects(
+        dio: dio,
+        jar: jar,
+        uri: resolveIntranetUri(baseInfoUrl, viaWebVpn: viaWebVpn),
+        viaWebVpn: viaWebVpn,
+      );
+      if (EcardBillParser.looksSessionLost(baseHtml)) {
+        throw const EcardBillQueryException('未能进入校园卡账户页，请检查校园网连接或重新登录');
+      }
+      final parsedOverview = EcardBillParser.parseAccountOverview(
+        baseHtml,
+        viaWebVpn: viaWebVpn,
+      );
+      if (parsedOverview.balance == null) {
+        throw const EcardBillQueryException('未能进入校园卡账户页，请检查校园网连接或重新登录');
+      }
+      overview = parsedOverview;
+      overviewAt = _now();
     }
 
     final consumeUri = resolveIntranetUri(consumeInfoUrl, viaWebVpn: viaWebVpn);
-    final page0 = await _getWithRedirects(
-      dio: dio,
-      jar: jar,
-      uri: consumeUri,
-      viaWebVpn: viaWebVpn,
-    );
-    if (EcardBillParser.looksSessionLost(page0)) {
-      throw const EcardBillQueryException('消费查询页面已过期，请稍后重试');
+    Map<String, String>? hiddenFields;
+    String? searchButtonValue;
+    final canReuseHidden =
+        warm != null &&
+        warm.consumeHiddenFields != null &&
+        warm.consumeHiddenFields!.containsKey('__VIEWSTATE');
+    if (canReuseHidden) {
+      hiddenFields = Map<String, String>.from(warm.consumeHiddenFields!);
+      searchButtonValue = warm.searchButtonValue;
+    } else {
+      final page0 = await _getWithRedirects(
+        dio: dio,
+        jar: jar,
+        uri: consumeUri,
+        viaWebVpn: viaWebVpn,
+      );
+      if (EcardBillParser.looksSessionLost(page0)) {
+        throw const EcardBillQueryException('消费查询页面已过期，请稍后重试');
+      }
+      hiddenFields = EcardBillParser.extractHiddenFields(page0);
+      searchButtonValue = EcardBillParser.extractInputValue(page0, const [
+        r'ctl00$ContentPlaceHolder1$btnSearch',
+        'ContentPlaceHolder1_btnSearch',
+      ]);
     }
 
     final start =
@@ -472,19 +778,14 @@ class EcardBillClient {
         '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-'
         '${endDay.toString().padLeft(2, '0')}';
 
-    final searchButtonValue =
-        EcardBillParser.extractInputValue(page0, const [
-          r'ctl00$ContentPlaceHolder1$btnSearch',
-          'ContentPlaceHolder1_btnSearch',
-        ]) ??
-        '查  询';
+    final effectiveSearchBtn = searchButtonValue ?? '查  询';
 
     final initialForm = <String, String>{
-      ...EcardBillParser.extractHiddenFields(page0),
+      ...hiddenFields,
       r'ctl00$ContentPlaceHolder1$rbtnType': '0',
       r'ctl00$ContentPlaceHolder1$txtStartDate': start,
       r'ctl00$ContentPlaceHolder1$txtEndDate': end,
-      r'ctl00$ContentPlaceHolder1$btnSearch': searchButtonValue,
+      r'ctl00$ContentPlaceHolder1$btnSearch': effectiveSearchBtn,
     };
 
     var html = await _postForm(
@@ -499,6 +800,7 @@ class EcardBillClient {
       throw const EcardBillQueryException('消费查询页面已过期，请稍后重试');
     }
 
+    var pagesFetched = 1;
     final collected = <CampusCardBill>[];
     final seen = <String>{};
     void append(List<CampusCardBill> pageBills) {
@@ -528,6 +830,7 @@ class EcardBillClient {
         viaWebVpn: viaWebVpn,
       );
       if (EcardBillParser.looksSessionLost(html)) break;
+      pagesFetched++;
       final more = EcardBillParser.parseBillTable(html);
       if (more.isEmpty) break;
       final prevCount = collected.length;
@@ -538,7 +841,35 @@ class EcardBillClient {
       }
     }
 
+    final latestHidden = EcardBillParser.extractHiddenFields(html);
+    _setWarmSession(
+      _EcardWarmSession(
+        viaWebVpn: viaWebVpn,
+        sessionCreatedAt: _session.createdAt,
+        establishedAt: warm?.establishedAt ?? _now(),
+        jar: _copyJar(jar),
+        overview: overview,
+        overviewAt: overviewAt,
+        consumeHiddenFields: latestHidden.containsKey('__VIEWSTATE')
+            ? latestHidden
+            : null,
+        searchButtonValue:
+            EcardBillParser.extractInputValue(html, const [
+              r'ctl00$ContentPlaceHolder1$btnSearch',
+              'ContentPlaceHolder1_btnSearch',
+            ]) ??
+            effectiveSearchBtn,
+      ),
+    );
+
     collected.sort((a, b) => b.time.compareTo(a.time));
+    debugPrint(
+      '[ecard] fetch $year-${month.toString().padLeft(2, '0')} '
+      'via=${viaWebVpn ? 'webvpn' : 'direct'} '
+      'warm=$usedWarm overviewCached=$overviewCached '
+      'pages=$pagesFetched bills=${collected.length} '
+      'ms=${sw.elapsedMilliseconds}',
+    );
     return CampusCardMonthBills(
       year: year,
       month: month,
@@ -549,6 +880,13 @@ class EcardBillClient {
       accountOverview: overview,
     );
   }
+
+  static Map<String, Map<String, String>> _copyJar(
+    Map<String, Map<String, String>> jar,
+  ) => <String, Map<String, String>>{
+    for (final entry in jar.entries)
+      entry.key: Map<String, String>.from(entry.value),
+  };
 
   Future<void> _establishEcardSso({
     required Dio dio,

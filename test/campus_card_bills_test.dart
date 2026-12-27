@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -69,7 +70,26 @@ class _FakeBillsClient extends EcardBillClient {
   Future<CampusCardMonthBills> fetchMonth({
     required int year,
     required int month,
+    bool forceOverview = false,
   }) async => data;
+}
+
+class _CountingBillsClient extends EcardBillClient {
+  _CountingBillsClient(super.session, this.handler);
+
+  final Future<CampusCardMonthBills> Function(int year, int month, bool forceOverview)
+  handler;
+  final List<String> calls = <String>[];
+
+  @override
+  Future<CampusCardMonthBills> fetchMonth({
+    required int year,
+    required int month,
+    bool forceOverview = false,
+  }) {
+    calls.add('$year-$month');
+    return handler(year, month, forceOverview);
+  }
 }
 
 const _sampleBaseInfoHtml = '''
@@ -381,6 +401,153 @@ void main() {
         ),
       );
     });
+
+    test('skips direct SSO when probe is false, remembers route, and reuses warm session with single POST', () async {
+      var probeCalls = 0;
+      var directCalls = 0;
+      final vpnCalls = <String>[];
+      var lastPostedViewState = '';
+      var expireNextPost = false;
+
+      final directDio = Dio(
+        BaseOptions(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 600,
+        ),
+      )..httpClientAdapter = _FakeHttpAdapter((options) async {
+          directCalls++;
+          return _html('should not be called', status: 500);
+        });
+
+      final vpnDio = Dio(
+        BaseOptions(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 600,
+        ),
+      )..httpClientAdapter = _FakeHttpAdapter((options) async {
+          vpnCalls.add('${options.method} ${options.uri.path}');
+          if (options.uri.host == 'pass.neu.edu.cn') {
+            final service = options.uri.queryParameters['service'] ?? '';
+            if (service.contains('webvpn.neu.edu.cn/login')) {
+              return _html(
+                '',
+                status: 302,
+                headers: {
+                  'location': [
+                    'https://webvpn.neu.edu.cn/login?cas_login=true&ticket=ST-w',
+                  ],
+                  'set-cookie': ['wengine_vpn_ticket=abc; Path=/'],
+                },
+              );
+            }
+            return _html(
+              '',
+              status: 302,
+              headers: {
+                'location': [
+                  'http://ecard.neu.edu.cn/selflogin/login.aspx?ticket=ST-e',
+                ],
+              },
+            );
+          }
+          if (options.uri.host == 'webvpn.neu.edu.cn' &&
+              options.uri.path == '/login') {
+            return _html(
+              '<html>ok</html>',
+              headers: {
+                'set-cookie': ['wengine_vpn_ticket=abc; Path=/'],
+              },
+            );
+          }
+          if (options.uri.path.endsWith('/selflogin/login.aspx')) {
+            return _html(_sampleSsoFormHtml);
+          }
+          if (options.uri.path.endsWith('/SSOLogin.aspx')) {
+            return _html('', status: 302, headers: {'location': ['User/Home.aspx']});
+          }
+          if (options.uri.path.endsWith('/User/Home.aspx')) {
+            return _html('<html>home</html>');
+          }
+          if (options.uri.path.endsWith('/baseinfo.aspx')) {
+            return _html(_sampleSpanBaseInfoHtml);
+          }
+          if (options.uri.path.endsWith('/ConsumeInfo.aspx')) {
+            if (options.method == 'GET') {
+              return _html(
+                '<input type="hidden" name="__VIEWSTATE" value="VS_INITIAL" />'
+                '<input type="submit" name="ctl00\$ContentPlaceHolder1\$btnSearch" value="查询账单" />',
+              );
+            }
+            if (expireNextPost) {
+              expireNextPost = false;
+              return _html('<html>请重新登录 id="loginForm"</html>');
+            }
+            final data = options.data;
+            if (data is Map) {
+              lastPostedViewState = '${data['__VIEWSTATE'] ?? ''}';
+            }
+            return _html('''
+              <html><body>
+                <input type="hidden" name="__VIEWSTATE" value="VS_NEXT" />
+                <table>
+                  <tr><td>2026/11/15 12:00:00</td><td>餐费支出</td><td>12.00</td><td>0.00</td><td>100.00</td><td></td><td></td><td>南湖食堂</td></tr>
+                </table>
+              </body></html>
+            ''');
+          }
+          return _html('not found', status: 404);
+        });
+
+      var now = DateTime(2026, 12, 27, 20, 0);
+      final session = AuthSession(
+        studentId: '20260088',
+        displayName: '测试',
+        cookies: const {'pass.neu.edu.cn': 'CASTGC=TGT-test'},
+        createdAt: DateTime.utc(2026, 12, 27),
+        source: 'cas',
+      );
+      final client = EcardBillClient(
+        session,
+        directDio: directDio,
+        vpnDio: vpnDio,
+        directReachableProbe: () async {
+          probeCalls++;
+          return false;
+        },
+        now: () => now,
+      );
+
+      // Call 1: probe returns false -> skips direct, runs cold WebVPN flow.
+      final m12 = await client.fetchMonth(year: 2026, month: 12);
+      expect(probeCalls, 1);
+      expect(directCalls, 0);
+      expect(m12.viaWebVpn, isTrue);
+      expect(lastPostedViewState, 'VS_INITIAL');
+
+      // Call 2: route remembered + warm session -> ONLY 1 POST ConsumeInfo.aspx!
+      vpnCalls.clear();
+      now = now.add(const Duration(seconds: 20));
+      final m11 = await client.fetchMonth(year: 2026, month: 11);
+      expect(probeCalls, 1);
+      expect(directCalls, 0);
+      expect(m11.viaWebVpn, isTrue);
+      expect(m11.accountOverview?.balance, 128.50);
+      expect(lastPostedViewState, 'VS_NEXT');
+      expect(vpnCalls, hasLength(1));
+      expect(vpnCalls.single, startsWith('POST '));
+      expect(vpnCalls.single, endsWith('/ConsumeInfo.aspx'));
+
+      // Call 3: warm session expires on POST -> self-heals via full fresh SSO!
+      vpnCalls.clear();
+      expireNextPost = true;
+      final m10 = await client.fetchMonth(year: 2026, month: 10);
+      expect(m10.viaWebVpn, isTrue);
+      expect(vpnCalls.any((c) => c.endsWith('/baseinfo.aspx')), isTrue);
+      expect(vpnCalls.any((c) => c.startsWith('GET ') && c.endsWith('/ConsumeInfo.aspx')), isTrue);
+      expect(lastPostedViewState, 'VS_INITIAL');
+    });
   });
 
   group('CampusCardBillCache', () {
@@ -434,6 +601,42 @@ void main() {
 
       await cache.clearForAccount('20260088');
       expect(await CampusCardBillCache().loadFor('20260088', 2026, 12), isNull);
+    });
+
+    test('isHistoricalMonthComplete respects month boundary and fetch timestamp', () {
+      final today = DateTime(2026, 12, 27);
+      final current = CampusCardMonthBills(
+        year: 2026,
+        month: 12,
+        bills: const [],
+        fetchedAt: DateTime(2026, 12, 27, 20),
+      );
+      expect(
+        CampusCardBillCache.isHistoricalMonthComplete(current, today),
+        isFalse,
+      );
+
+      final partialPrev = CampusCardMonthBills(
+        year: 2026,
+        month: 11,
+        bills: const [],
+        fetchedAt: DateTime(2026, 11, 20, 12),
+      );
+      expect(
+        CampusCardBillCache.isHistoricalMonthComplete(partialPrev, today),
+        isFalse,
+      );
+
+      final completePrev = CampusCardMonthBills(
+        year: 2026,
+        month: 11,
+        bills: const [],
+        fetchedAt: DateTime(2026, 12, 1, 0),
+      );
+      expect(
+        CampusCardBillCache.isHistoricalMonthComplete(completePrev, today),
+        isTrue,
+      );
     });
   });
 
@@ -557,6 +760,111 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         expect(opened, isTrue);
         expect(jsonDecode(jsonEncode(sampleMonth.toJson())), isA<Map>());
+      },
+    );
+
+    testWidgets(
+      'skips network for complete historical cache, forces on refresh, and deduplicates prefetch',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+
+        AppColors.setDesktop(false);
+        final memoryCache = CampusCardBillCache(persistToDisk: false);
+        final novComplete = CampusCardMonthBills(
+          year: 2026,
+          month: 11,
+          fetchedAt: DateTime(2026, 12, 2, 10),
+          viaWebVpn: true,
+          accountOverview: sampleMonth.accountOverview,
+          bills: [
+            CampusCardBill(
+              id: 'nov-1',
+              time: DateTime(2026, 11, 18, 12, 0),
+              subject: '餐费支出',
+              amount: -15.0,
+              balanceAfter: 100.0,
+              station: '南湖一食堂',
+              category: CampusCardBillCategory.dining,
+            ),
+          ],
+        );
+        await memoryCache.save('20260088', novComplete);
+
+        final octGate = Completer<CampusCardMonthBills>();
+        late _CountingBillsClient countingClient;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [authControllerProvider.overrideWith(_SignedIn.new)],
+            child: MaterialApp(
+              home: CampusCardBillsPage(
+                clientFactory: (session) {
+                  countingClient = _CountingBillsClient(session, (y, m, _) async {
+                    if (y == 2026 && m == 10) return octGate.future;
+                    return CampusCardMonthBills(
+                      year: y,
+                      month: m,
+                      fetchedAt: DateTime(2026, 12, 27, 12),
+                      viaWebVpn: true,
+                      accountOverview: sampleMonth.accountOverview,
+                      bills: sampleMonth.bills,
+                    );
+                  });
+                  return countingClient;
+                },
+                billCache: memoryCache,
+                now: () => DateTime(2026, 12, 27, 12),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(countingClient.calls, ['2026-12']);
+
+        // Switch to Nov (complete historical cache) -> 0 new fetch for Nov;
+        // starts background prefetch for Oct.
+        await tester.tap(find.byTooltip('上个月'));
+        await tester.pumpAndSettle();
+        expect(find.text('南湖一食堂'), findsOneWidget);
+        expect(countingClient.calls.where((c) => c == '2026-11'), isEmpty);
+        expect(countingClient.calls.where((c) => c == '2026-10'), hasLength(1));
+
+        // Switch to Oct while Oct prefetch is in-flight -> joins same Future!
+        await tester.tap(find.byTooltip('上个月'));
+        await tester.pump();
+        expect(countingClient.calls.where((c) => c == '2026-10'), hasLength(1));
+
+        octGate.complete(
+          CampusCardMonthBills(
+            year: 2026,
+            month: 10,
+            fetchedAt: DateTime(2026, 12, 27, 12),
+            viaWebVpn: true,
+            bills: [
+              CampusCardBill(
+                id: 'oct-1',
+                time: DateTime(2026, 10, 5, 18, 0),
+                subject: '餐费支出',
+                amount: -11.0,
+                balanceAfter: 88.0,
+                station: '浑南二食堂',
+                category: CampusCardBillCategory.dining,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('浑南二食堂'), findsOneWidget);
+
+        // Return to Nov and tap manual refresh -> forces network fetch for Nov.
+        await tester.tap(find.byTooltip('下个月'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('刷新账单'));
+        await tester.pumpAndSettle();
+        expect(countingClient.calls.where((c) => c == '2026-11'), hasLength(1));
+        expect(tester.takeException(), isNull);
       },
     );
   });
