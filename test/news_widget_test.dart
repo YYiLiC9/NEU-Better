@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/core/models/news_models.dart';
 import 'package:neu_better_pro/core/network/news_client.dart';
 import 'package:neu_better_pro/features/home/home_card_layout.dart';
+import 'package:neu_better_pro/features/home/widgets/home_feed_card.dart';
 import 'package:neu_better_pro/features/home/widgets/news_card.dart';
 import 'package:neu_better_pro/features/news/news_detail_page.dart';
 import 'package:neu_better_pro/features/news/news_sections_page.dart';
@@ -106,7 +107,7 @@ void main() {
     expect(find.text('第二段'), findsOneWidget);
   });
 
-  testWidgets('首页新闻卡：2×2 显示两条标题，不显示摘要与来源小字', (tester) async {
+  testWidgets('首页新闻卡：2×2 显示两条标题与摘要，不显示来源小字', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -129,15 +130,15 @@ void main() {
     expect(find.text('未读 8 条'), findsNothing);
     expect(find.text('新闻标题一'), findsOneWidget);
     expect(find.text('新闻标题二'), findsOneWidget);
-    expect(find.text('摘要一'), findsNothing);
-    expect(find.text('摘要二'), findsNothing);
+    expect(find.text('摘要一'), findsOneWidget);
+    expect(find.text('摘要二'), findsOneWidget);
     expect(find.textContaining('校内通知'), findsNothing);
     expect(find.textContaining('东大要闻'), findsNothing);
     expect(find.byKey(const ValueKey('feed-unread-新闻标题一')), findsOneWidget);
     expect(find.byKey(const ValueKey('feed-unread-新闻标题二')), findsNothing);
   });
 
-  testWidgets('首页新闻卡：2×4 显示两条标题，空态显示暂无新闻', (tester) async {
+  testWidgets('首页新闻卡：2×4 显示两条标题与摘要，空态显示暂无新闻', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -159,7 +160,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('新闻标题一'), findsOneWidget);
     expect(find.text('新闻标题二'), findsOneWidget);
-    expect(find.text('摘要一'), findsNothing);
+    expect(find.text('摘要一'), findsOneWidget);
+    expect(find.text('摘要二'), findsOneWidget);
     expect(find.textContaining('校内通知'), findsNothing);
 
     await tester.pumpWidget(
@@ -181,6 +183,70 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('暂无新闻'), findsOneWidget);
+  });
+
+  testWidgets('首页新闻卡：摘要压成单行，空摘要不显示第二行且不回退来源', (tester) async {
+    const items = <NewsItem>[
+      NewsItem(
+        id: 'e1',
+        title: '无摘要新闻',
+        desc: ' \n\t ',
+        picurls: <String>[],
+        publishTime: '2026-11-16',
+        cname: '校内通知',
+        author: '',
+        reader: 0,
+        hasRead: false,
+        url: '',
+        cid: 'c1',
+      ),
+      NewsItem(
+        id: 'e2',
+        title: '有摘要新闻',
+        desc: '  摘要\n  内容\t续写  ',
+        picurls: <String>[],
+        publishTime: '2026-11-15',
+        cname: '东大要闻',
+        author: '',
+        reader: 0,
+        hasRead: false,
+        url: '',
+        cid: 'c1',
+      ),
+    ];
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 150,
+              height: 150,
+              child: NewsCard(
+                size: HomeCardSize.s2x2,
+                unread: 0,
+                latest: items,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('无摘要新闻'), findsOneWidget);
+    expect(find.text('有摘要新闻'), findsOneWidget);
+    expect(find.text('摘要 内容 续写'), findsOneWidget);
+    expect(find.textContaining('校内通知'), findsNothing);
+    expect(find.textContaining('东大要闻'), findsNothing);
+    final rows = find.byType(HomeFeedRow);
+    expect(rows, findsNWidgets(2));
+    expect(
+      find.descendant(of: rows.at(0), matching: find.byType(Text)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rows.at(1), matching: find.byType(Text)),
+      findsNWidgets(2),
+    );
   });
 
   testWidgets('新闻详情渲染 PDF 与视频卡片并可点击打开', (tester) async {

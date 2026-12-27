@@ -6,8 +6,8 @@ import 'home_card_surface.dart';
 import 'home_feed_card.dart';
 
 /// 首页「新闻」内置插件卡：1×1 显示「闻」字徽标 + 名称；
-/// 2×2 / 2×4 展示最近两条新闻标题（单行省略 + 分隔线），
-/// 有未读时右上角显示小红点，每条未读新闻标题前显示圆点。
+/// 2×2 / 2×4 参考邮件两条布局，展示最近两条新闻标题（单行省略 + 分隔线）
+/// 与摘要小字；有未读时右上角显示小红点，每条未读新闻标题前显示圆点。
 class NewsCard extends StatelessWidget {
   const NewsCard({
     super.key,
@@ -45,10 +45,15 @@ class NewsCard extends StatelessWidget {
         for (final item in latest.take(2))
           (
             title: item.title.isEmpty ? '(无标题)' : item.title,
-            meta: '',
+            meta: _normalizeSummary(item.desc),
             unread: unread > 0 && !item.hasRead,
           ),
       ],
     );
+  }
+
+  /// 摘要压成单行小字：连续空白/换行折叠为单个空格并 trim。
+  static String _normalizeSummary(String raw) {
+    return raw.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 }
