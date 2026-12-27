@@ -10,6 +10,9 @@ import '../../core/network/neu_elec_client.dart' show ElectricityQueryException;
 import '../auth/auth_controller.dart';
 import 'electricity_alert.dart';
 import '../../core/electricity/electricity_models.dart';
+import '../../core/models/campus_card_bill_models.dart';
+import 'campus_card_bill_cache.dart';
+import 'campus_card_bills_page.dart';
 import 'electricity_service.dart';
 import '../../core/network/campus_card_client.dart';
 import '../../core/network/net_fee_client.dart';
@@ -21,10 +24,17 @@ part 'widgets/dorm_cards.dart';
 /// 楼栋编号表来自后勤处缴费编号页（2024-07-02 版，实测 3510409/2600116 命中）；
 /// 也可以直接输入 7/8 位完整房间码（空调楼为 8 位）。
 class DormPowerPage extends ConsumerStatefulWidget {
-  const DormPowerPage({super.key, this.embedded = false});
+  const DormPowerPage({
+    super.key,
+    this.embedded = false,
+    this.onOpenCardBills,
+  });
 
   /// 内嵌在首页二级页时隐藏自带的大标题（外层已提供返回栏与标题）。
   final bool embedded;
+
+  /// 点击「校园卡余额」卡片打开消费流水账单；为空时使用独立路由推入。
+  final VoidCallback? onOpenCardBills;
 
   @override
   ConsumerState<DormPowerPage> createState() => _DormPowerPageState();
@@ -40,6 +50,7 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
 
   // 校园卡余额（进入余额中心自动刷新，优先展示缓存）。
   CampusCardReading? _cardReading;
+  CampusCardMonthBills? _cardMonthBills;
   bool _cardLoading = false;
   String? _cardError;
 
@@ -60,15 +71,18 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
     _thresholdController.text = '20';
     _loadPrefs();
     _loadCachedCampusCard();
+    _loadCachedMonthBills();
     _loadCampusCard();
     _loadNetFee();
     // 后台每日查询完成后自动刷新（home 页每日检查会触发信号）。
     dormPrefsChanged.addListener(_loadPrefs);
+    campusCardBillsChanged.addListener(_loadCachedMonthBills);
   }
 
   @override
   void dispose() {
     dormPrefsChanged.removeListener(_loadPrefs);
+    campusCardBillsChanged.removeListener(_loadCachedMonthBills);
     _roomController.dispose();
     _fullCodeController.dispose();
     _thresholdController.dispose();
@@ -103,6 +117,33 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
     final cached = await CampusCardCache.instance.loadFor(session.studentId);
     if (!mounted || cached == null) return;
     setState(() => _cardReading ??= cached);
+  }
+
+  Future<void> _loadCachedMonthBills() async {
+    final auth = ref.read(authControllerProvider);
+    final session = auth is AuthAuthenticated ? auth.session : null;
+    if (session == null) return;
+    final now = DateTime.now();
+    final cached = await CampusCardBillCache.instance.loadFor(
+      session.studentId,
+      now.year,
+      now.month,
+    );
+    if (!mounted) return;
+    setState(() => _cardMonthBills = cached);
+  }
+
+  void _openCardBills() {
+    final callback = widget.onOpenCardBills;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CampusCardBillsPage(initialBalance: _cardReading),
+      ),
+    );
   }
 
   /// 进入余额中心时自动查询一次校园卡余额。
