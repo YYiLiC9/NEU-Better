@@ -243,10 +243,12 @@ class _OverviewCard extends StatelessWidget {
                         value: formatCredits(summary.remainingCredits),
                         unit: '分',
                         subtitle: summary.remainingCredits <= 0
-                            ? (summary.deficitSections.isEmpty
+                            ? (summary.isFullyCompleted
                                   ? '总学分已满'
-                                  : '分类待补齐')
-                            : '不含方案外',
+                                  : (summary.deficitSections.isEmpty
+                                        ? '已选满待出分'
+                                        : '分类待补选'))
+                            : '已含修读中',
                       )
                     : _OverviewMetric(
                         label: '课程类别',
@@ -265,7 +267,7 @@ class _OverviewCard extends StatelessWidget {
               icon: Icons.warning_amber_rounded,
               color: _warningAmber,
               text:
-                  '总学分已达标，但以下分类仍有缺口：'
+                  '总学分已选满，但以下分类还需选课：'
                   '${summary.deficitSections.map((d) => '${d.title}差 ${formatCredits(d.remainingCredits)} 分').join('、')}',
             ),
           ],

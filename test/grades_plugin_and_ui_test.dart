@@ -302,12 +302,15 @@ void main() {
         Navigator.of(tester.element(find.text('CS509'))).pop();
         await tester.pumpAndSettle();
 
-        // 切换到「培养进度」分段，验证方案概览、未修课程展开与课程详情弹窗
+        // 切换到「培养进度」分段，验证方案概览、扣除修读中后的缺口、未修课程展开
         await tester.tap(find.text('培养进度'));
         await tester.pumpAndSettle();
         expect(find.text('2026级计算机技术硕士培养方案'), findsOneWidget);
         expect(find.text('审核通过'), findsOneWidget);
         expect(find.textContaining('已获 5'), findsWidgets);
+        expect(find.text('已含修读中'), findsOneWidget);
+        expect(find.text('17'), findsOneWidget); // 24 - (5 earned + 2 pending) = 17
+        expect(find.text('还差 4 学分'), findsWidgets); // 专业选修 6 - 2 pending = 4; 公共必修 6 - 2 earned = 4
 
         final unstartedToggle = find.text('方案内未修课程（1 门）');
         await tester.ensureVisible(unstartedToggle);
