@@ -7,6 +7,7 @@ import 'package:neu_better_pro/features/settings/settings_page.dart';
 import 'package:neu_better_pro/features/timetable/timetable_models.dart';
 import 'package:neu_better_pro/features/timetable/timetable_overlay.dart';
 import 'package:neu_better_pro/features/timetable/timetable_page.dart';
+import 'package:neu_better_pro/features/timetable/timetable_schedule.dart';
 
 class _MemoryStore extends AppSettingsStore {
   _MemoryStore(this.settings);
@@ -72,10 +73,38 @@ TimetableData _data() {
   );
 }
 
+TimetableData _dataWithTodayInWeek2() {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final termStartMonday = _w1Sunday()
+      .add(const Duration(days: 1))
+      .subtract(const Duration(days: 7));
+  return TimetableData(
+    termName: '测试学期',
+    totalWeeks: 16,
+    currentWeek: 2,
+    termStartDate: termStartMonday,
+    sessions: [
+      CourseSession(
+        id: 'today-course',
+        name: '今日课程',
+        teacher: '',
+        room: '',
+        className: '',
+        day: today.weekday,
+        startPeriod: 1,
+        endPeriod: 2,
+        weeks: const {2},
+      ),
+    ],
+  );
+}
+
 Future<_MemoryStore> _pumpPage(
   WidgetTester tester, {
   required WeekStart weekStart,
   required bool weekView,
+  TimetableData? data,
 }) async {
   tester.view
     ..devicePixelRatio = 1
@@ -93,7 +122,7 @@ Future<_MemoryStore> _pumpPage(
     ProviderScope(
       overrides: [
         appSettingsProvider.overrideWith((_) => controller),
-        timetableDataProvider.overrideWith((_) => _data()),
+        timetableDataProvider.overrideWith((_) => data ?? _data()),
         timetableAccountProvider.overrideWith((_) => owner),
         timetableOverlayProvider.overrideWith((_) => TimetableOverlay.empty),
       ],
@@ -253,6 +282,99 @@ void main() {
     expect(find.text('W1周日课'), findsNothing);
     expect(find.text('W2周日考'), findsOneWidget);
   });
+
+  testWidgets(
+    '周一显示页周视图点今天停在包含今天的页并显示今天日期',
+    (tester) async {
+      final data = _dataWithTodayInWeek2();
+      await _pumpPage(
+        tester,
+        weekStart: WeekStart.monday,
+        weekView: true,
+        data: data,
+      );
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final expectedWeek = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.monday,
+      ).displayWeekFor(now);
+      final todayLabel = '${today.month}/${today.day}';
+
+      expect(find.text('第 $expectedWeek 周'), findsOneWidget);
+      expect(find.text(todayLabel), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.chevron_right_rounded).first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.text('第 $expectedWeek 周'), findsNothing);
+
+      await tester.tap(find.text('今天'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.text('第 $expectedWeek 周'), findsOneWidget);
+      expect(find.text(todayLabel), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    '周一显示页日视图点今天选中今天并高亮日期标签',
+    (tester) async {
+      final data = _dataWithTodayInWeek2();
+      await _pumpPage(
+        tester,
+        weekStart: WeekStart.monday,
+        weekView: false,
+        data: data,
+      );
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final expectedWeek = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.monday,
+      ).displayWeekFor(now);
+      final todayLabel = '${today.month}/${today.day}';
+
+      bool chipIsActive() {
+        final scheme = Theme.of(tester.element(find.text(todayLabel))).colorScheme;
+        final chips = tester.widgetList<AnimatedContainer>(
+          find.ancestor(
+            of: find.text(todayLabel),
+            matching: find.byType(AnimatedContainer),
+          ),
+        );
+        return chips.any((chip) {
+          final decoration = chip.decoration;
+          return decoration is BoxDecoration &&
+              decoration.color == scheme.primary;
+        });
+      }
+
+      expect(find.text('第 $expectedWeek 周'), findsOneWidget);
+      expect(find.text(todayLabel), findsOneWidget);
+      expect(find.text('今日课程'), findsOneWidget);
+      expect(chipIsActive(), isTrue);
+
+      await tester.tap(find.byIcon(Icons.chevron_right_rounded).first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.text('第 $expectedWeek 周'), findsNothing);
+
+      await tester.tap(find.text('今天'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.text('第 $expectedWeek 周'), findsOneWidget);
+      expect(find.text(todayLabel), findsOneWidget);
+      expect(find.text('今日课程'), findsOneWidget);
+      expect(chipIsActive(), isTrue);
+    },
+  );
 
   testWidgets('mobile settings page shows the required week start reminder', (
     tester,

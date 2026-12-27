@@ -180,7 +180,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       _data = applyOverlay(_officialData, _overlay);
       _week =
           savedView.week ??
-          TimetableSchedule(_officialData).nowWeek();
+          TimetableSchedule(
+            _officialData,
+            weekStartSetting: ref.read(appSettingsProvider).weekStart,
+          ).displayWeekFor(DateTime.now());
       _selectedDay = (savedView.day ?? _selectedDay).clamp(1, 7);
       _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
       // Provider 里可能只有刚自动同步的官方数据（home 写入），覆盖层需从磁盘补读。
@@ -309,7 +312,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       if (resetView) {
         _week =
             savedView.week ??
-            TimetableSchedule(_officialData).nowWeek();
+            TimetableSchedule(
+              _officialData,
+              weekStartSetting: ref.read(appSettingsProvider).weekStart,
+            ).displayWeekFor(DateTime.now());
         _selectedDay = (savedView.day ?? _selectedDay).clamp(1, 7);
         _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
       }
@@ -372,7 +378,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   int _logicWeekOfDate(DateTime? date) {
     if (date == null) return _week;
-    return _data.weekFor(date).clamp(1, _data.totalWeeks);
+    return _data.weekFor(date).clamp(1, _data.weekLimit);
   }
 
   /// 在显示页 [pageWeek] 中找到星期 [day] 对应的具体日期。
@@ -438,11 +444,11 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       presetDay: day,
       presetPeriod: period,
       presetWeek: targetLogicWeek,
-      totalWeeks: _data.totalWeeks,
+      totalWeeks: _data.weekLimit,
       dayOrder: _orderedDaysFor(ref.read(appSettingsProvider).weekStart),
       dateForWeekDay: (week, d) =>
           _schedule.dateForWeekDay(week, d),
-      allWeeks: {for (var i = 1; i <= _data.totalWeeks; i++) i},
+      allWeeks: {for (var i = 1; i <= _data.weekLimit; i++) i},
       validate: (draft, scope, week) => _validateDraft(draft, null),
     );
     if (!mounted) return;
@@ -461,7 +467,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   }) async {
     final isUser = session.id.startsWith('user-');
     final targetKey = isUser ? '' : _targetKeyFor(session);
-    final allWeeks = isUser ? {...session.weeks} : _officialWeeksFor(targetKey);
+    final allWeeks = isUser
+        ? {for (var i = 1; i <= _data.weekLimit; i++) i}
+        : _officialWeeksFor(targetKey);
     final oldName = session.name.trim();
     final sourceLogicWeek = cellDate != null
         ? _logicWeekOfDate(cellDate)
@@ -470,7 +478,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       context,
       editing: session,
       presetWeek: sourceLogicWeek,
-      totalWeeks: _data.totalWeeks,
+      totalWeeks: _data.weekLimit,
       dayOrder: _orderedDaysFor(ref.read(appSettingsProvider).weekStart),
       dateForWeekDay: (week, d) => _schedule.dateForWeekDay(week, d),
       allWeeks: allWeeks.isEmpty ? {...session.weeks} : allWeeks,
@@ -619,7 +627,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       sessions: base,
       exams: _data.exams,
       candidate: draft,
-      totalWeeks: _data.totalWeeks,
+      totalWeeks: _data.weekLimit,
       termStartDate: _data.termStartDate,
     );
   }
@@ -667,7 +675,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     return _cachedSchedule = TimetableSchedule(_data, weekStartSetting: start);
   }
 
-  int get _nowWeek => _schedule.nowWeek();
+  /// 显示页中包含今天的页周（周一显示页时周日归属上一页）。
+  int get _todayDisplayWeek => _schedule.displayWeekFor(DateTime.now());
 
   /// 「下一节」：当前周里今天还没开始、或本周后续、或下周第一节课。
   (CourseSession, String)? get _nextSession => _schedule.nextSession();
@@ -683,7 +692,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   DateTime? get _weekStart => _schedule.weekStartFor(_week);
 
   void _changeWeek(int value) {
-    final next = value.clamp(1, _data.totalWeeks);
+    final next = value.clamp(1, _data.weekLimit);
     if (next == _week) return;
     setState(() {
       _direction = next > _week ? 1 : -1;
@@ -695,14 +704,15 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   /// 回到今天：周视图回到当前逻辑周；日视图切回今天这一天。
   void _goToday() {
-    final todayWeek = _nowWeek;
+    final now = DateTime.now();
+    final todayWeek = _schedule.displayWeekFor(now);
     setState(() {
       if (todayWeek != _week) {
         _direction = todayWeek > _week ? 1 : -1;
         _week = todayWeek;
       }
-      _selectedDay = DateTime.now().weekday.clamp(1, 7);
-      _selectedDate = DateTime.now();
+      _selectedDay = now.weekday.clamp(1, 7);
+      _selectedDate = now;
     });
     _persistView();
   }
@@ -731,7 +741,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
     var index = startDay.difference(pageStart).inDays + (velocity < 0 ? 1 : -1);
     setState(() {
-      if (index >= 7 && _week < _data.totalWeeks) {
+      if (index >= 7 && _week < _data.weekLimit) {
         _week += 1;
         _selectedDate = _resolveSelectedDateInPage(
           _week,
@@ -1060,7 +1070,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       children: [
         _WeekStepper(
           week: _week,
-          totalWeeks: _data.totalWeeks,
+          totalWeeks: _data.weekLimit,
           onChanged: _changeWeek,
         ),
         OutlinedButton.icon(
@@ -1117,7 +1127,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     if (!AppColors.isDesktop) {
       final now = DateTime.now();
       final isTodayView = _weekView
-          ? _week == _nowWeek
+          ? _week == _todayDisplayWeek
           : (_selectedDate.year == now.year &&
                 _selectedDate.month == now.month &&
                 _selectedDate.day == now.day);
@@ -1202,7 +1212,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
             children: [
               _WeekStepper(
                 week: _week,
-                totalWeeks: _data.totalWeeks,
+                totalWeeks: _data.weekLimit,
                 onChanged: _changeWeek,
                 dense: true,
               ),
@@ -1294,7 +1304,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           children: [
             _WeekStepper(
               week: _week,
-              totalWeeks: _data.totalWeeks,
+              totalWeeks: _data.weekLimit,
               onChanged: _changeWeek,
               dense: true,
             ),

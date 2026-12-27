@@ -468,6 +468,122 @@ void main() {
     });
   });
 
+  group('课表最大 20 周上限', () {
+    final termStart = DateTime(2026, 8, 31); // 第 1 周周一
+    final week20Date = DateTime(2027, 1, 11); // 第 20 周周一
+    final week18Date = DateTime(2026, 12, 28); // 第 18 周周一
+
+    CourseSession course(String id, Set<int> weeks) => CourseSession(
+      id: id,
+      name: id,
+      teacher: '',
+      room: '',
+      className: '',
+      day: 1,
+      startPeriod: 1,
+      endPeriod: 2,
+      weeks: weeks,
+    );
+
+    test('weekLimit 至少为 20，超出时跟随 totalWeeks', () {
+      expect(
+        TimetableData(
+          termName: '',
+          totalWeeks: 16,
+          sessions: const [],
+        ).weekLimit,
+        20,
+      );
+      expect(
+        TimetableData(
+          termName: '',
+          totalWeeks: 18,
+          sessions: const [],
+        ).weekLimit,
+        20,
+      );
+      expect(
+        TimetableData(
+          termName: '',
+          totalWeeks: 22,
+          sessions: const [],
+        ).weekLimit,
+        22,
+      );
+    });
+
+    test('totalWeeks=18 无考试时 weekFor/nowWeek 第 20 周仍返回 20', () {
+      final data = TimetableData(
+        termName: '2026–2027 秋季学期',
+        totalWeeks: 18,
+        currentWeek: 1,
+        termStartDate: termStart,
+        sessions: const [],
+      );
+      expect(data.weekFor(week20Date), 20);
+      expect(TimetableSchedule(data).nowWeek(week20Date), 20);
+    });
+
+    test('effectiveTotalWeeks 与 withExamWeeksCovered 计入 sessions 第 20 周', () {
+      final sessions = [course('c20', {1, 20})];
+      expect(
+        TimetableData.effectiveTotalWeeks(
+          18,
+          const [],
+          null,
+          sessions: sessions,
+        ),
+        20,
+      );
+      final base = TimetableData(
+        termName: '测试学期',
+        totalWeeks: 18,
+        currentWeek: 5,
+        termStartDate: termStart,
+        sessions: sessions,
+      );
+      final covered = base.withExamWeeksCovered();
+      expect(covered.totalWeeks, 20);
+      expect(covered.sessions, same(sessions));
+      expect(covered.currentWeek, 5);
+    });
+
+    test('fromJson 旧缓存 totalWeeks=18 含第 20 周课程 → 20', () {
+      final restored = TimetableData.fromJson({
+        'termName': '2026–2027 秋季学期',
+        'totalWeeks': 18,
+        'currentWeek': 1,
+        'sessions': [
+          {
+            'id': 'c20',
+            'name': '第20周课',
+            'teacher': '',
+            'room': '',
+            'className': '',
+            'day': 1,
+            'startPeriod': 1,
+            'endPeriod': 2,
+            'weeks': [1, 20],
+          },
+        ],
+      });
+      expect(restored.totalWeeks, 20);
+    });
+
+    test('sessionsOnDate 第 20 周只匹配第 20 周课程，不回退到第 18 周', () {
+      final data = TimetableData(
+        termName: '2026–2027 秋季学期',
+        totalWeeks: 18,
+        currentWeek: 1,
+        termStartDate: termStart,
+        sessions: [course('week18', {18}), course('week20', {20})],
+      );
+      final schedule = TimetableSchedule(data);
+      expect(schedule.sessionsOnDate(week20Date).map((s) => s.id), ['week20']);
+      expect(schedule.sessionsOnDate(week18Date).map((s) => s.id), ['week18']);
+    });
+  });
+
   group('TimetableSchedule', () {
     final data = TimetableData(
       termName: '2026-2027秋季学期',
@@ -546,6 +662,36 @@ void main() {
       expect(schedule.logicWeekOf(dates.last), 12);
       expect(schedule.dateForWeekDay(12, 7), DateTime(2026, 11, 15));
       expect(schedule.dateForWeekDay(11, 7), DateTime(2026, 11, 8));
+    });
+
+    test('displayWeekFor maps Sunday to the page containing it', () {
+      final monday = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.monday,
+      );
+      final sunday = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.sunday,
+      );
+      // 2026-08-31 是周一；2026-09-06 是逻辑周 2 的周日。
+      final logicWeek2Sunday = DateTime(2026, 9, 6);
+      expect(monday.logicWeekOf(logicWeek2Sunday), 2);
+      expect(monday.displayWeekFor(logicWeek2Sunday), 1);
+      final pageDates = monday.datesForPage(1);
+      expect(pageDates.first, DateTime(2026, 8, 31));
+      expect(pageDates.last, logicWeek2Sunday);
+      expect(pageDates.contains(logicWeek2Sunday), isTrue);
+
+      // 周一～周六日期仍停留在逻辑周本身。
+      expect(monday.displayWeekFor(DateTime(2026, 9, 7)), 2);
+      expect(monday.displayWeekFor(DateTime(2026, 9, 12)), 2);
+
+      // 周日起始时显示页与逻辑周一致，不回溯。
+      expect(sunday.displayWeekFor(logicWeek2Sunday), 2);
+
+      // 第 1 逻辑周周日不会回退到第 0 页。
+      expect(monday.logicWeekOf(DateTime(2026, 8, 30)), 1);
+      expect(monday.displayWeekFor(DateTime(2026, 8, 30)), 1);
     });
 
     test('selects the next session by logic week boundary', () {

@@ -54,6 +54,7 @@ class M3SegmentedPill<T> extends StatelessWidget {
     required this.onChanged,
     this.height = 36,
     this.compact = false,
+    this.animate = true,
   });
 
   final List<(T value, String label)> options;
@@ -61,6 +62,9 @@ class M3SegmentedPill<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
   final double height;
   final bool compact;
+
+  /// 为 false 时选中块颜色/阴影立即切换，不做 200ms 过渡。
+  final bool animate;
 
   @override
   Widget build(BuildContext context) {
@@ -83,40 +87,67 @@ class M3SegmentedPill<T> extends StatelessWidget {
             GestureDetector(
               onTap: () => onChanged(option),
               behavior: HitTestBehavior.opaque,
-              child: AnimatedContainer(
-                duration: AppMotion.short4,
-                curve: AppMotion.emphasized,
-                alignment: Alignment.center,
-                padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
-                decoration: BoxDecoration(
-                  color: option == value ? thumbColor : Colors.transparent,
-                  borderRadius: BorderRadius.circular(thumbRadius),
-                  boxShadow: option == value && !isDark
-                      ? const [
-                          BoxShadow(
-                            color: Color(0x14000000),
-                            blurRadius: 5,
-                            offset: Offset(0, 1),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: option == value
-                        ? scheme.onSurface
-                        : scheme.onSurfaceVariant,
-                    fontSize: compact ? 11.5 : 12.5,
-                    fontWeight: option == value
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                  ),
-                ),
+              child: _buildOption(
+                option == value,
+                label,
+                scheme,
+                isDark,
+                thumbColor,
+                thumbRadius,
+                compact,
               ),
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildOption(
+    bool selected,
+    String label,
+    ColorScheme scheme,
+    bool isDark,
+    Color thumbColor,
+    double thumbRadius,
+    bool compact,
+  ) {
+    final padding = EdgeInsets.symmetric(horizontal: compact ? 10 : 14);
+    final decoration = BoxDecoration(
+      color: selected ? thumbColor : Colors.transparent,
+      borderRadius: BorderRadius.circular(thumbRadius),
+      boxShadow: selected && !isDark
+          ? const [
+              BoxShadow(
+                color: Color(0x14000000),
+                blurRadius: 5,
+                offset: Offset(0, 1),
+              ),
+            ]
+          : null,
+    );
+    final child = Text(
+      label,
+      style: TextStyle(
+        color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+        fontSize: compact ? 11.5 : 12.5,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      ),
+    );
+    if (!animate) {
+      return Container(
+        alignment: Alignment.center,
+        padding: padding,
+        decoration: decoration,
+        child: child,
+      );
+    }
+    return AnimatedContainer(
+      duration: AppMotion.short4,
+      curve: AppMotion.emphasized,
+      alignment: Alignment.center,
+      padding: padding,
+      decoration: decoration,
+      child: child,
     );
   }
 }
