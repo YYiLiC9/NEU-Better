@@ -180,7 +180,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       _data = applyOverlay(_officialData, _overlay);
       _week =
           savedView.week ??
-          TimetableSchedule(_officialData).nowWeek();
+          TimetableSchedule(
+            _officialData,
+            weekStartSetting: ref.read(appSettingsProvider).weekStart,
+          ).displayWeekFor(DateTime.now());
       _selectedDay = (savedView.day ?? _selectedDay).clamp(1, 7);
       _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
       // Provider 里可能只有刚自动同步的官方数据（home 写入），覆盖层需从磁盘补读。
@@ -309,7 +312,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       if (resetView) {
         _week =
             savedView.week ??
-            TimetableSchedule(_officialData).nowWeek();
+            TimetableSchedule(
+              _officialData,
+              weekStartSetting: ref.read(appSettingsProvider).weekStart,
+            ).displayWeekFor(DateTime.now());
         _selectedDay = (savedView.day ?? _selectedDay).clamp(1, 7);
         _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
       }
@@ -669,7 +675,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     return _cachedSchedule = TimetableSchedule(_data, weekStartSetting: start);
   }
 
-  int get _nowWeek => _schedule.nowWeek();
+  /// 显示页中包含今天的页周（周一显示页时周日归属上一页）。
+  int get _todayDisplayWeek => _schedule.displayWeekFor(DateTime.now());
 
   /// 「下一节」：当前周里今天还没开始、或本周后续、或下周第一节课。
   (CourseSession, String)? get _nextSession => _schedule.nextSession();
@@ -697,14 +704,15 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   /// 回到今天：周视图回到当前逻辑周；日视图切回今天这一天。
   void _goToday() {
-    final todayWeek = _nowWeek;
+    final now = DateTime.now();
+    final todayWeek = _schedule.displayWeekFor(now);
     setState(() {
       if (todayWeek != _week) {
         _direction = todayWeek > _week ? 1 : -1;
         _week = todayWeek;
       }
-      _selectedDay = DateTime.now().weekday.clamp(1, 7);
-      _selectedDate = DateTime.now();
+      _selectedDay = now.weekday.clamp(1, 7);
+      _selectedDate = now;
     });
     _persistView();
   }
@@ -1119,7 +1127,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     if (!AppColors.isDesktop) {
       final now = DateTime.now();
       final isTodayView = _weekView
-          ? _week == _nowWeek
+          ? _week == _todayDisplayWeek
           : (_selectedDate.year == now.year &&
                 _selectedDate.month == now.month &&
                 _selectedDate.day == now.day);

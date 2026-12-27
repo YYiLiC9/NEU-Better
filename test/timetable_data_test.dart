@@ -664,6 +664,36 @@ void main() {
       expect(schedule.dateForWeekDay(11, 7), DateTime(2026, 11, 8));
     });
 
+    test('displayWeekFor maps Sunday to the page containing it', () {
+      final monday = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.monday,
+      );
+      final sunday = TimetableSchedule(
+        data,
+        weekStartSetting: WeekStart.sunday,
+      );
+      // 2026-08-31 是周一；2026-09-06 是逻辑周 2 的周日。
+      final logicWeek2Sunday = DateTime(2026, 9, 6);
+      expect(monday.logicWeekOf(logicWeek2Sunday), 2);
+      expect(monday.displayWeekFor(logicWeek2Sunday), 1);
+      final pageDates = monday.datesForPage(1);
+      expect(pageDates.first, DateTime(2026, 8, 31));
+      expect(pageDates.last, logicWeek2Sunday);
+      expect(pageDates.contains(logicWeek2Sunday), isTrue);
+
+      // 周一～周六日期仍停留在逻辑周本身。
+      expect(monday.displayWeekFor(DateTime(2026, 9, 7)), 2);
+      expect(monday.displayWeekFor(DateTime(2026, 9, 12)), 2);
+
+      // 周日起始时显示页与逻辑周一致，不回溯。
+      expect(sunday.displayWeekFor(logicWeek2Sunday), 2);
+
+      // 第 1 逻辑周周日不会回退到第 0 页。
+      expect(monday.logicWeekOf(DateTime(2026, 8, 30)), 1);
+      expect(monday.displayWeekFor(DateTime(2026, 8, 30)), 1);
+    });
+
     test('selects the next session by logic week boundary', () {
       final schedule = TimetableSchedule(data);
       final next = schedule.nextSession(now: DateTime(2026, 11, 11, 9));
