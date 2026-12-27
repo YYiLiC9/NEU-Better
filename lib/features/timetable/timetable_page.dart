@@ -401,6 +401,96 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     return showCourseDetail(context, exam: exam);
   }
 
+  /// 手机端考试安排入口：底部弹窗列出全部考试，无需翻到考试周。
+  Future<void> _openExamScheduleSheet() {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: _ExamScheduleSection(
+                exams: _allExams,
+                onOpenExam: _openExam,
+                onClose: () => Navigator.of(sheetContext).pop(),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 手机端头部「考试」入口按钮：有考试时高亮并显示场数角标。
+  Widget _examEntryButton() {
+    final examCount = _allExams.length;
+    final hasExams = examCount > 0;
+    return M3Pressable(
+      child: Material(
+        color: hasExams ? AppColors.blueWash : AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _openExamScheduleSheet,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.event_note_outlined,
+                  size: 16,
+                  color: hasExams ? AppColors.campusBlue : AppColors.muted,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '考试',
+                  style: TextStyle(
+                    color: hasExams ? AppColors.campusBlue : AppColors.ink,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (hasExams) ...[
+                  const SizedBox(width: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.campusBlue,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '$examCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 官方课程的原指纹：用官方快照按 id 反查，避免课程被改过 day/period 后失配。
   CourseSession? _officialSessionFor(CourseSession session) {
     for (final item in _officialData.sessions) {
@@ -837,7 +927,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                       _buildDayAgenda(days: days),
                     if (!widget.compact && _weekView) ...[
                       const SizedBox(height: 8),
-                      _ExamScheduleSection(exams: _allExams),
+                      _ExamScheduleSection(
+                        exams: _allExams,
+                        onOpenExam: _openExam,
+                      ),
                     ],
                     SizedBox(height: widget.compact ? 18 : 12),
                   ],
@@ -1170,6 +1263,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                 ),
               ),
               const SizedBox(width: 8),
+              _examEntryButton(),
+              const SizedBox(width: 6),
               M3Pressable(
                 child: Material(
                   color: AppColors.surface,

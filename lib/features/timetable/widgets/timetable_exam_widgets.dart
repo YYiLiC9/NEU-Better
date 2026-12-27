@@ -260,9 +260,15 @@ class _ExamCard extends StatelessWidget {
 /// 周视图下方的“考试安排”列表：日期、时间段、科目、地点、考号都直接给出，
 /// 与课程卡片保持明显不同的朱红色系。
 class _ExamScheduleSection extends StatefulWidget {
-  const _ExamScheduleSection({required this.exams});
+  const _ExamScheduleSection({
+    required this.exams,
+    this.onOpenExam,
+    this.onClose,
+  });
 
   final List<ExamEntry> exams;
+  final ValueChanged<ExamEntry>? onOpenExam;
+  final VoidCallback? onClose;
 
   @override
   State<_ExamScheduleSection> createState() => _ExamScheduleSectionState();
@@ -364,6 +370,23 @@ class _ExamScheduleSectionState extends State<_ExamScheduleSection> {
             ],
             const Spacer(),
             _filterButton(),
+            if (widget.onClose != null) ...[
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: '关闭',
+                onPressed: widget.onClose,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 20,
+                  color: AppColors.muted,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 32,
+                ),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 8),
@@ -402,6 +425,9 @@ class _ExamScheduleSectionState extends State<_ExamScheduleSection> {
                       _ExamScheduleRow(
                         exam: exams[i],
                         isEnded: _isExamEnded(exams[i], now),
+                        onTap: widget.onOpenExam == null
+                            ? null
+                            : () => widget.onOpenExam!(exams[i]),
                       ),
                     ],
                   ],
@@ -413,10 +439,15 @@ class _ExamScheduleSectionState extends State<_ExamScheduleSection> {
 }
 
 class _ExamScheduleRow extends StatelessWidget {
-  const _ExamScheduleRow({required this.exam, required this.isEnded});
+  const _ExamScheduleRow({
+    required this.exam,
+    required this.isEnded,
+    this.onTap,
+  });
 
   final ExamEntry exam;
   final bool isEnded;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -432,7 +463,7 @@ class _ExamScheduleRow extends StatelessWidget {
         exam.date.month == now.month &&
         exam.date.day == now.day;
     final typeLabel = exam.type.trim().isEmpty ? '考试' : exam.type.trim();
-    return Padding(
+    final content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -532,6 +563,11 @@ class _ExamScheduleRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (onTap == null) return content;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(onTap: onTap, child: content),
     );
   }
 }
