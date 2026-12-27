@@ -1556,3 +1556,6 @@ String _decodeGbk(List<int> bytes) {
   }
   return buffer.toString();
 }
+
+/// 将 GBK/GB2312 字节流解码为字符串（复用内置 GBK 解码表）。
+String decodeGbkBytes(List<int> bytes) => _decodeGbk(bytes);

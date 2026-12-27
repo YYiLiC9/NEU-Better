@@ -1213,15 +1213,23 @@ class _PlaceholderCard extends StatelessWidget {
 
 // ─────────────────────────── 二级：余额中心 ───────────────────────────
 
-class _HomeDormDetail extends StatelessWidget {
+class _HomeDormDetail extends StatefulWidget {
   const _HomeDormDetail({required this.onBack});
 
   final VoidCallback onBack;
 
   @override
+  State<_HomeDormDetail> createState() => _HomeDormDetailState();
+}
+
+class _HomeDormDetailState extends State<_HomeDormDetail> {
+  bool _showCardBills = false;
+
+  @override
   Widget build(BuildContext context) {
     final isDesktop = AppColors.isDesktop;
-    return Column(
+    final overview = Column(
+      key: const ValueKey('dorm-overview'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -1231,7 +1239,7 @@ class _HomeDormDetail extends StatelessWidget {
           child: Row(
             children: [
               IconButton(
-                onPressed: onBack,
+                onPressed: widget.onBack,
                 icon: Icon(
                   isDesktop
                       ? Icons.arrow_back_rounded
@@ -1246,8 +1254,32 @@ class _HomeDormDetail extends StatelessWidget {
             ],
           ),
         ),
-        const Expanded(child: DormPowerPage(embedded: true)),
+        Expanded(
+          child: DormPowerPage(
+            embedded: true,
+            onOpenCardBills: () => setState(() => _showCardBills = true),
+          ),
+        ),
       ],
+    );
+
+    final bills = CampusCardBillsPage(
+      key: const ValueKey('dorm-card-bills'),
+      embedded: true,
+      onBack: () => setState(() => _showCardBills = false),
+    );
+
+    return PopScope(
+      canPop: !_showCardBills,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _showCardBills) {
+          setState(() => _showCardBills = false);
+        }
+      },
+      child: SharedAxisSwitcher(
+        forward: _showCardBills,
+        child: _showCardBills ? bills : overview,
+      ),
     );
   }
 }

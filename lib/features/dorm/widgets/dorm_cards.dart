@@ -39,7 +39,15 @@ extension _DormPowerCards on _DormPowerPageState {
                     ? reading.rawValue
                     : '¥ ${reading.formattedAmount}')
               : '—');
-    return _card(
+    final subtitle = _cardError != null && reading == null
+        ? _cardError!
+        : (_cardMonthBills != null && _cardMonthBills!.totalExpense > 0
+              ? '本月支出 ¥${_cardMonthBills!.totalExpense.toStringAsFixed(2)} · 点击查看流水'
+              : '点击查看消费流水与月度账单');
+    return M3SurfaceCard(
+      radius: 18,
+      onTap: _openCardBills,
+      padding: const EdgeInsets.all(16),
       child: Row(
         children: [
           const M3IconBadge(
@@ -62,15 +70,17 @@ extension _DormPowerCards on _DormPowerPageState {
                     color: AppColors.ink,
                   ),
                 ),
-                if (_cardError != null && reading == null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    _cardError!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -96,6 +106,11 @@ extension _DormPowerCards on _DormPowerPageState {
             onPressed: _cardLoading ? null : _loadCampusCard,
             icon: const Icon(Icons.refresh_rounded, size: 18),
             color: AppColors.muted,
+          ),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: AppColors.faint,
           ),
         ],
       ),
