@@ -335,7 +335,7 @@ TimetableData applyOverlay(
     currentWeek: official.currentWeek,
     termStartDate: official.termStartDate,
     exams: official.exams,
-  );
+  ).withExamWeeksCovered();
 }
 
 const _cnWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -427,10 +427,8 @@ List<CourseConflict> findConflicts({
   }
 
   if (termStartDate != null) {
-    final base = TimetableData.sundayOf(termStartDate);
     for (final exam in exams) {
-      final week =
-          TimetableData.sundayOf(exam.date).difference(base).inDays ~/ 7 + 1;
+      final week = TimetableData.weekOfDate(exam.date, termStartDate);
       if (week < 1 || week > totalWeeks) continue;
       if (!candidate.weeks.contains(week)) continue;
       if (exam.date.weekday != candidate.day) continue;

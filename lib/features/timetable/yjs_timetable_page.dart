@@ -97,7 +97,7 @@ class _YjsTimetablePageState extends ConsumerState<YjsTimetablePage> {
             currentWeek: data.currentWeek,
             termStartDate: data.termStartDate,
             exams: recovered,
-          );
+          ).withExamWeeksCovered();
         }
       }
       if (!mounted) return;

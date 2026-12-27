@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:neu_better_pro/core/settings/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/features/timetable/timetable_import.dart';
@@ -200,6 +202,269 @@ void main() {
         exams: [ExamEntry(id: 'a', name: '考试', date: DateTime(2026, 9, 1))],
       );
       expect(data.examsForWeek(1), isEmpty);
+    });
+  });
+
+  group('考试周覆盖总周次', () {
+    final termStart = DateTime(2026, 8, 31); // 第 1 周周一
+    final week19Date = DateTime(2027, 1, 4); // 第 19 周周一
+    final week20Date = DateTime(2027, 1, 11); // 第 20 周周一
+
+    String timetablePayload(String weekRange) => jsonEncode({
+      'datas': {
+        'xspkjgcx': {
+          'rows': [
+            {
+              'WID': 'c1',
+              'KCMC': '高级算法',
+              'SKJS': '王老师',
+              'SKDD': '浑南 1-101',
+              'XQJ': 1,
+              'KSJC': 1,
+              'JSJC': 2,
+              'ZCMC': weekRange,
+              'XNXQMC': '2026–2027 秋季学期',
+            },
+          ],
+        },
+      },
+    });
+
+    String examPayload(String date) => jsonEncode({
+      'datas': {
+        'queryMyExamArrangeMent': {
+          'arranged': [
+            {
+              'WID': 'exam-1',
+              'KCM': '工程伦理',
+              'KSRQ': date,
+              'KSSJ': '08:30',
+              'JSSJ': '10:00',
+            },
+          ],
+        },
+      },
+    });
+
+    ExamEntry examOn(DateTime date) => ExamEntry(
+      id: 'exam-1',
+      name: '工程伦理',
+      date: date,
+      startTime: '08:30',
+      endTime: '10:00',
+    );
+
+    test('weekOfDate 与 weekFor 同算法且不截断', () {
+      expect(TimetableData.weekOfDate(termStart, termStart), 1);
+      expect(TimetableData.weekOfDate(week19Date, termStart), 19);
+      expect(TimetableData.weekOfDate(week20Date, termStart), 20);
+      expect(TimetableData.weekOfDate(week20Date, null), 0);
+    });
+
+    test('effectiveTotalWeeks 取课程周、考试周与当前周的最大值', () {
+      expect(TimetableData.effectiveTotalWeeks(18, const [], termStart), 18);
+      expect(TimetableData.effectiveTotalWeeks(10, const [], null), 16);
+      expect(
+        TimetableData.effectiveTotalWeeks(18, [examOn(week20Date)], termStart),
+        20,
+      );
+      // 学期开始前的考试（周次 ≤ 0）被忽略。
+      expect(
+        TimetableData.effectiveTotalWeeks(
+          18,
+          [examOn(DateTime(2026, 8, 1))],
+          termStart,
+        ),
+        18,
+      );
+      // 无学期起点时无法换算考试周，只看基础周次与当前周。
+      expect(
+        TimetableData.effectiveTotalWeeks(18, [examOn(week20Date)], null),
+        18,
+      );
+      expect(
+        TimetableData.effectiveTotalWeeks(18, const [], termStart, currentWeek: 20),
+        20,
+      );
+    });
+
+    test('withExamWeeksCovered 无需扩展返回自身，扩展时保留全部字段', () {
+      final base = TimetableData(
+        termName: '测试学期',
+        totalWeeks: 18,
+        currentWeek: 12,
+        isSample: true,
+        termStartDate: termStart,
+        sessions: [
+          CourseSession(
+            id: 'c1',
+            name: '高级算法',
+            teacher: '王老师',
+            room: '浑南 1-101',
+            className: '计算机 2026 级',
+            day: 1,
+            startPeriod: 1,
+            endPeriod: 2,
+            weeks: {1, 18},
+          ),
+        ],
+        exams: [examOn(DateTime(2026, 9, 1))],
+      );
+      expect(base.withExamWeeksCovered(), same(base));
+
+      final withWeek20 = TimetableData(
+        termName: base.termName,
+        totalWeeks: base.totalWeeks,
+        currentWeek: base.currentWeek,
+        isSample: base.isSample,
+        termStartDate: base.termStartDate,
+        sessions: base.sessions,
+        exams: [examOn(week20Date)],
+      ).withExamWeeksCovered();
+      expect(withWeek20.totalWeeks, 20);
+      expect(withWeek20.termName, '测试学期');
+      expect(withWeek20.currentWeek, 12);
+      expect(withWeek20.isSample, isTrue);
+      expect(withWeek20.termStartDate, termStart);
+      expect(withWeek20.sessions, same(base.sessions));
+      expect(withWeek20.exams.single.date, week20Date);
+    });
+
+    test('YjsTimetableParser.parse 课程 18 周 + 第 20 周考试 → 20 周', () {
+      final data = YjsTimetableParser.parse(
+        timetablePayload('1-18周'),
+        examBody: examPayload('2027-01-11'),
+        termStartDate: termStart,
+      );
+      expect(data.totalWeeks, 20);
+      expect(data.sessions.single.weeks.last, 18);
+      expect(data.exams.single.date, week20Date);
+    });
+
+    test('YjsTimetableParser.parse 考试第 19 周 → 19 周', () {
+      final data = YjsTimetableParser.parse(
+        timetablePayload('1-18周'),
+        examBody: examPayload('2027-01-04'),
+        termStartDate: termStart,
+      );
+      expect(data.totalWeeks, 19);
+    });
+
+    test('YjsTimetableParser.parse 无考试保持课程周次 18', () {
+      final data = YjsTimetableParser.parse(
+        timetablePayload('1-18周'),
+        termStartDate: termStart,
+      );
+      expect(data.totalWeeks, 18);
+    });
+
+    test('YjsTimetableParser.parse 课程 16 周 + 第 20 周考试 → 20 周', () {
+      final data = YjsTimetableParser.parse(
+        timetablePayload('1-16周'),
+        examBody: examPayload('2027-01-11'),
+        termStartDate: termStart,
+      );
+      expect(data.totalWeeks, 20);
+    });
+
+    test('YjsTimetableParser.parse 缺少学期起点保持课程周次', () {
+      final eighteen = YjsTimetableParser.parse(
+        timetablePayload('1-18周'),
+        examBody: examPayload('2027-01-11'),
+      );
+      expect(eighteen.totalWeeks, 18);
+      final sixteen = YjsTimetableParser.parse(
+        timetablePayload('1-16周'),
+        examBody: examPayload('2027-01-11'),
+      );
+      expect(sixteen.totalWeeks, 16);
+    });
+
+    test('YjsTimetableParser.parse currentWeek=20 时总周次至少 20', () {
+      final data = YjsTimetableParser.parse(
+        timetablePayload('1-18周'),
+        currentWeek: 20,
+        termStartDate: termStart,
+      );
+      expect(data.totalWeeks, 20);
+      expect(data.currentWeek, 20);
+    });
+
+    test('fromJson 旧缓存 totalWeeks=18 按考试日期自动修复为 20', () {
+      final restored = TimetableData.fromJson({
+        'termName': '2026–2027 秋季学期',
+        'totalWeeks': 18,
+        'currentWeek': 12,
+        'isSample': false,
+        'termStartDate': '2026-08-31',
+        'sessions': <dynamic>[],
+        'exams': [
+          {
+            'id': 'exam-1',
+            'name': '工程伦理',
+            'date': '2027-01-11',
+            'startTime': '08:30',
+            'endTime': '10:00',
+            'room': '',
+            'seat': '',
+            'type': '',
+          },
+        ],
+      });
+      expect(restored.totalWeeks, 20);
+      expect(restored.exams.single.date, week20Date);
+      expect(restored.termStartDate, termStart);
+    });
+
+    test('fromJson 无学期起点保持 totalWeeks=18', () {
+      final restored = TimetableData.fromJson({
+        'termName': '未知学期',
+        'totalWeeks': 18,
+        'sessions': <dynamic>[],
+        'exams': [
+          {
+            'id': 'exam-1',
+            'name': '工程伦理',
+            'date': '2027-01-11',
+          },
+        ],
+      });
+      expect(restored.totalWeeks, 18);
+      expect(restored.termStartDate, isNull);
+    });
+
+    test('toJson/fromJson 往返保留扩展后的 totalWeeks 与考试', () {
+      final original = TimetableData(
+        termName: '2026–2027 秋季学期',
+        totalWeeks: 18,
+        currentWeek: 12,
+        termStartDate: termStart,
+        sessions: const [],
+        exams: [examOn(week20Date)],
+      ).withExamWeeksCovered();
+      final roundTrip = TimetableData.fromJson(original.toJson());
+      expect(roundTrip.totalWeeks, 20);
+      expect(roundTrip.termName, original.termName);
+      expect(roundTrip.currentWeek, 12);
+      expect(roundTrip.termStartDate, termStart);
+      expect(roundTrip.exams.single.id, 'exam-1');
+      expect(roundTrip.exams.single.date, week20Date);
+      expect(roundTrip.exams.single.startTime, '08:30');
+    });
+
+    test('weekFor 与 TimetableSchedule.nowWeek 第 20 周返回 20', () {
+      final data = TimetableData(
+        termName: '2026–2027 秋季学期',
+        totalWeeks: 18,
+        currentWeek: 1,
+        termStartDate: termStart,
+        sessions: const [],
+        exams: [examOn(week20Date)],
+      ).withExamWeeksCovered();
+      expect(data.totalWeeks, 20);
+      expect(data.weekFor(week20Date), 20);
+      expect(TimetableSchedule(data).nowWeek(week20Date), 20);
+      expect(data.examsForWeek(20).single.id, 'exam-1');
     });
   });
 

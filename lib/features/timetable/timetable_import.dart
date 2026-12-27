@@ -95,6 +95,9 @@ abstract final class YjsTimetableParser {
                 '研究生课程表',
               ]) ??
               '研究生课程表');
+    final exams = examBody == null || examBody.trim().isEmpty
+        ? const <ExamEntry>[]
+        : parseExams(examBody);
     return TimetableData(
       termName: termName,
       totalWeeks: maxWeek < 16 ? 16 : maxWeek,
@@ -102,10 +105,8 @@ abstract final class YjsTimetableParser {
       sessions: unique,
       isSample: false,
       termStartDate: termStartDate,
-      exams: examBody == null || examBody.trim().isEmpty
-          ? const []
-          : parseExams(examBody),
-    );
+      exams: exams,
+    ).withExamWeeksCovered();
   }
 
   /// Extracts exam entries from an exam-list endpoint response.
