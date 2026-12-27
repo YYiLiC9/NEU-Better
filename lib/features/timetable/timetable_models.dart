@@ -318,6 +318,12 @@ class TimetableData {
   final bool isSample;
   final int currentWeek;
 
+  /// 课表支持的最大周次：课程/考试/手动增删改查均允许到第 20 周。
+  static const int maxWeeks = 20;
+
+  /// 实际可浏览/可编辑的周次上限，至少覆盖到 [maxWeeks]。
+  int get weekLimit => totalWeeks < maxWeeks ? maxWeeks : totalWeeks;
+
   /// 空课表占位：首启动/无缓存时用它，避免显示示例课表。
   static const TimetableData empty = TimetableData(
     termName: '',
@@ -350,15 +356,72 @@ class TimetableData {
     return day.subtract(Duration(days: date.weekday % 7));
   }
 
-  /// The teaching week [date] falls into, clamped to 1..totalWeeks.
+  /// The unclamped teaching week [date] falls into, using the same logic as
+  /// [weekFor]. Returns 0 when [termStartDate] is unknown.
+  static int weekOfDate(DateTime date, DateTime? termStartDate) {
+    if (termStartDate == null) return 0;
+    final diff = sundayOf(date).difference(sundayOf(termStartDate)).inDays;
+    return diff ~/ 7 + 1;
+  }
+
+  /// Total weeks needed to cover both the course weeks and any exam dates.
+  ///
+  /// 课程周次可能只到 18 周，而考试排在第 19/20 周；把周次扩到考试/课程
+  /// 所在周，才能翻到对应周并参与冲突检测。
+  static int effectiveTotalWeeks(
+    int baseTotalWeeks,
+    Iterable<ExamEntry> exams,
+    DateTime? termStartDate, {
+    Iterable<CourseSession> sessions = const [],
+    int currentWeek = 0,
+  }) {
+    var total = baseTotalWeeks < 16 ? 16 : baseTotalWeeks;
+    for (final session in sessions) {
+      for (final week in session.weeks) {
+        if (week > total) total = week;
+      }
+    }
+    if (termStartDate != null) {
+      for (final exam in exams) {
+        final week = weekOfDate(exam.date, termStartDate);
+        if (week > total) total = week;
+      }
+    }
+    if (currentWeek > total) total = currentWeek;
+    return total;
+  }
+
+  /// Returns a copy whose [totalWeeks] also covers exams, sessions and
+  /// [currentWeek], or `this` when the existing value is already sufficient.
+  TimetableData withExamWeeksCovered() {
+    final effective = effectiveTotalWeeks(
+      totalWeeks,
+      exams,
+      termStartDate,
+      sessions: sessions,
+      currentWeek: currentWeek,
+    );
+    if (effective == totalWeeks) return this;
+    return TimetableData(
+      termName: termName,
+      totalWeeks: effective,
+      sessions: sessions,
+      isSample: isSample,
+      currentWeek: currentWeek,
+      termStartDate: termStartDate,
+      exams: exams,
+    );
+  }
+
+  /// The teaching week [date] falls into, clamped to 1..[weekLimit].
   ///
   /// 固定按周日起算，与界面「每周起始日」的显示顺序无关。
   int weekFor(DateTime date) {
     final start = termStartDate;
-    if (start == null) return currentWeek.clamp(1, totalWeeks);
+    if (start == null) return currentWeek.clamp(1, weekLimit);
     final diff = sundayOf(date).difference(sundayOf(start)).inDays;
     final week = diff ~/ 7 + 1;
-    return week.clamp(1, totalWeeks);
+    return week.clamp(1, weekLimit);
   }
 
   List<ExamEntry> examsForWeek(int week) {
@@ -416,7 +479,7 @@ class TimetableData {
   };
 
   factory TimetableData.fromJson(Map<String, dynamic> json) {
-    return TimetableData(
+    final data = TimetableData(
       termName: json['termName'] as String? ?? '研究生课程表',
       totalWeeks: (json['totalWeeks'] as num?)?.toInt() ?? 18,
       currentWeek: (json['currentWeek'] as num?)?.toInt() ?? 8,
@@ -433,6 +496,8 @@ class TimetableData {
           .map((value) => ExamEntry.fromJson(Map<String, dynamic>.from(value)))
           .toList(),
     );
+    // 旧缓存可能把 totalWeeks 停在课程周次（如 18），加载时按考试日期自动补足。
+    return data.withExamWeeksCovered();
   }
 
   static String _dateKey(DateTime date) =>

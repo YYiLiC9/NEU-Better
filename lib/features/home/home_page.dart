@@ -22,6 +22,8 @@ import '../../core/platform/windows_window.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/storage/account_scope.dart';
 import '../auth/auth_controller.dart';
+import '../dorm/campus_card_bill_cache.dart';
+import '../dorm/campus_card_bills_page.dart';
 import '../dorm/dorm_page.dart';
 import '../dorm/electricity_alert.dart';
 import '../../core/electricity/electricity_models.dart';
@@ -74,6 +76,7 @@ import '../../core/update/update_service.dart';
 import 'widgets/campus_network_card.dart';
 import 'widgets/grades_card.dart';
 import 'widgets/home_card_surface.dart';
+import 'widgets/home_feed_card.dart';
 import 'widgets/news_card.dart';
 import 'widgets/plugin_card.dart';
 
@@ -874,7 +877,11 @@ class _HomePageState extends ConsumerState<HomePage>
       final sinceLogin = DateTime.now().difference(widget.session.createdAt);
       final justLoggedIn =
           !sinceLogin.isNegative && sinceLogin < const Duration(minutes: 3);
-      if (cacheEmpty || justLoggedIn) {
+      // 旧版用周一反推第 1 周起点，周日会整体提前一周；周一缓存视为旧数据，
+      // 触发一次后台重同步以自愈，新结果固定为周日，不会反复触发。
+      final legacyMondayStart =
+          cached?.termStartDate?.weekday == DateTime.monday;
+      if (cacheEmpty || justLoggedIn || legacyMondayStart) {
         await _autoSyncTimetable();
       }
     } catch (error) {
@@ -1946,10 +1953,15 @@ class _HomePageState extends ConsumerState<HomePage>
       final unread = result.items
           .where((item) => !item.hasRead && !readIds.contains(item.id))
           .length;
-      _newsSummary.value = (
-        unread,
-        result.items.take(2).toList(growable: false),
-      );
+      final latest = result.items
+          .take(2)
+          .map(
+            (item) => readIds.contains(item.id)
+                ? item.copyWith(hasRead: true)
+                : item,
+          )
+          .toList(growable: false);
+      _newsSummary.value = (unread, latest);
     } catch (_) {
       // 静默失败：新闻卡显示「点开查看新闻」，不影响其它功能。
     }
@@ -2056,6 +2068,9 @@ class _HomePageState extends ConsumerState<HomePage>
     unawaited(MailCache.instance.clear(widget.session.studentId));
     unawaited(NotificationCache.instance.clear(widget.session.studentId));
     unawaited(CampusCardCache.instance.clear(widget.session.studentId));
+    unawaited(
+      CampusCardBillCache.instance.clearForAccount(widget.session.studentId),
+    );
     unawaited(GradesCache.instance.clear(widget.session.studentId));
     await ref.read(authControllerProvider.notifier).logout();
   }

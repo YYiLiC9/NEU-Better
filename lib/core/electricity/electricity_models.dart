@@ -85,6 +85,8 @@ const dormCampusNames = <String, List<DormBuilding>>{
     DormBuilding(code: '342', label: '四舍'),
     DormBuilding(code: '351', label: '五舍A'),
     DormBuilding(code: '352', label: '五舍B'),
+    DormBuilding(code: '361', label: '六舍A'),
+    DormBuilding(code: '362', label: '六舍B'),
   ],
 };
 

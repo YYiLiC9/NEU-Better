@@ -137,7 +137,7 @@ class YjsTimetableClient {
     return jsonEncode({
       'body': timetable.data,
       'currentWeek': _currentWeek(data),
-      'termStartDate': _termStartDate(data, term)?.toIso8601String(),
+      'termStartDate': termStartDateFromWelcome(data, term)?.toIso8601String(),
       'examBody': examBody,
     });
   }
@@ -338,9 +338,13 @@ class YjsTimetableClient {
     return null;
   }
 
-  /// Derives Monday of teaching week 1 from the portal welcome message,
+  /// Derives the Sunday of teaching week 1 from the portal welcome message,
   /// which reads like "今天是11月10日 星期二,2026-2027秋季学期 第11周".
-  DateTime? _termStartDate(Object? data, String term) {
+  ///
+  /// 学校教学周从周日起算（周日～周六）：先取当前周的周日，再回退
+  /// `(week - 1)` 个整周。
+  @visibleForTesting
+  static DateTime? termStartDateFromWelcome(Object? data, String term) {
     if (data is! Map) return null;
     final words = '${data['welcomeWords'] ?? ''}';
     final weekMatch = RegExp(r'第\s*(\d+)\s*周').firstMatch(words);
@@ -367,8 +371,9 @@ class YjsTimetableClient {
     } else {
       today = DateTime.now();
     }
-    // Monday of the current week, shifted back by (week - 1) weeks.
-    return today.subtract(Duration(days: today.weekday - 1 + (week - 1) * 7));
+    // 学校教学周从周日起算：先取当前周周日，再回退 (week - 1) 个整周。
+    final weekStart = today.subtract(Duration(days: today.weekday % 7));
+    return weekStart.subtract(Duration(days: (week - 1) * 7));
   }
 
   Map<String, dynamic>? _decode(Object? raw) {
@@ -402,7 +407,7 @@ class YjsTimetableClient {
     return null;
   }
 
-  int? _currentWeek(Object? data) {
+  static int? _currentWeek(Object? data) {
     if (data is! Map) return null;
     final words = data['welcomeWords'];
     final match = RegExp(r'第\s*(\d+)\s*周').firstMatch('${words ?? ''}');

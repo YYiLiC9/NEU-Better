@@ -71,6 +71,54 @@ GradesSnapshot _sampleSnapshot() => GradesSnapshot(
       publishedAt: '2026-07-01',
     ),
   ],
+  trainingPlan: GraduateTrainingPlan(
+    info: const GraduateTrainingPlanInfo(
+      planName: '2026级计算机技术硕士培养方案',
+      planCode: 'P2026CS',
+      major: '计算机技术',
+      college: '计算机学院',
+      grade: '2026级',
+      degreeLevel: '硕士',
+      auditStatus: '审核通过',
+    ),
+    requiredTotalCredits: 24,
+    categories: const [
+      TrainingCategoryRequirement(code: '1', name: '学位必修', requiredCredits: 12),
+      TrainingCategoryRequirement(code: '2', name: '公共必修', requiredCredits: 6),
+      TrainingCategoryRequirement(code: '3', name: '专业选修', requiredCredits: 6),
+    ],
+    courses: const [
+      TrainingPlanCourse(
+        courseCode: 'CS501',
+        courseName: '高级计算机网络与分布式系统',
+        categoryCode: '1',
+        categoryName: '学位必修',
+        credits: 3,
+      ),
+      TrainingPlanCourse(
+        courseCode: 'CS511',
+        courseName: '高级编译原理',
+        categoryCode: '1',
+        categoryName: '学位必修',
+        credits: 2,
+        remark: '必选',
+      ),
+      TrainingPlanCourse(
+        courseCode: 'EN501',
+        courseName: '学术英语',
+        categoryCode: '2',
+        categoryName: '公共必修',
+        credits: 2,
+      ),
+      TrainingPlanCourse(
+        courseCode: 'CS509',
+        courseName: '自然语言处理',
+        categoryCode: '3',
+        categoryName: '专业选修',
+        credits: 2,
+      ),
+    ],
+  ),
 );
 
 GradesSnapshot _pendingOnlySnapshot() => GradesSnapshot(
@@ -251,6 +299,61 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('CS509'), findsOneWidget);
         expect(find.text('李教授'), findsOneWidget);
+        Navigator.of(tester.element(find.text('CS509'))).pop();
+        await tester.pumpAndSettle();
+
+        // 切换到「培养进度」分段，验证方案概览、扣除修读中后的缺口、未修课程展开
+        await tester.tap(find.text('培养进度'));
+        await tester.pumpAndSettle();
+        expect(find.text('2026级计算机技术硕士培养方案'), findsOneWidget);
+        expect(find.text('审核通过'), findsOneWidget);
+        expect(find.textContaining('已获 5'), findsWidgets);
+        expect(find.text('已含修读中'), findsOneWidget);
+        expect(find.text('17'), findsOneWidget); // 24 - (5 earned + 2 pending) = 17
+        expect(find.text('还差 4 学分'), findsWidgets); // 专业选修 6 - 2 pending = 4; 公共必修 6 - 2 earned = 4
+
+        final unstartedToggle = find.text('方案内未修课程（1 门）');
+        await tester.ensureVisible(unstartedToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(unstartedToggle);
+        await tester.pumpAndSettle();
+        expect(find.text('高级编译原理'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
+      'GradesPage renders fallback summary cleanly when trainingPlan is null on $platform',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize =
+            isDesktop ? const Size(1080, 760) : const Size(360, 780);
+        addTearDown(tester.view.reset);
+        addTearDown(() => AppColors.setDesktop(false));
+
+        final noPlan = GradesSnapshot(
+          studentId: '20260001',
+          updatedAt: DateTime(2026, 12, 27),
+          courses: _sampleSnapshot().courses,
+        );
+
+        await tester.pumpWidget(
+          _themed(
+            GradesPage(
+              session: _session(),
+              initialSnapshot: noPlan,
+              autoRefresh: false,
+              onBack: () {},
+            ),
+            desktop: isDesktop,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('培养进度'));
+        await tester.pumpAndSettle();
+        expect(find.text('课程类别学分汇总'), findsOneWidget);
+        expect(find.text('重试同步'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant({platform}),

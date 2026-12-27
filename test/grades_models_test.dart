@@ -160,5 +160,230 @@ void main() {
     expect(formatCredits(5.5), '5.5');
     expect(formatCredits(5.0), '5');
     expect(formatScoreAverage(null), '--');
+
+    // Legacy snapshot without trainingPlan stays compatible.
+    expect(restored.trainingPlan, isNull);
+    expect(restored.trainingProgress.hasPlan, isFalse);
+  });
+
+  test('TrainingProgressSummary deduplicates retakes, isolates out-of-plan, detects category deficits, and round-trips JSON', () {
+    final plan = GraduateTrainingPlan(
+      info: const GraduateTrainingPlanInfo(
+        planName: '2026级计算机硕士培养方案',
+        planCode: 'P2026CS',
+        major: '计算机技术',
+        college: '计算机学院',
+        grade: '2026级',
+        degreeLevel: '硕士',
+        auditStatus: '审核通过',
+      ),
+      requiredTotalCredits: 6,
+      categories: const [
+        TrainingCategoryRequirement(
+          code: '1',
+          name: '必修课',
+          requiredCredits: 4,
+        ),
+        TrainingCategoryRequirement(
+          code: '2',
+          name: '选修课',
+          requiredCredits: 2,
+        ),
+      ],
+      courses: const [
+        TrainingPlanCourse(
+          courseCode: 'C001',
+          courseName: '矩阵分析',
+          categoryCode: '1',
+          categoryName: '必修课',
+          credits: 2,
+        ),
+        TrainingPlanCourse(
+          courseCode: 'C002',
+          courseName: '算法设计',
+          categoryCode: '1',
+          categoryName: '必修课',
+          credits: 2,
+        ),
+        TrainingPlanCourse(
+          courseCode: 'C003',
+          courseName: '自然语言处理',
+          categoryCode: '2',
+          categoryName: '选修课',
+          credits: 2,
+        ),
+        TrainingPlanCourse(
+          courseCode: 'C004',
+          courseName: '未修课程',
+          categoryCode: '1',
+          categoryName: '必修课',
+          credits: 2,
+        ),
+        TrainingPlanCourse(
+          courseCode: 'EXT1',
+          courseName: '导师指定课',
+          categoryCode: '2',
+          categoryName: '选修课',
+          credits: 3,
+          outOfPlan: true,
+        ),
+      ],
+    );
+
+    final courses = <CourseGrade>[
+      // Retake/duplicate passed record for C001 should count only once.
+      const CourseGrade(
+        id: 'r1',
+        courseCode: 'C001',
+        courseName: '矩阵分析',
+        termCode: '20261',
+        credits: 2,
+        status: CourseGradeStatus.graded,
+        scoreText: '90',
+        numericScore: 90,
+      ),
+      const CourseGrade(
+        id: 'r2',
+        courseCode: 'C001',
+        courseName: '矩阵分析',
+        termCode: '20252',
+        credits: 2,
+        status: CourseGradeStatus.graded,
+        scoreText: '78',
+        numericScore: 78,
+      ),
+      // Pending course in category 1 -> projected meets category 1.
+      const CourseGrade(
+        id: 'p1',
+        courseCode: 'C002',
+        courseName: '算法设计',
+        termCode: '20261',
+        credits: 2,
+        status: CourseGradeStatus.pending,
+      ),
+      // Passed course in category 2 (4 credits > required 2, to test total met with cat 1 deficit).
+      const CourseGrade(
+        id: 'r3',
+        courseCode: 'C003',
+        courseName: '自然语言处理',
+        termCode: '20261',
+        credits: 4,
+        status: CourseGradeStatus.graded,
+        scoreText: '88',
+        numericScore: 88,
+      ),
+      // Explicit out-of-plan course must NOT count into in-plan numerator.
+      const CourseGrade(
+        id: 'ext1',
+        courseCode: 'EXT1',
+        courseName: '导师指定课',
+        termCode: '20261',
+        credits: 3,
+        status: CourseGradeStatus.graded,
+        scoreText: '92',
+        numericScore: 92,
+      ),
+    ];
+
+    final snapshot = GradesSnapshot(
+      studentId: '20260001',
+      updatedAt: DateTime(2026, 12, 27),
+      courses: courses,
+      trainingPlan: plan,
+    );
+    final restored = GradesSnapshot.fromJson(snapshot.toJson());
+    expect(restored.trainingPlan?.info.planCode, 'P2026CS');
+
+    final summary = restored.trainingProgress;
+    expect(summary.hasPlanTarget, isTrue);
+    expect(summary.earnedInPlan, closeTo(6, 0.001)); // C001(2) + C003(4)
+    expect(summary.pendingInPlan, closeTo(2, 0.001)); // C002(2)
+    expect(summary.coveredInPlan, closeTo(8, 0.001));
+    expect(summary.outOfPlanEarned, closeTo(3, 0.001)); // EXT1(3)
+    expect(summary.remainingCredits, 0);
+    // Category 1 has earned 2 + pending 2 == required 4 -> selection complete,
+    // remainingCredits is 0, yet earned is still 2 < 4 so not fully completed.
+    final requiredSection = summary.sections.firstWhere((s) => s.code == '1');
+    expect(requiredSection.remainingCredits, 0);
+    expect(requiredSection.willBeMetWithPending, isTrue);
+    expect(requiredSection.isMet, isFalse);
+    expect(requiredSection.unstartedPlanCourses.single.courseCode, 'C004');
+    expect(summary.deficitSections, isEmpty);
+    expect(summary.isSelectionComplete, isTrue);
+    expect(summary.isFullyCompleted, isFalse);
+
+    final outSection = summary.sections.firstWhere((s) => s.outOfPlan);
+    expect(outSection.passedCourses.single.courseCode, 'EXT1');
+  });
+
+  test('TrainingProgressSummary counts pending courses toward remaining credits and reports remaining category deficits', () {
+    final plan = GraduateTrainingPlan(
+      info: const GraduateTrainingPlanInfo(planName: '测试培养方案'),
+      requiredTotalCredits: 6,
+      categories: const [
+        TrainingCategoryRequirement(code: '1', name: '必修课', requiredCredits: 4),
+        TrainingCategoryRequirement(code: '2', name: '选修课', requiredCredits: 2),
+      ],
+      courses: const [
+        TrainingPlanCourse(
+          courseCode: 'A1',
+          courseName: '必修一',
+          categoryCode: '1',
+          categoryName: '必修课',
+          credits: 1,
+        ),
+        TrainingPlanCourse(
+          courseCode: 'A2',
+          courseName: '必修二',
+          categoryCode: '1',
+          categoryName: '必修课',
+          credits: 1,
+        ),
+        TrainingPlanCourse(
+          courseCode: 'B1',
+          courseName: '选修一',
+          categoryCode: '2',
+          categoryName: '选修课',
+          credits: 4,
+        ),
+      ],
+    );
+    final summary = TrainingProgressSummary.compute(
+      plan: plan,
+      courses: const [
+        CourseGrade(
+          id: '1',
+          courseCode: 'A1',
+          courseName: '必修一',
+          credits: 1,
+          status: CourseGradeStatus.graded,
+          scoreText: '85',
+          numericScore: 85,
+        ),
+        CourseGrade(
+          id: '2',
+          courseCode: 'A2',
+          courseName: '必修二',
+          credits: 1,
+          status: CourseGradeStatus.pending,
+        ),
+        CourseGrade(
+          id: '3',
+          courseCode: 'B1',
+          courseName: '选修一',
+          credits: 4,
+          status: CourseGradeStatus.graded,
+          scoreText: '90',
+          numericScore: 90,
+        ),
+      ],
+    );
+    // Total covered = 1 + 1 + 4 = 6 == requiredTotal, yet category 1 still lacks 2 credits to select.
+    expect(summary.remainingCredits, 0);
+    expect(summary.deficitSections, hasLength(1));
+    expect(summary.deficitSections.single.title, '必修课');
+    expect(summary.deficitSections.single.remainingCredits, closeTo(2, 0.001));
+    expect(summary.isSelectionComplete, isFalse);
+    expect(summary.isFullyCompleted, isFalse);
   });
 }

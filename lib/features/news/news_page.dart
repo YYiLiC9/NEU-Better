@@ -38,6 +38,22 @@ Image _newsThumbnail(
   );
 }
 
+String? _originOfUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return null;
+  final scheme = uri.scheme.toLowerCase();
+  if ((scheme != 'http' && scheme != 'https') || uri.host.isEmpty) return null;
+  final isDefaultPort =
+      (scheme == 'http' && uri.port == 80) ||
+      (scheme == 'https' && uri.port == 443);
+  if (uri.hasPort && !isDefaultPort) {
+    return '${uri.scheme}://${uri.host}:${uri.port}';
+  }
+  return '${uri.scheme}://${uri.host}';
+}
+
 class NewsPage extends StatefulWidget {
   const NewsPage({super.key, this.client, this.store, this.onBack});
 
@@ -64,6 +80,7 @@ class _NewsPageState extends State<NewsPage> {
   Set<String> _readIds = <String>{};
 
   final Map<String, List<NewsItem>> _itemsByCid = <String, List<NewsItem>>{};
+  final Map<String, String> _sectionOrigins = <String, String>{};
   final Map<String, int> _pageByCid = <String, int>{};
   final Set<String> _exhaustedCid = <String>{};
 
@@ -156,6 +173,15 @@ class _NewsPageState extends State<NewsPage> {
         final page = (_pageByCid[cid] ?? 0) + 1;
         final result = await _client.list(cid, page: page);
         final existing = _itemsByCid.putIfAbsent(cid, () => <NewsItem>[]);
+        if (!_sectionOrigins.containsKey(cid)) {
+          for (final item in result.items) {
+            final origin = _originOfUrl(item.url);
+            if (origin != null) {
+              _sectionOrigins[cid] = origin;
+              break;
+            }
+          }
+        }
         final known = existing.map((item) => item.id).toSet();
         for (final item in result.items) {
           if (known.add(item.id)) existing.add(item);
@@ -263,7 +289,11 @@ class _NewsPageState extends State<NewsPage> {
   Future<void> _openItem(NewsItem item) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => NewsDetailPage(item: item, client: _client),
+        builder: (_) => NewsDetailPage(
+          item: item,
+          client: _client,
+          baseUrl: _sectionOrigins[item.cid],
+        ),
       ),
     );
     if (!mounted) return;

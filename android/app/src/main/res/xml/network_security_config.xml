@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 部分院系站点（如 www.graduate.neu.edu.cn）仅支持 http，仅对 neu.edu.cn 允许明文。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">neu.edu.cn</domain>
+    </domain-config>
+</network-security-config>

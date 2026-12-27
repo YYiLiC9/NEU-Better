@@ -34,6 +34,19 @@ class TimetableSchedule {
 
   int nowWeek([DateTime? now]) => data.weekFor(now ?? DateTime.now());
 
+  /// 返回显示页中窗口包含 [date] 的页周（周一显示页的周日归属上一页）。
+  ///
+  /// 逻辑周固定周日～周六，周日属于逻辑周 N；但周一起始的显示页 N 从该逻辑周
+  /// 周一（次日）开始，不包含该周日，包含它的显示页是 N-1（最后一列周日）。
+  int displayWeekFor(DateTime date) {
+    final logicWeek = data.weekFor(date);
+    if (weekStartSetting == WeekStart.monday &&
+        date.weekday == DateTime.sunday) {
+      return (logicWeek - 1).clamp(1, data.weekLimit);
+    }
+    return logicWeek;
+  }
+
   DateTime? get _baseSunday {
     final start = data.termStartDate ?? _inferTermStartFromCurrentWeek();
     if (start == null) return null;
@@ -82,9 +95,14 @@ class TimetableSchedule {
       _weekSessions.putIfAbsent(week, () => data.forWeek(week));
 
   /// 具体某一天 [date] 的课程（按这一天所属的逻辑周过滤 `weeks`）。
+  ///
+  /// 逻辑周用未截断的 [TimetableData.weekOfDate] 计算，再按 [TimetableData.weekLimit]
+  /// 兜底，保证浏览第 19/20 周时不会误匹配到被截断到第 18 周的课程。
   List<CourseSession> sessionsOnDate(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
-    final week = data.weekFor(day);
+    var week = TimetableData.weekOfDate(day, data.termStartDate);
+    if (week <= 0) week = data.currentWeek;
+    week = week.clamp(1, data.weekLimit);
     return _dateSessions.putIfAbsent(
       day,
       () => List.unmodifiable(data.forDay(day.weekday, week)),

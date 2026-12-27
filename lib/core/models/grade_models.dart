@@ -332,16 +332,22 @@ class GradesSnapshot {
     required this.studentId,
     required this.updatedAt,
     required List<CourseGrade> courses,
+    this.trainingPlan,
   }) : courses = List<CourseGrade>.unmodifiable(_sortCourses(courses));
 
   final String studentId;
   final DateTime updatedAt;
   final List<CourseGrade> courses;
+  final GraduateTrainingPlan? trainingPlan;
 
   bool get isEmpty => courses.isEmpty;
   bool get isNotEmpty => courses.isNotEmpty;
 
   GradeStatistics get stats => GradeStatistics.compute(courses);
+
+  /// 结合培养方案（若有）与成绩记录生成的学分/培养进度汇总。
+  TrainingProgressSummary get trainingProgress =>
+      TrainingProgressSummary.compute(courses: courses, plan: trainingPlan);
 
   /// 按学期码降序分组。
   List<GradeTermGroup> get termGroups {
@@ -439,6 +445,7 @@ class GradesSnapshot {
     'studentId': studentId,
     'updatedAt': updatedAt.toIso8601String(),
     'courses': [for (final course in courses) course.toJson()],
+    if (trainingPlan != null) 'trainingPlan': trainingPlan!.toJson(),
   };
 
   factory GradesSnapshot.fromJson(Map<String, dynamic> json) {
@@ -454,12 +461,671 @@ class GradesSnapshot {
         if (grade.courseName.isNotEmpty) courses.add(grade);
       }
     }
+    final rawPlan = json['trainingPlan'];
+    final trainingPlan = rawPlan is Map
+        ? GraduateTrainingPlan.fromJson(Map<String, dynamic>.from(rawPlan))
+        : null;
     return GradesSnapshot(
       studentId: studentId,
       updatedAt: updatedAt,
       courses: courses,
+      trainingPlan: trainingPlan != null && trainingPlan.hasData
+          ? trainingPlan
+          : null,
     );
   }
+}
+
+/// 研究生培养方案基础信息（来源：`wdpyjhapp` `wdxx.do`）。
+@immutable
+class GraduateTrainingPlanInfo {
+  const GraduateTrainingPlanInfo({
+    this.planName = '',
+    this.planCode = '',
+    this.major = '',
+    this.college = '',
+    this.grade = '',
+    this.degreeLevel = '',
+    this.auditStatus = '',
+  });
+
+  final String planName;
+  final String planCode;
+  final String major;
+  final String college;
+  final String grade;
+  final String degreeLevel;
+  final String auditStatus;
+
+  bool get isEmpty =>
+      planName.trim().isEmpty &&
+      planCode.trim().isEmpty &&
+      major.trim().isEmpty &&
+      college.trim().isEmpty &&
+      grade.trim().isEmpty &&
+      degreeLevel.trim().isEmpty &&
+      auditStatus.trim().isEmpty;
+
+  bool get isNotEmpty => !isEmpty;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'planName': planName,
+    'planCode': planCode,
+    'major': major,
+    'college': college,
+    'grade': grade,
+    'degreeLevel': degreeLevel,
+    'auditStatus': auditStatus,
+  };
+
+  factory GraduateTrainingPlanInfo.fromJson(Map<String, dynamic> json) =>
+      GraduateTrainingPlanInfo(
+        planName: _trimOrEmpty(json['planName']),
+        planCode: _trimOrEmpty(json['planCode']),
+        major: _trimOrEmpty(json['major']),
+        college: _trimOrEmpty(json['college']),
+        grade: _trimOrEmpty(json['grade']),
+        degreeLevel: _trimOrEmpty(json['degreeLevel']),
+        auditStatus: _trimOrEmpty(json['auditStatus']),
+      );
+}
+
+/// 培养方案分类学分要求（来源：`wdkclbtj.do` `reListData[]`）。
+@immutable
+class TrainingCategoryRequirement {
+  const TrainingCategoryRequirement({
+    required this.code,
+    required this.name,
+    required this.requiredCredits,
+    this.plannedCredits,
+    this.plannedCourseCount,
+  });
+
+  final String code;
+  final String name;
+  final double requiredCredits;
+  final double? plannedCredits;
+  final int? plannedCourseCount;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'code': code,
+    'name': name,
+    'requiredCredits': requiredCredits,
+    if (plannedCredits != null) 'plannedCredits': plannedCredits,
+    if (plannedCourseCount != null) 'plannedCourseCount': plannedCourseCount,
+  };
+
+  factory TrainingCategoryRequirement.fromJson(Map<String, dynamic> json) {
+    final req = _parseNonNegativeDouble(json['requiredCredits']);
+    final planned = _parseOptionalDouble(json['plannedCredits']);
+    final count = _parseOptionalInt(json['plannedCourseCount']);
+    return TrainingCategoryRequirement(
+      code: _trimOrEmpty(json['code']),
+      name: _trimOrEmpty(json['name']),
+      requiredCredits: req,
+      plannedCredits: planned,
+      plannedCourseCount: count,
+    );
+  }
+}
+
+/// 培养方案课程明细（来源：`wdfakcxx.do` `fakcxx[]`）。
+@immutable
+class TrainingPlanCourse {
+  const TrainingPlanCourse({
+    required this.courseCode,
+    required this.courseName,
+    required this.categoryCode,
+    this.categoryName = '',
+    required this.credits,
+    this.outOfPlan = false,
+    this.remark = '',
+    this.stage = '',
+  });
+
+  final String courseCode;
+  final String courseName;
+  final String categoryCode;
+  final String categoryName;
+  final double credits;
+  final bool outOfPlan;
+  final String remark;
+  final String stage;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'courseCode': courseCode,
+    'courseName': courseName,
+    'categoryCode': categoryCode,
+    'categoryName': categoryName,
+    'credits': credits,
+    'outOfPlan': outOfPlan,
+    'remark': remark,
+    'stage': stage,
+  };
+
+  factory TrainingPlanCourse.fromJson(Map<String, dynamic> json) =>
+      TrainingPlanCourse(
+        courseCode: _trimOrEmpty(json['courseCode']),
+        courseName: _trimOrEmpty(json['courseName']),
+        categoryCode: _trimOrEmpty(json['categoryCode']),
+        categoryName: _trimOrEmpty(json['categoryName']),
+        credits: _parseNonNegativeDouble(json['credits']),
+        outOfPlan: json['outOfPlan'] == true,
+        remark: _trimOrEmpty(json['remark']),
+        stage: _trimOrEmpty(json['stage']),
+      );
+}
+
+/// 研究生培养方案快照（可选；缺失时 UI 自动降级为按课程类别汇总）。
+@immutable
+class GraduateTrainingPlan {
+  GraduateTrainingPlan({
+    this.info = const GraduateTrainingPlanInfo(),
+    this.requiredTotalCredits = 0,
+    List<TrainingCategoryRequirement> categories = const [],
+    List<TrainingPlanCourse> courses = const [],
+  }) : categories = List<TrainingCategoryRequirement>.unmodifiable(categories),
+       courses = List<TrainingPlanCourse>.unmodifiable(courses);
+
+  final GraduateTrainingPlanInfo info;
+  final double requiredTotalCredits;
+  final List<TrainingCategoryRequirement> categories;
+  final List<TrainingPlanCourse> courses;
+
+  /// 有效总要求学分：优先使用接口汇总值，缺失时按各分类要求累加。
+  double get effectiveRequiredTotalCredits {
+    if (requiredTotalCredits.isFinite && requiredTotalCredits > 0) {
+      return requiredTotalCredits;
+    }
+    var sum = 0.0;
+    for (final cat in categories) {
+      if (cat.requiredCredits.isFinite && cat.requiredCredits > 0) {
+        sum += cat.requiredCredits;
+      }
+    }
+    return sum;
+  }
+
+  bool get hasData =>
+      info.isNotEmpty ||
+      effectiveRequiredTotalCredits > 0 ||
+      categories.isNotEmpty ||
+      courses.isNotEmpty;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'info': info.toJson(),
+    'requiredTotalCredits': requiredTotalCredits,
+    'categories': [for (final cat in categories) cat.toJson()],
+    'courses': [for (final course in courses) course.toJson()],
+  };
+
+  factory GraduateTrainingPlan.fromJson(Map<String, dynamic> json) {
+    final rawInfo = json['info'];
+    final rawCats = json['categories'];
+    final rawCourses = json['courses'];
+    return GraduateTrainingPlan(
+      info: rawInfo is Map
+          ? GraduateTrainingPlanInfo.fromJson(
+              Map<String, dynamic>.from(rawInfo),
+            )
+          : const GraduateTrainingPlanInfo(),
+      requiredTotalCredits: _parseNonNegativeDouble(
+        json['requiredTotalCredits'],
+      ),
+      categories: [
+        if (rawCats is List)
+          for (final item in rawCats)
+            if (item is Map)
+              TrainingCategoryRequirement.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+      ],
+      courses: [
+        if (rawCourses is List)
+          for (final item in rawCourses)
+            if (item is Map)
+              TrainingPlanCourse.fromJson(Map<String, dynamic>.from(item)),
+      ],
+    );
+  }
+}
+
+/// 单个课程类别（或方案外）的培养进度区块。
+@immutable
+class TrainingProgressSection {
+  TrainingProgressSection({
+    required this.code,
+    required this.title,
+    required this.requiredCredits,
+    required this.earnedCredits,
+    required this.pendingCredits,
+    List<CourseGrade> passedCourses = const [],
+    List<CourseGrade> pendingCourses = const [],
+    List<TrainingPlanCourse> unstartedPlanCourses = const [],
+    this.outOfPlan = false,
+  }) : passedCourses = List<CourseGrade>.unmodifiable(passedCourses),
+       pendingCourses = List<CourseGrade>.unmodifiable(pendingCourses),
+       unstartedPlanCourses = List<TrainingPlanCourse>.unmodifiable(
+         unstartedPlanCourses,
+       );
+
+  final String code;
+  final String title;
+  final double requiredCredits;
+  final double earnedCredits;
+  final double pendingCredits;
+  final List<CourseGrade> passedCourses;
+  final List<CourseGrade> pendingCourses;
+  final List<TrainingPlanCourse> unstartedPlanCourses;
+  final bool outOfPlan;
+
+  /// 已覆盖学分（已通过 + 修读中待出分）。
+  double get coveredCredits => earnedCredits + pendingCredits;
+
+  /// 算上已修读课程后，该分类接下来还需选修的学分。
+  double get remainingCredits =>
+      requiredCredits > coveredCredits ? requiredCredits - coveredCredits : 0;
+
+  bool get isMet => requiredCredits > 0 && earnedCredits >= requiredCredits;
+
+  bool get willBeMetWithPending =>
+      requiredCredits > 0 &&
+      !isMet &&
+      (earnedCredits + pendingCredits) >= requiredCredits;
+
+  double get earnedRatio =>
+      requiredCredits > 0 ? (earnedCredits / requiredCredits).clamp(0.0, 1.0) : 0;
+
+  double get projectedRatio => requiredCredits > 0
+      ? ((earnedCredits + pendingCredits) / requiredCredits).clamp(0.0, 1.0)
+      : 0;
+}
+
+/// 培养进度整体汇总（支持有方案目标模式与无方案本地降级模式）。
+@immutable
+class TrainingProgressSummary {
+  TrainingProgressSummary({
+    required this.hasPlan,
+    this.info = const GraduateTrainingPlanInfo(),
+    required this.requiredTotal,
+    required this.earnedInPlan,
+    required this.pendingInPlan,
+    required this.outOfPlanEarned,
+    required this.outOfPlanPending,
+    List<TrainingProgressSection> sections = const [],
+  }) : sections = List<TrainingProgressSection>.unmodifiable(sections);
+
+  final bool hasPlan;
+  final GraduateTrainingPlanInfo info;
+  final double requiredTotal;
+  final double earnedInPlan;
+  final double pendingInPlan;
+  final double outOfPlanEarned;
+  final double outOfPlanPending;
+  final List<TrainingProgressSection> sections;
+
+  bool get hasPlanTarget => hasPlan && requiredTotal > 0;
+
+  /// 方案内已覆盖学分（已获 + 修读中待出分）。
+  double get coveredInPlan => earnedInPlan + pendingInPlan;
+
+  /// 算上已修读课程后，方案内接下来还需选修的学分。
+  double get remainingCredits =>
+      requiredTotal > coveredInPlan ? requiredTotal - coveredInPlan : 0;
+
+  double get earnedRatio =>
+      requiredTotal > 0 ? (earnedInPlan / requiredTotal).clamp(0.0, 1.0) : 0;
+
+  double get projectedRatio => requiredTotal > 0
+      ? ((earnedInPlan + pendingInPlan) / requiredTotal).clamp(0.0, 1.0)
+      : 0;
+
+  /// 算上已修读课程后仍需继续选课补齐的分类。
+  List<TrainingProgressSection> get deficitSections => [
+    for (final s in sections)
+      if (!s.outOfPlan && s.requiredCredits > 0 && s.remainingCredits > 0) s,
+  ];
+
+  /// 总学分与各分类是否均已选满（含修读中）。
+  bool get isSelectionComplete =>
+      hasPlanTarget && remainingCredits <= 0 && deficitSections.isEmpty;
+
+  /// 总学分与各分类是否均已真正通过并达标。
+  bool get isFullyCompleted =>
+      hasPlanTarget &&
+      earnedInPlan >= requiredTotal &&
+      sections.every((s) => s.outOfPlan || s.requiredCredits <= 0 || s.isMet);
+
+  int get passedCourseCount =>
+      sections.fold<int>(0, (sum, s) => sum + s.passedCourses.length);
+
+  int get pendingCourseCount =>
+      sections.fold<int>(0, (sum, s) => sum + s.pendingCourses.length);
+
+  static TrainingProgressSummary compute({
+    required List<CourseGrade> courses,
+    GraduateTrainingPlan? plan,
+  }) {
+    // 先按课程代码（缺失时按标准化课程名）去重，防止重修/补考重复累计学分。
+    final passedByKey = <String, CourseGrade>{};
+    final passedNames = <String>{};
+    for (final course in courses) {
+      if (!course.isGraded || !course.isEffective || !course.isPassed) continue;
+      final key = _courseDedupKey(course.courseCode, course.courseName);
+      if (passedByKey.containsKey(key)) continue;
+      final normName = normalizeCourseKey(course.courseName);
+      if (course.courseCode.trim().isEmpty &&
+          normName.isNotEmpty &&
+          passedNames.contains(normName)) {
+        continue;
+      }
+      passedByKey[key] = course;
+      if (normName.isNotEmpty) passedNames.add(normName);
+    }
+
+    final pendingByKey = <String, CourseGrade>{};
+    final pendingNames = <String>{};
+    for (final course in courses) {
+      if (course.isGraded) continue;
+      final key = _courseDedupKey(course.courseCode, course.courseName);
+      final normName = normalizeCourseKey(course.courseName);
+      if (passedByKey.containsKey(key) || pendingByKey.containsKey(key)) {
+        continue;
+      }
+      if (normName.isNotEmpty &&
+          (passedNames.contains(normName) || pendingNames.contains(normName))) {
+        continue;
+      }
+      pendingByKey[key] = course;
+      if (normName.isNotEmpty) pendingNames.add(normName);
+    }
+
+    if (plan == null || !plan.hasData) {
+      return _computeFallback(
+        passedCourses: passedByKey.values,
+        pendingCourses: pendingByKey.values,
+      );
+    }
+
+    // 严格只用方案内课程构建映射，避免方案外学分污染方案内分子。
+    final planCodeToCategory = <String, String>{};
+    final planNameToCategory = <String, String>{};
+    final explicitOutOfPlanCodes = <String>{};
+    final explicitOutOfPlanNames = <String>{};
+    for (final planCourse in plan.courses) {
+      final code = planCourse.courseCode.trim().toLowerCase();
+      final normName = normalizeCourseKey(planCourse.courseName);
+      final catCode = planCourse.categoryCode.trim();
+      if (planCourse.outOfPlan) {
+        if (code.isNotEmpty) explicitOutOfPlanCodes.add(code);
+        if (normName.isNotEmpty) explicitOutOfPlanNames.add(normName);
+        continue;
+      }
+      if (catCode.isEmpty) continue;
+      if (code.isNotEmpty) planCodeToCategory.putIfAbsent(code, () => catCode);
+      if (normName.isNotEmpty) {
+        planNameToCategory.putIfAbsent(normName, () => catCode);
+      }
+    }
+
+    final categoryNameToCode = <String, String>{};
+    for (final cat in plan.categories) {
+      final trimmedName = cat.name.trim();
+      if (trimmedName.isNotEmpty && cat.code.trim().isNotEmpty) {
+        categoryNameToCode.putIfAbsent(trimmedName, () => cat.code.trim());
+      }
+    }
+
+    String? matchCategoryCode(CourseGrade course) {
+      final code = course.courseCode.trim().toLowerCase();
+      final normName = normalizeCourseKey(course.courseName);
+      if (code.isNotEmpty) {
+        final byCode = planCodeToCategory[code];
+        if (byCode != null) return byCode;
+        if (explicitOutOfPlanCodes.contains(code)) return null;
+      }
+      if (normName.isNotEmpty) {
+        final byName = planNameToCategory[normName];
+        if (byName != null) return byName;
+        if (explicitOutOfPlanNames.contains(normName)) return null;
+      }
+      if (plan.courses.isEmpty && plan.categories.isNotEmpty) {
+        final catLabel = course.category.trim();
+        if (catLabel.isNotEmpty && categoryNameToCode.containsKey(catLabel)) {
+          return categoryNameToCode[catLabel];
+        }
+        final natureLabel = course.nature.trim();
+        if (natureLabel.isNotEmpty &&
+            categoryNameToCode.containsKey(natureLabel)) {
+          return categoryNameToCode[natureLabel];
+        }
+      }
+      return null;
+    }
+
+    final passedByCat = <String, List<CourseGrade>>{};
+    final pendingByCat = <String, List<CourseGrade>>{};
+    final outOfPlanPassedCourses = <CourseGrade>[];
+    final outOfPlanPendingCourses = <CourseGrade>[];
+
+    for (final course in passedByKey.values) {
+      final cat = matchCategoryCode(course);
+      if (cat == null) {
+        outOfPlanPassedCourses.add(course);
+      } else {
+        passedByCat.putIfAbsent(cat, () => <CourseGrade>[]).add(course);
+      }
+    }
+    for (final course in pendingByKey.values) {
+      final cat = matchCategoryCode(course);
+      if (cat == null) {
+        outOfPlanPendingCourses.add(course);
+      } else {
+        pendingByCat.putIfAbsent(cat, () => <CourseGrade>[]).add(course);
+      }
+    }
+
+    final coveredCodes = <String>{
+      for (final cat in plan.categories)
+        if (cat.code.trim().isNotEmpty) cat.code.trim(),
+    };
+    final orphanTitles = <String, String>{};
+    final unstartedByCat = <String, List<TrainingPlanCourse>>{};
+    final seenUnstarted = <String>{};
+
+    for (final planCourse in plan.courses) {
+      if (planCourse.outOfPlan) continue;
+      final catCode = planCourse.categoryCode.trim();
+      if (catCode.isEmpty) continue;
+      if (!coveredCodes.contains(catCode)) {
+        orphanTitles.putIfAbsent(
+          catCode,
+          () => planCourse.categoryName.trim().isNotEmpty
+              ? planCourse.categoryName.trim()
+              : catCode,
+        );
+      }
+      final key = _courseDedupKey(planCourse.courseCode, planCourse.courseName);
+      final normName = normalizeCourseKey(planCourse.courseName);
+      final alreadyStarted =
+          passedByKey.containsKey(key) ||
+          pendingByKey.containsKey(key) ||
+          (normName.isNotEmpty &&
+              (passedNames.contains(normName) ||
+                  pendingNames.contains(normName)));
+      if (!alreadyStarted && seenUnstarted.add('$catCode|$key')) {
+        unstartedByCat
+            .putIfAbsent(catCode, () => <TrainingPlanCourse>[])
+            .add(planCourse);
+      }
+    }
+
+    final sections = <TrainingProgressSection>[
+      for (final cat in plan.categories)
+        TrainingProgressSection(
+          code: cat.code.trim(),
+          title: cat.name.trim().isNotEmpty ? cat.name.trim() : cat.code.trim(),
+          requiredCredits: cat.requiredCredits,
+          earnedCredits: _sumCredits(passedByCat[cat.code.trim()] ?? const []),
+          pendingCredits: _sumCredits(
+            pendingByCat[cat.code.trim()] ?? const [],
+          ),
+          passedCourses: passedByCat[cat.code.trim()] ?? const [],
+          pendingCourses: pendingByCat[cat.code.trim()] ?? const [],
+          unstartedPlanCourses: unstartedByCat[cat.code.trim()] ?? const [],
+        ),
+      for (final entry in orphanTitles.entries)
+        TrainingProgressSection(
+          code: entry.key,
+          title: entry.value,
+          requiredCredits: 0,
+          earnedCredits: _sumCredits(passedByCat[entry.key] ?? const []),
+          pendingCredits: _sumCredits(pendingByCat[entry.key] ?? const []),
+          passedCourses: passedByCat[entry.key] ?? const [],
+          pendingCourses: pendingByCat[entry.key] ?? const [],
+          unstartedPlanCourses: unstartedByCat[entry.key] ?? const [],
+        ),
+    ];
+
+    final outOfPlanEarned = _sumCredits(outOfPlanPassedCourses);
+    final outOfPlanPending = _sumCredits(outOfPlanPendingCourses);
+    if (outOfPlanPassedCourses.isNotEmpty || outOfPlanPendingCourses.isNotEmpty) {
+      sections.add(
+        TrainingProgressSection(
+          code: '__out_of_plan__',
+          title: '方案外',
+          requiredCredits: 0,
+          earnedCredits: outOfPlanEarned,
+          pendingCredits: outOfPlanPending,
+          passedCourses: outOfPlanPassedCourses,
+          pendingCourses: outOfPlanPendingCourses,
+          outOfPlan: true,
+        ),
+      );
+    }
+
+    var earnedInPlan = 0.0;
+    var pendingInPlan = 0.0;
+    for (final s in sections) {
+      if (s.outOfPlan) continue;
+      earnedInPlan += s.earnedCredits;
+      pendingInPlan += s.pendingCredits;
+    }
+
+    return TrainingProgressSummary(
+      hasPlan: true,
+      info: plan.info,
+      requiredTotal: plan.effectiveRequiredTotalCredits,
+      earnedInPlan: earnedInPlan,
+      pendingInPlan: pendingInPlan,
+      outOfPlanEarned: outOfPlanEarned,
+      outOfPlanPending: outOfPlanPending,
+      sections: sections,
+    );
+  }
+
+  static TrainingProgressSummary _computeFallback({
+    required Iterable<CourseGrade> passedCourses,
+    required Iterable<CourseGrade> pendingCourses,
+  }) {
+    final passedByCat = <String, List<CourseGrade>>{};
+    final pendingByCat = <String, List<CourseGrade>>{};
+    final titles = <String>{};
+
+    String labelOf(CourseGrade course) {
+      if (course.category.trim().isNotEmpty) return course.category.trim();
+      if (course.nature.trim().isNotEmpty) return course.nature.trim();
+      return '其他课程';
+    }
+
+    for (final course in passedCourses) {
+      final label = labelOf(course);
+      titles.add(label);
+      passedByCat.putIfAbsent(label, () => <CourseGrade>[]).add(course);
+    }
+    for (final course in pendingCourses) {
+      final label = labelOf(course);
+      titles.add(label);
+      pendingByCat.putIfAbsent(label, () => <CourseGrade>[]).add(course);
+    }
+
+    final sections = <TrainingProgressSection>[
+      for (final title in titles)
+        TrainingProgressSection(
+          code: title,
+          title: title,
+          requiredCredits: 0,
+          earnedCredits: _sumCredits(passedByCat[title] ?? const []),
+          pendingCredits: _sumCredits(pendingByCat[title] ?? const []),
+          passedCourses: passedByCat[title] ?? const [],
+          pendingCourses: pendingByCat[title] ?? const [],
+        ),
+    ];
+    sections.sort((a, b) {
+      final creditCmp = (b.earnedCredits + b.pendingCredits).compareTo(
+        a.earnedCredits + a.pendingCredits,
+      );
+      if (creditCmp != 0) return creditCmp;
+      return a.title.compareTo(b.title);
+    });
+
+    final earned = sections.fold<double>(0, (s, sec) => s + sec.earnedCredits);
+    final pending = sections.fold<double>(
+      0,
+      (s, sec) => s + sec.pendingCredits,
+    );
+    return TrainingProgressSummary(
+      hasPlan: false,
+      requiredTotal: 0,
+      earnedInPlan: earned,
+      pendingInPlan: pending,
+      outOfPlanEarned: 0,
+      outOfPlanPending: 0,
+      sections: sections,
+    );
+  }
+
+  static String _courseDedupKey(String code, String name) {
+    final normalizedCode = code.trim().toLowerCase();
+    if (normalizedCode.isNotEmpty) return 'code:$normalizedCode';
+    return 'name:${normalizeCourseKey(name)}';
+  }
+
+  static double _sumCredits(Iterable<CourseGrade> courses) {
+    var total = 0.0;
+    for (final course in courses) {
+      final credit = course.credits;
+      if (credit != null && credit.isFinite && credit > 0) {
+        total += credit;
+      }
+    }
+    return total;
+  }
+}
+
+String _trimOrEmpty(Object? raw) => raw == null ? '' : raw.toString().trim();
+
+double? _parseOptionalDouble(Object? raw) {
+  if (raw == null) return null;
+  if (raw is num) {
+    final v = raw.toDouble();
+    return v.isFinite ? v : null;
+  }
+  final parsed = double.tryParse(raw.toString().trim());
+  return parsed != null && parsed.isFinite ? parsed : null;
+}
+
+double _parseNonNegativeDouble(Object? raw) {
+  final value = _parseOptionalDouble(raw);
+  if (value == null || value < 0) return 0;
+  return value;
+}
+
+int? _parseOptionalInt(Object? raw) {
+  if (raw == null) return null;
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  return int.tryParse(raw.toString().trim());
 }
 
 /// 将 5 位学期码（如 `'20261'`、`'20252'`）格式化为可读学期名。
