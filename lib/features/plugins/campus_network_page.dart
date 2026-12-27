@@ -111,7 +111,6 @@ class CampusNetworkPage extends ConsumerWidget {
                   onBack: onBack,
                   actions: [refreshButton],
                 ),
-                Divider(height: 1, color: AppColors.line),
                 Expanded(child: content),
               ],
             )
@@ -131,7 +130,7 @@ class CampusNetworkPage extends ConsumerWidget {
   }
 }
 
-/// 统一的白底圆角卡片容器（AppColors 令牌，无阴影）。
+/// 统一的无描边圆角卡片容器（MIUIX 风格）。
 class _SurfaceCard extends StatelessWidget {
   const _SurfaceCard({required this.child});
 
@@ -142,10 +141,7 @@ class _SurfaceCard extends StatelessWidget {
     return Material(
       color: AppColors.surface,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.line),
-      ),
+      borderRadius: BorderRadius.circular(18),
       child: Padding(padding: const EdgeInsets.all(24), child: child),
     );
   }
@@ -436,7 +432,7 @@ class _Metric extends StatelessWidget {
           value,
           style: TextStyle(
             fontSize: 20,
-            fontWeight: AppColors.isDesktop ? FontWeight.w700 : FontWeight.w600,
+            fontWeight: FontWeight.w600,
             color: AppColors.ink,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),

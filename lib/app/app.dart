@@ -74,6 +74,7 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     // 桌面端限制窗口最小尺寸（逻辑像素），保证首页固定像素网格至少 4 列、
     // 左栏 3 项正常；原生端按当前 DPI 缩放为物理像素。
     if (Platform.isWindows) {
+      unawaited(WindowsWindow.ensureInitialized());
       unawaited(WindowsWindow.setMinimumSize(780, 520));
     }
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -174,6 +175,7 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
         minimizeToTaskbar: settings.minimizeOnClose && settings.showTrayIcon,
       ),
     );
+    unawaited(WindowsWindow.setDarkMode(settings.isDarkNow));
   }
 
   @override
@@ -192,24 +194,25 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     final isDark = settings.isDarkNow;
     AppColors.setDark(isDark);
     AppColors.setDesktop(isDesktop);
-    if (isDesktop) {
-      return 'desktop-$isDark-${settings.fontPreference.index}-'
-          '${settings.importedFont?.id ?? ''}-'
-          '${settings.fontSizePreference.index}';
-    }
-    final mobileSchemes = resolveMobileSchemes(
-      dynamicColor: settings.dynamicColor,
+    final effectiveDynamic = !isDesktop && settings.dynamicColor;
+    final schemes = resolveMobileSchemes(
+      dynamicColor: effectiveDynamic,
       variant: settings.paletteVariant,
       themeColorValue: settings.themeColorValue,
     );
-    AppColors.setMobileSchemes(mobileSchemes.light, mobileSchemes.dark);
-    return 'mobile-$isDark-'
-        '${mobileSchemes.light.primary.toARGB32()}-'
-        '${mobileSchemes.dark.primary.toARGB32()}-'
-        '${settings.dynamicColor}-'
+    AppColors.setMobileSchemes(schemes.light, schemes.dark);
+    final common =
+        '${isDesktop ? "desktop" : "mobile"}-$isDark-'
+        '${schemes.light.primary.toARGB32()}-'
+        '${schemes.dark.primary.toARGB32()}-'
         '${settings.paletteVariant.name}-'
-        '${settings.themeColorValue}-'
-        '${DynamicPalette.version}';
+        '${settings.themeColorValue}';
+    if (isDesktop) {
+      return '$common-${settings.fontPreference.index}-'
+          '${settings.importedFont?.id ?? ''}-'
+          '${settings.fontSizePreference.index}';
+    }
+    return '$common-$effectiveDynamic-${DynamicPalette.version}';
   }
 
   Future<void> _refreshDynamicPalette({bool force = false}) async {
@@ -250,6 +253,13 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(ref.read(appSettingsProvider.notifier).flush());
+      return;
+    }
     if (state != AppLifecycleState.resumed) return;
     unawaited(_resumeUpdate());
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -282,7 +292,9 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     }
     _lastThemeSignature = _syncThemeTokens(settings, isDesktop: isDesktop);
     final themeDataKey = isDesktop
-        ? 'desktop-${windowsFontFamily ?? ''}'
+        ? 'desktop-${windowsFontFamily ?? ''}-'
+              '${settings.paletteVariant.index}-'
+              '${settings.themeColorValue}'
         : 'mobile-${settings.dynamicColor}-'
               '${settings.paletteVariant.index}-'
               '${settings.themeColorValue}-'
@@ -294,12 +306,12 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
       _cachedLightTheme = AppTheme.forBrightness(
         Brightness.light,
         windowsFontFamily: windowsFontFamily,
-        mobileColorScheme: isDesktop ? null : AppColors.m3LightScheme,
+        mobileColorScheme: AppColors.m3LightScheme,
       );
       _cachedDarkTheme = AppTheme.forBrightness(
         Brightness.dark,
         windowsFontFamily: windowsFontFamily,
-        mobileColorScheme: isDesktop ? null : AppColors.m3DarkScheme,
+        mobileColorScheme: AppColors.m3DarkScheme,
       );
     }
 

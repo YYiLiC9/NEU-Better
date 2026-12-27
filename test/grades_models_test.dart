@@ -1,0 +1,164 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:neu_better_pro/core/models/grade_models.dart';
+
+void main() {
+  test('formatGradeTermName and shortenGradeTermName handle 5-digit codes', () {
+    expect(formatGradeTermName('20261'), '2026-2027学年秋季学期');
+    expect(formatGradeTermName('20252'), '2025-2026学年春季学期');
+    expect(formatGradeTermName('20253'), '2025-2026学年夏季学期');
+    expect(shortenGradeTermName('2026-2027学年秋季学期', '20261'), '2026-2027秋');
+    expect(shortenGradeTermName('2025-2026学年春季学期', '20252'), '2025-2026春');
+    expect(shortenGradeTermName('2025–2026 春季学期'), '2025-2026春');
+  });
+
+  test('GradeStatistics computes credits, weighted average, and GPA accurately', () {
+    final courses = <CourseGrade>[
+      // 百分制通过：3 学分，90 分，绩点 3.8
+      const CourseGrade(
+        id: '1',
+        courseName: '矩阵分析',
+        termCode: '20261',
+        credits: 3,
+        status: CourseGradeStatus.graded,
+        scoreText: '90',
+        numericScore: 90,
+        gradePoint: 3.8,
+        isPassed: true,
+        isEffective: true,
+      ),
+      // 等级制字典折算：2 学分，优秀 -> 折算 95 分，绩点 4.0
+      const CourseGrade(
+        id: '2',
+        courseName: '学术英语',
+        termCode: '20261',
+        credits: 2,
+        status: CourseGradeStatus.graded,
+        scoreText: '优秀',
+        equivalentScore: 95,
+        gradePoint: 4.0,
+        isPassed: true,
+        isEffective: true,
+      ),
+      // 免修：2 学分，计入已获学分，不计入均分与绩点
+      const CourseGrade(
+        id: '3',
+        courseName: '英语免修',
+        termCode: '20261',
+        credits: 2,
+        status: CourseGradeStatus.graded,
+        scoreText: '免修通过',
+        equivalentScore: 85,
+        gradePoint: 3.5,
+        isPassed: true,
+        isEffective: true,
+      ),
+      // 不及格：2 学分，50 分，不计入已获学分，但计入加权均分与绩点分母
+      const CourseGrade(
+        id: '4',
+        courseName: '数值计算',
+        termCode: '20252',
+        credits: 2,
+        status: CourseGradeStatus.graded,
+        scoreText: '50',
+        numericScore: 50,
+        gradePoint: 0,
+        isPassed: false,
+        isEffective: true,
+      ),
+      // 无效成绩：2 学分，不计入任何统计分母
+      const CourseGrade(
+        id: '5',
+        courseName: '已覆盖重修前记录',
+        termCode: '20252',
+        credits: 2,
+        status: CourseGradeStatus.graded,
+        scoreText: '40',
+        numericScore: 40,
+        gradePoint: 0,
+        isPassed: false,
+        isEffective: false,
+      ),
+      // 已选待出分：2 学分，仅计入已选学分与待出分门数
+      const CourseGrade(
+        id: '6',
+        courseName: '机器学习',
+        termCode: '20261',
+        credits: 2,
+        status: CourseGradeStatus.pending,
+      ),
+    ];
+
+    final stats = GradeStatistics.compute(courses);
+    expect(stats.totalCount, 6);
+    expect(stats.gradedCount, 5);
+    expect(stats.pendingCount, 1);
+    expect(stats.failedCount, 1);
+    expect(stats.selectedCredits, 13);
+    expect(stats.earnedCredits, 7); // 3 + 2 + 2
+    // (90*3 + 95*2 + 50*2) / (3+2+2) = 560 / 7 = 80.0
+    expect(stats.weightedAverage, closeTo(80.0, 0.0001));
+    // (3.8*3 + 4.0*2 + 0*2) / 7 = 19.4 / 7
+    expect(stats.weightedGpa, closeTo(19.4 / 7, 0.0001));
+  });
+
+  test('GradesSnapshot groups by term, filters, and round-trips JSON', () {
+    final snapshot = GradesSnapshot(
+      studentId: '20260001',
+      updatedAt: DateTime(2026, 12, 26, 20, 30),
+      courses: const [
+        CourseGrade(
+          id: 'c1',
+          courseCode: 'CS101',
+          courseName: '高级算法设计',
+          termCode: '20261',
+          credits: 3,
+          status: CourseGradeStatus.graded,
+          scoreText: '92',
+          numericScore: 92,
+          publishedAt: '2026-12-20',
+          teacher: '张老师',
+          category: '学位必修',
+        ),
+        CourseGrade(
+          id: 'c2',
+          courseCode: 'CS102',
+          courseName: '分布式系统',
+          termCode: '20261',
+          credits: 2,
+          status: CourseGradeStatus.pending,
+          teacher: '李老师',
+        ),
+        CourseGrade(
+          id: 'c3',
+          courseCode: 'MA101',
+          courseName: '数理统计',
+          termCode: '20252',
+          credits: 2.5,
+          status: CourseGradeStatus.graded,
+          scoreText: '86',
+          numericScore: 86,
+          publishedAt: '2026-07-02',
+        ),
+      ],
+    );
+
+    final groups = snapshot.termGroups;
+    expect(groups.map((g) => g.termCode), ['20261', '20252']);
+    expect(snapshot.statsForTerm('20261').gradedCount, 1);
+    expect(snapshot.statsForTerm('20261').pendingCount, 1);
+    expect(
+      snapshot.coursesFor(termCode: '20261', status: CourseGradeStatus.pending),
+      hasLength(1),
+    );
+    expect(snapshot.coursesFor(query: '张老师').single.id, 'c1');
+    expect(snapshot.coursesFor(query: 'ma101').single.id, 'c3');
+
+    final restored = GradesSnapshot.fromJson(snapshot.toJson());
+    expect(restored.studentId, '20260001');
+    expect(restored.courses, hasLength(3));
+    expect(restored.stats.earnedCredits, closeTo(5.5, 0.001));
+    expect(formatCredits(5.5), '5.5');
+    expect(formatCredits(5.0), '5');
+    expect(formatScoreAverage(null), '--');
+  });
+}

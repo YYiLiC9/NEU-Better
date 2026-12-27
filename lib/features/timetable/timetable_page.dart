@@ -8,8 +8,10 @@ import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/m3_surfaces.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
+import '../../app/widgets/windows_title_bar.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/storage/account_scope.dart';
+import 'campus_schedule_resolver.dart';
 import 'course_note_store.dart';
 import 'course_override_store.dart';
 import 'timetable_models.dart';
@@ -164,6 +166,13 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     final savedView = ref.read(timetableViewProvider);
     // 周/日视图选择持久化在 settings.json；冷启动与主题重挂载都从设置读取。
     _weekView = ref.read(appSettingsProvider).timetableWeekView;
+    ref.listenManual<bool>(
+      appSettingsProvider.select((settings) => settings.timetableWeekView),
+      (previous, next) {
+        if (!mounted || _weekView == next) return;
+        setState(() => _weekView = next);
+      },
+    );
     if (shared != null) {
       // 从 Provider 恢复（主题重挂载后仍保留课表、考试数据与正在查看的周）。
       _officialData = shared;
@@ -765,6 +774,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   @override
   Widget build(BuildContext context) {
+    final activeCampus = ref.watch(activeCampusScheduleProvider);
+    PeriodTimes.setActiveCampus(activeCampus);
     final days = _orderedDaysFor(ref.watch(appSettingsProvider).weekStart);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -799,7 +810,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                 controller: _scrollController,
                 padding: EdgeInsets.fromLTRB(
                   widget.compact ? 20 : 36,
-                  widget.compact ? 8 : 20,
+                  widget.compact ? 8 : (showWindowsTitleBar ? 8 : 20),
                   widget.compact ? 20 : 36,
                   widget.compact ? 24 : 12,
                 ),
@@ -1042,6 +1053,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
 
     final controls = Wrap(
+      alignment: WrapAlignment.end,
       spacing: 8,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -1056,8 +1068,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           icon: Icon(Icons.today_outlined, size: 15),
           label: Text('今天'),
           style: OutlinedButton.styleFrom(
+            backgroundColor: AppColors.surface,
             foregroundColor: AppColors.ink,
-            side: BorderSide(color: AppColors.line),
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             minimumSize: const Size(0, 36),
             textStyle: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
@@ -1085,10 +1101,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
 
     return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Expanded(child: title),
-        controls,
+        Flexible(flex: 2, child: title),
+        const SizedBox(width: 12),
+        Flexible(flex: 5, child: controls),
       ],
     );
   }

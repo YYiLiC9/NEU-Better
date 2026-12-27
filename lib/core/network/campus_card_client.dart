@@ -371,11 +371,11 @@ class CampusCardCacheStore {
   }
 
   Future<void> write(CampusCardReading reading) async {
+    final targets = List<File>.from(_candidates);
     final payload = jsonEncode(reading.toJson());
-    for (final file in _candidates) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[campus_card] cache save failed at ${file.path}: $error');

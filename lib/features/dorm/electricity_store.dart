@@ -50,12 +50,12 @@ class ElectricityStore {
   }
 
   Future<void> save(DormPrefs prefs) async {
+    final targets = List<File>.from(_primary);
     final payload = jsonEncode(prefs.toJson());
     Object? lastError;
-    for (final file in _primary) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         debugPrint('[elec] saved to ${file.path}');
         return;
       } catch (error) {

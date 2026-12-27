@@ -86,6 +86,7 @@ class PluginPlacementStore {
       <String, PluginAppearance>{};
   final List<String> _sidebarOrder = <String>[];
   bool _sidebarCustomOrder = false;
+  Future<void> _pendingSave = Future<void>.value();
 
   /// 已记录的外观（可能包含显式的 none）。
   Map<String, PluginAppearance> get appearances =>
@@ -220,7 +221,8 @@ class PluginPlacementStore {
     await save();
   }
 
-  Future<void> save() async {
+  Future<void> save() {
+    final targets = List<File>.from(_primary);
     final payload = jsonEncode(<String, dynamic>{
       'placements': <String, dynamic>{
         for (final entry in _appearances.entries)
@@ -229,10 +231,21 @@ class PluginPlacementStore {
       'sidebarOrder': List<String>.from(_sidebarOrder),
       'sidebarCustomOrder': _sidebarCustomOrder,
     });
-    for (final file in _primary) {
+    _pendingSave = _pendingSave
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[plugin_placements] previous save error ignored: $error');
+        })
+        .then((_) => _write(payload, targets))
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[plugin_placements] save failed: $error');
+        });
+    return _pendingSave;
+  }
+
+  Future<void> _write(String payload, List<File> targets) async {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[plugin_placements] save failed at ${file.path}: $error');

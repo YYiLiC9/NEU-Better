@@ -23,6 +23,7 @@ class PluginRegistry {
 
   Map<String, String> _installed = <String, String>{};
   bool _loaded = false;
+  Future<void> _pendingSave = Future<void>.value();
 
   Map<String, String> get installed => Map<String, String>.unmodifiable(_installed);
 
@@ -81,12 +82,24 @@ class PluginRegistry {
     await save();
   }
 
-  Future<void> save() async {
+  Future<void> save() {
+    final targets = List<File>.from(_primary);
     final payload = jsonEncode(<String, dynamic>{'installed': _installed});
-    for (final file in _primary) {
+    _pendingSave = _pendingSave
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[plugin_registry] previous save error ignored: $error');
+        })
+        .then((_) => _write(payload, targets))
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[plugin_registry] save failed: $error');
+        });
+    return _pendingSave;
+  }
+
+  Future<void> _write(String payload, List<File> targets) async {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         debugPrint('[plugin_registry] save failed at ${file.path}: $error');

@@ -43,44 +43,8 @@ class _Palette {
   final Color cardShadow;
 }
 
-const _lightPalette = _Palette(
-  campusBlue: Color(0xFF0B4F9C),
-  campusBlueDeep: Color(0xFF083B75),
-  ink: Color(0xFF14243B),
-  muted: Color(0xFF5D7392),
-  faint: Color(0xFF829AB1),
-  canvas: Color(0xFFF6F8FB),
-  line: Color(0xFFD9E2EE),
-  lineSoft: Color(0xFFD9E2EE),
-  surface: Colors.white,
-  surfaceAlt: Color(0xFFF6F8FB),
-  blueWash: Color(0xFFEAF2FA),
-  accent: Color(0xFF2CB1BC),
-  danger: Color(0xFFB42318),
-  nowRed: Color(0xFFC2402A),
-  cardShadow: Color(0x10000000),
-);
-
-/// 深色令牌：深蓝灰底 + 克制的亮蓝强调色。
-/// 文字使用近白而不是纯白，减少长时间阅读的眩光。
-const _darkPalette = _Palette(
-  campusBlue: Color(0xFF5A97D6),
-  campusBlueDeep: Color(0xFF2F6BA8),
-  ink: Color(0xFFE6EDF6),
-  muted: Color(0xFF9CAFC6),
-  faint: Color(0xFF7589A2),
-  canvas: Color(0xFF0D1520),
-  line: Color(0xFF2A3A4E),
-  lineSoft: Color(0xFF2A3A4E),
-  surface: Color(0xFF161F2C),
-  surfaceAlt: Color(0xFF111A26),
-  blueWash: Color(0xFF1B2B3F),
-  accent: Color(0xFF4CC8D1),
-  danger: Color(0xFFF08A80),
-  nowRed: Color(0xFFE46A52),
-  cardShadow: Color(0x00000000),
-);
-
+/// 深色 / 浅色双端统一采用 HyperOS / MIUIX 中性表面令牌与 10 色柔和粉彩课程色板。
+/// 强调色默认小米蓝 `#3482FF`（浅）/ `#277AF7`（深），支持通过调色板实时切换。
 /// MIUIX / HyperOS 默认强调色（小米蓝）。
 const Color _miuixLightPrimary = Color(0xFF3482FF);
 const Color _miuixDarkPrimary = Color(0xFF277AF7);
@@ -171,9 +135,7 @@ abstract final class AppColors {
     _isDesktop = value;
   }
 
-  static _Palette get _palette => _isDesktop
-      ? (_isDark ? _darkPalette : _lightPalette)
-      : (_isDark ? _m3DarkPalette : _m3LightPalette);
+  static _Palette get _palette => _isDark ? _m3DarkPalette : _m3LightPalette;
 
   static Color get campusBlue => _palette.campusBlue;
   static Color get campusBlueDeep => _palette.campusBlueDeep;
@@ -199,29 +161,7 @@ abstract final class AppColors {
   /// 品牌蓝的极淡洗色：选中态、未读胶囊、焦点卡底色。
   static Color get blueWash => _palette.blueWash;
 
-  /// 传统色课程墨色组：每门课从这一组里按稳定哈希取色，
-  /// 背景为同色纸调淡染，前景为对应墨色。整组在同一色温体系内，
-  /// 避免随机色相造成的花哨感。
-  static const _lightCoursePigments = <(Color, Color)>[
-    (Color(0xFFEDF3FA), Color(0xFF2E5E8F)), // 靛蓝
-    (Color(0xFFEAF4EE), Color(0xFF31734F)), // 竹青
-    (Color(0xFFF7EFE7), Color(0xFF9A5A2B)), // 赭石
-    (Color(0xFFF1ECF7), Color(0xFF6E4E8E)), // 绛紫
-    (Color(0xFFF8ECE8), Color(0xFFA8432F)), // 砖红
-    (Color(0xFFEAF0F6), Color(0xFF34506B)), // 黛青
-  ];
-
-  /// 深色课程卡：深色低饱和底 + 同色系浅墨字，保持六组色的辨识度。
-  static const _darkCoursePigments = <(Color, Color)>[
-    (Color(0xFF1E2F45), Color(0xFFA8C8F0)), // 靛蓝
-    (Color(0xFF1C3328), Color(0xFF8FD0AB)), // 竹青
-    (Color(0xFF362A1F), Color(0xFFE0B27C)), // 赭石
-    (Color(0xFF2C2438), Color(0xFFC3A8E8)), // 绛紫
-    (Color(0xFF382322), Color(0xFFE89A8A)), // 砖红
-    (Color(0xFF222F3D), Color(0xFFA7BDD4)), // 黛青
-  ];
-
-  /// 移动端柔和莫兰迪粉彩课程色板（浅色，高明度低饱和底色 + 同色系温润墨色）。
+  /// 移动端与桌面端统一使用柔和莫兰迪粉彩课程色板（浅色）。
   static const _m3LightCoursePigments = <(Color, Color)>[
     (Color(0xFFEAF2FE), Color(0xFF335C99)), // 雾霭蓝
     (Color(0xFFE8F5EE), Color(0xFF2D6A4F)), // 薄荷青
@@ -249,10 +189,9 @@ abstract final class AppColors {
     (Color(0xFF302A1D), Color(0xFFEDD49C)), // 奶油琥
   ];
 
-  /// 当前模式下的课程色组。
-  static List<(Color, Color)> get coursePigments => _isDesktop
-      ? (_isDark ? _darkCoursePigments : _lightCoursePigments)
-      : (_isDark ? _m3DarkCoursePigments : _m3LightCoursePigments);
+  /// 当前模式下的课程色组（双端统一 10 色柔和莫兰迪粉彩）。
+  static List<(Color, Color)> get coursePigments =>
+      _isDark ? _m3DarkCoursePigments : _m3LightCoursePigments;
 
   /// 按课程名稳定取一组 (背景, 墨色)。
   static (Color, Color) pigmentFor(String key) {
@@ -332,35 +271,34 @@ abstract final class AppTheme {
     // 不会因比例数字宽度抖动。
     const numericFeatures = <FontFeature>[FontFeature.tabularFigures()];
 
-    if (!isWindows) {
-      return _buildMobileM3Theme(
-        brightness: brightness,
-        isDark: isDark,
-        numericFeatures: numericFeatures,
-        colorScheme:
-            mobileColorScheme ?? (isDark ? _m3DarkScheme : _m3LightScheme),
-      );
-    }
-
-    final palette = isDark ? _darkPalette : _lightPalette;
-    final scheme = ColorScheme.fromSeed(
-      seedColor: palette.campusBlue,
+    return _buildMiuixTheme(
       brightness: brightness,
-      surface: palette.surface,
+      isDark: isDark,
+      isWindows: isWindows,
+      windowsFontFamily: windowsFontFamily,
+      numericFeatures: numericFeatures,
+      colorScheme:
+          mobileColorScheme ?? (isDark ? _m3DarkScheme : _m3LightScheme),
     );
+  }
 
-    final onPrimary = isDark ? const Color(0xFF08131F) : Colors.white;
-
-    return ThemeData(
+  /// 双端统一的 HyperOS / MIUIX 主题：完整语义 ColorScheme、纯净中性底色、
+  /// 无描边大圆角卡片与填充式输入框；Windows 端额外注入内置 Noto Sans SC /
+  /// 系统默认 / 导入字体族与柔和悬停反馈。
+  static ThemeData _buildMiuixTheme({
+    required Brightness brightness,
+    required bool isDark,
+    required bool isWindows,
+    required String? windowsFontFamily,
+    required List<FontFeature> numericFeatures,
+    required ColorScheme colorScheme,
+  }) {
+    final scheme = colorScheme;
+    final base = ThemeData(
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: palette.canvas,
-      splashFactory: InkSparkle.splashFactory,
-      hoverColor: Colors.transparent,
-      focusColor: palette.campusBlue.withValues(alpha: 0.10),
-      highlightColor: Colors.transparent,
-      splashColor: palette.campusBlue.withValues(alpha: 0.07),
+      scaffoldBackgroundColor: scheme.surface,
       fontFamily: isWindows
           ? windowsFontFamily ?? windowsBundledFontFamily
           : null,
@@ -371,211 +309,63 @@ abstract final class AppTheme {
               'Microsoft YaHei',
               'Segoe UI Emoji',
             ]
-          : const <String>[],
-      textTheme: TextTheme(
-        displaySmall: TextStyle(
-          color: palette.ink,
-          fontSize: isWindows ? 40 : 42,
-          height: 1.18,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.8,
-          fontFeatures: numericFeatures,
-        ),
-        headlineSmall: TextStyle(
-          color: palette.ink,
-          fontSize: 24,
-          height: 1.3,
-          fontWeight: FontWeight.w700,
-          fontFeatures: numericFeatures,
-        ),
-        titleMedium: TextStyle(
-          color: palette.ink,
-          fontSize: isWindows ? 16 : 15,
-          height: 1.4,
-          fontWeight: FontWeight.w600,
-          fontFeatures: numericFeatures,
-        ),
-        bodyMedium: TextStyle(
-          color: palette.muted,
-          fontSize: 14,
-          height: isWindows ? 1.55 : 1.7,
-          fontWeight: FontWeight.w400,
-          fontFeatures: numericFeatures,
-        ),
-        labelMedium: TextStyle(
-          color: palette.muted,
-          fontSize: 12,
-          height: 1.4,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.3,
-          fontFeatures: numericFeatures,
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: palette.surface,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 15,
-          vertical: 16,
-        ),
-        hintStyle: TextStyle(
-          color: palette.faint,
-          fontSize: 13,
-          fontWeight: FontWeight.w400,
-        ),
-        labelStyle: TextStyle(
-          color: palette.muted,
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-        ),
-        prefixIconColor: palette.faint,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: BorderSide(color: palette.line),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: BorderSide(color: palette.line),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadii.control),
-          borderSide: BorderSide(color: palette.campusBlue, width: 1.6),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: BorderSide(color: palette.danger),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(11),
-          borderSide: BorderSide(color: palette.danger, width: 1.4),
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: palette.campusBlue,
-          foregroundColor: onPrimary,
-          minimumSize: const Size(0, 48),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          textStyle: TextStyle(
-            fontSize: isWindows ? 14 : 13,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.2,
-          ),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: palette.campusBlue,
-          textStyle: const TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: palette.campusBlue,
-          minimumSize: const Size(0, 40),
-          side: BorderSide(color: palette.line),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          textStyle: const TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: palette.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.overlay),
-        ),
-      ),
-      popupMenuTheme: PopupMenuThemeData(
-        color: palette.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        textStyle: TextStyle(color: palette.ink, fontSize: 13),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor: isDark
-            ? const Color(0xFF26384D)
-            : const Color(0xFF17324F),
-        contentTextStyle: const TextStyle(
-          color: Colors.white,
-          fontSize: 13,
-          height: 1.45,
-        ),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      switchTheme: SwitchThemeData(
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return palette.campusBlue;
-          }
-          return palette.line;
-        }),
-        thumbColor: const WidgetStatePropertyAll(Colors.white),
-      ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: palette.campusBlue,
-      ),
-      dividerTheme: DividerThemeData(color: palette.line, thickness: 1),
-    );
-  }
-
-  /// 纯正 Material Design 3 移动端主题：完整语义 ColorScheme、15 档字阶、
-  /// 4/8dp 形状与间距标准、48dp 触控热区、原生预测性返回转场。
-  static ThemeData _buildMobileM3Theme({
-    required Brightness brightness,
-    required bool isDark,
-    required List<FontFeature> numericFeatures,
-    required ColorScheme colorScheme,
-  }) {
-    final scheme = colorScheme;
-    final base = ThemeData(
-      useMaterial3: true,
-      brightness: brightness,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: scheme.surface,
+          : null,
     );
     TextStyle? withTab(TextStyle? style) =>
         style?.copyWith(fontFeatures: numericFeatures);
 
-    final textTheme = base.textTheme.copyWith(
-      displayLarge: withTab(base.textTheme.displayLarge),
-      displayMedium: withTab(base.textTheme.displayMedium),
-      displaySmall: withTab(base.textTheme.displaySmall),
-      headlineLarge: withTab(base.textTheme.headlineLarge),
-      headlineMedium: withTab(base.textTheme.headlineMedium),
-      headlineSmall: withTab(base.textTheme.headlineSmall)?.copyWith(
+    final defaultTypo = Typography.material2021(
+      platform: isWindows ? TargetPlatform.windows : TargetPlatform.android,
+    );
+    final seededText = isWindows
+        ? (isDark ? defaultTypo.white : defaultTypo.black)
+              .apply(
+                fontFamily: windowsFontFamily ?? windowsBundledFontFamily,
+                fontFamilyFallback: const [
+                  'Segoe UI',
+                  'Microsoft YaHei UI',
+                  'Microsoft YaHei',
+                  'Segoe UI Emoji',
+                ],
+              )
+              .merge(base.textTheme)
+        : base.textTheme;
+
+    final textTheme = seededText.copyWith(
+      displayLarge: withTab(seededText.displayLarge),
+      displayMedium: withTab(seededText.displayMedium),
+      displaySmall: withTab(seededText.displaySmall),
+      headlineLarge: withTab(seededText.headlineLarge),
+      headlineMedium: withTab(seededText.headlineMedium),
+      headlineSmall: withTab(seededText.headlineSmall)?.copyWith(
         fontWeight: FontWeight.w600,
       ),
-      titleLarge: withTab(base.textTheme.titleLarge)?.copyWith(
+      titleLarge: withTab(seededText.titleLarge)?.copyWith(
         fontWeight: FontWeight.w600,
       ),
-      titleMedium: withTab(base.textTheme.titleMedium)?.copyWith(
+      titleMedium: withTab(seededText.titleMedium)?.copyWith(
         fontWeight: FontWeight.w600,
       ),
-      titleSmall: withTab(base.textTheme.titleSmall),
-      bodyLarge: withTab(base.textTheme.bodyLarge),
-      bodyMedium: withTab(base.textTheme.bodyMedium),
-      bodySmall: withTab(base.textTheme.bodySmall),
-      labelLarge: withTab(base.textTheme.labelLarge)?.copyWith(
+      titleSmall: withTab(seededText.titleSmall),
+      bodyLarge: withTab(seededText.bodyLarge),
+      bodyMedium: isWindows
+          ? withTab(seededText.bodyMedium)?.copyWith(
+              fontSize: 14,
+              height: 1.55,
+            )
+          : withTab(seededText.bodyMedium),
+      bodySmall: withTab(seededText.bodySmall),
+      labelLarge: withTab(seededText.labelLarge)?.copyWith(
         fontWeight: FontWeight.w600,
       ),
-      labelMedium: withTab(base.textTheme.labelMedium),
-      labelSmall: withTab(base.textTheme.labelSmall),
+      labelMedium: withTab(seededText.labelMedium),
+      labelSmall: withTab(seededText.labelSmall),
     );
 
     return base.copyWith(
       textTheme: textTheme,
       splashFactory: InkRipple.splashFactory,
+      hoverColor: isWindows ? scheme.primary.withValues(alpha: 0.05) : null,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
           TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),

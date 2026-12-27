@@ -49,19 +49,29 @@ class NotificationStore {
 
   Future<void> _pendingSave = Future.value();
 
-  Future<void> save() => _pendingSave = _pendingSave.then((_) => _save());
-
-  Future<void> _save() async {
+  Future<void> save() {
+    final targets = List<File>.from(_candidates);
     final payload = jsonEncode(<String, dynamic>{
       'lastNoRead': _lastNoRead,
       'notifiedIds': _notifiedIds.toList(growable: false),
       'localReadIds': _localReadIds.toList(growable: false),
     });
+    _pendingSave = _pendingSave
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[notify] previous state save error ignored: $error');
+        })
+        .then((_) => _save(payload, targets))
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('[notify] state save failed: $error');
+        });
+    return _pendingSave;
+  }
+
+  Future<void> _save(String payload, List<File> targets) async {
     Object? lastError;
-    for (final file in _candidates) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         lastError = error;

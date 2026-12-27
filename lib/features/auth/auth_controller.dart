@@ -15,6 +15,8 @@ import '../../core/network/cas_identity_client.dart';
 import '../../core/network/neu_cas_client.dart';
 import '../../core/network/portal_identity_client.dart';
 import '../../core/platform/app_launch.dart';
+import '../../core/settings/app_settings.dart';
+import '../../core/storage/account_scope.dart';
 import '../plugins/campus_network_startup.dart';
 
 sealed class AuthState {
@@ -90,6 +92,7 @@ class AuthController extends Notifier<AuthState> {
 
     if (!ref.mounted || state is! AuthInitial) return;
     if (session != null && session.hasCookies) {
+      AccountScope.setAccount(session.studentId);
       state = AuthAuthenticated(session);
       unawaited(_finishSessionRestore(session));
       return;
@@ -256,6 +259,7 @@ class AuthController extends Notifier<AuthState> {
       // Show the home page first. Secure-storage persistence is deliberately
       // fire-and-forget so a broken Windows plugin cannot hold the login
       // button in a spinner.
+      AccountScope.setAccount(session.studentId);
       state = AuthAuthenticated(session);
       if (keepSignedIn) {
         unawaited(_persistSession(session));
@@ -353,7 +357,8 @@ class AuthController extends Notifier<AuthState> {
           final current = state;
           if (current is AuthAuthenticated &&
               current.session.createdAt == initial.createdAt) {
-            state = AuthAuthenticated(session);
+            AccountScope.setAccount(session.studentId);
+      state = AuthAuthenticated(session);
           }
         }
       }
@@ -447,6 +452,13 @@ class AuthController extends Notifier<AuthState> {
   }
 
   Future<void> logout() async {
+    try {
+      await ref
+          .read(appSettingsProvider.notifier)
+          .flush()
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    AccountScope.clear();
     // Show the login screen immediately; secure-storage deletion can block on
     // some Windows ACL setups and must not make the logout button feel dead.
     _autoLoginAllowed = false;

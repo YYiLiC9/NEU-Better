@@ -155,10 +155,14 @@ class _SidebarItemFrameState extends State<_SidebarItemFrame> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final active = widget.active;
     final foreground = active
-        ? Colors.white
-        : (_hover ? AppColors.campusBlue : AppColors.muted);
+        ? scheme.onPrimary
+        : (_hover ? scheme.onSurface : AppColors.muted);
+    final bg = active
+        ? scheme.primary
+        : (_hover ? scheme.surfaceContainerHigh : Colors.transparent);
     return Semantics(
       button: true,
       selected: active,
@@ -169,11 +173,11 @@ class _SidebarItemFrameState extends State<_SidebarItemFrame> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
           child: Material(
-            color: active ? AppColors.campusBlue : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            color: bg,
+            borderRadius: BorderRadius.circular(12),
             child: InkWell(
               onTap: widget.onTap,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(12),
               splashColor: Colors.transparent,
               hoverColor: Colors.transparent,
               focusColor: Colors.transparent,
@@ -195,12 +199,8 @@ class _SidebarItemFrameState extends State<_SidebarItemFrame> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: active
-                              ? Colors.white
-                              : (_hover
-                                    ? AppColors.campusBlue
-                                    : AppColors.muted),
-                          fontSize: 12,
+                          color: foreground,
+                          fontSize: 12.5,
                           fontWeight: active
                               ? FontWeight.w600
                               : FontWeight.w500,
@@ -262,14 +262,16 @@ class _AccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final label = session.accountLabel.trim();
     final initial = label.isEmpty ? 'N' : label.characters.first;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.isDark
+            ? const Color(0xFF1C1C1E)
+            : AppColors.canvas,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.lineSoft),
       ),
       child: Column(
         children: [
@@ -277,11 +279,11 @@ class _AccountTile extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 18,
-                backgroundColor: AppColors.blueWash,
+                backgroundColor: scheme.primaryContainer,
                 child: Text(
                   initial,
                   style: TextStyle(
-                    color: AppColors.campusBlue,
+                    color: scheme.primary,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),

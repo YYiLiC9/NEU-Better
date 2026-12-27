@@ -9,23 +9,23 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = AppColors.isDesktop;
-    final row = Row(
-      children: [
-        Icon(icon, size: isDesktop ? 13 : 13.5, color: AppColors.muted),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: AppColors.muted,
-            fontSize: isDesktop ? 11 : 13,
-            fontWeight: isDesktop ? FontWeight.w700 : FontWeight.w600,
-            letterSpacing: isDesktop ? 1.0 : null,
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 13.5, color: AppColors.muted),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
-    return isDesktop ? row : Padding(padding: const EdgeInsets.only(left: 4), child: row);
   }
 }
 
@@ -79,9 +79,8 @@ class _ThemeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isM3 = !AppColors.isDesktop;
     final scheme = Theme.of(context).colorScheme;
-    final accent = isM3 ? scheme.primary : AppColors.campusBlue;
+    final accent = scheme.primary;
     final card = MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -91,17 +90,11 @@ class _ThemeOption extends StatelessWidget {
           curve: AppMotion.emphasized,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: isM3
-                ? (selected ? AppColors.blueWash : AppColors.surfaceAlt)
-                : (selected
-                      ? accent.withValues(alpha: AppColors.isDark ? 0.18 : 0.08)
-                      : AppColors.surface),
-            borderRadius: BorderRadius.circular(AppRadii.small),
+            color: selected ? AppColors.blueWash : AppColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected
-                  ? accent
-                  : (isM3 ? Colors.transparent : AppColors.lineSoft),
-              width: isM3 ? 1.5 : 1.4,
+              color: selected ? accent : Colors.transparent,
+              width: 1.5,
             ),
           ),
           child: Column(
@@ -113,7 +106,7 @@ class _ThemeOption extends StatelessWidget {
                     icon,
                     size: 18,
                     color: selected
-                        ? (isM3 ? scheme.onSecondaryContainer : accent)
+                        ? scheme.onSecondaryContainer
                         : AppColors.muted,
                   ),
                   const Spacer(),
@@ -132,9 +125,7 @@ class _ThemeOption extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  color: selected
-                      ? (isM3 ? scheme.onSecondaryContainer : AppColors.ink)
-                      : AppColors.muted,
+                  color: selected ? scheme.onSecondaryContainer : AppColors.muted,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -143,11 +134,9 @@ class _ThemeOption extends StatelessWidget {
               Text(
                 hint,
                 style: TextStyle(
-                  color: isM3
-                      ? (selected
-                            ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
-                            : scheme.onSurfaceVariant)
-                      : AppColors.muted,
+                  color: selected
+                      ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                      : scheme.onSurfaceVariant,
                   fontSize: 11,
                 ),
               ),
@@ -156,7 +145,7 @@ class _ThemeOption extends StatelessWidget {
         ),
       ),
     );
-    return isM3 ? M3Pressable(child: card) : card;
+    return M3Pressable(enabled: !AppColors.isDesktop, child: card);
   }
 }
 
@@ -232,25 +221,15 @@ class _WeekStartSelector extends StatelessWidget {
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
-                    color: !AppColors.isDesktop
-                        ? (value == options[index].$1
-                              ? AppColors.blueWash
-                              : AppColors.surfaceAlt)
-                        : (value == options[index].$1
-                              ? accent.withValues(
-                                  alpha: AppColors.isDark ? 0.18 : 0.08,
-                                )
-                              : AppColors.surface),
-                    borderRadius: BorderRadius.circular(
-                      !AppColors.isDesktop ? 12 : AppRadii.control,
-                    ),
+                    color: value == options[index].$1
+                        ? AppColors.blueWash
+                        : AppColors.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: value == options[index].$1
                           ? accent
-                          : (!AppColors.isDesktop
-                                ? Colors.transparent
-                                : AppColors.lineSoft),
-                      width: !AppColors.isDesktop ? 1.5 : 1.4,
+                          : Colors.transparent,
+                      width: 1.5,
                     ),
                   ),
                   child: Text(
@@ -262,6 +241,133 @@ class _WeekStartSelector extends StatelessWidget {
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// 「校区作息时间」小节：自动识别（课表教室 / 寝室校区）或手动切换南湖 / 浑南。
+class _CampusScheduleSection extends ConsumerWidget {
+  const _CampusScheduleSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(
+      appSettingsProvider.select((settings) => settings.campusScheduleMode),
+    );
+    final controller = ref.read(appSettingsProvider.notifier);
+    final detected = ref.watch(detectedCampusScheduleProvider);
+    final activeCampus = ref.watch(activeCampusScheduleProvider);
+
+    final statusText = switch (mode) {
+      CampusScheduleMode.auto when detected.matched =>
+        '已自动识别为${detected.campus.label}（依据${detected.source} · 上午 ${PeriodTimes.startLabel(1, campus: detected.campus)} 起）',
+      CampusScheduleMode.auto =>
+        '暂未从课表识别到校区，默认浑南校区（上午 08:30 起），可手动切换',
+      CampusScheduleMode.nanhu || CampusScheduleMode.hunnan =>
+        '当前使用${activeCampus.label}作息（上午 ${PeriodTimes.startLabel(1, campus: activeCampus)} 起，下午 14:00 起，晚上 18:30 起）',
+    };
+
+    return _SettingsGroupCard(
+      title: '校区作息时间',
+      icon: Icons.schedule_outlined,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _CampusScheduleSelector(
+              value: mode,
+              onChanged: controller.setCampusScheduleMode,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              statusText,
+              style: TextStyle(color: AppColors.muted, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CampusScheduleSelector extends StatelessWidget {
+  const _CampusScheduleSelector({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final CampusScheduleMode value;
+  final ValueChanged<CampusScheduleMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const options = <(CampusScheduleMode, String, String)>[
+      (CampusScheduleMode.auto, '自动识别', '按课表识别'),
+      (CampusScheduleMode.nanhu, '南湖校区', '08:00 上课'),
+      (CampusScheduleMode.hunnan, '浑南校区', '08:30 上课'),
+    ];
+    final accent = AppColors.campusBlue;
+    return Row(
+      children: [
+        for (var index = 0; index < options.length; index++) ...[
+          if (index > 0) const SizedBox(width: 8),
+          Expanded(
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () => onChanged(options[index].$1),
+                child: AnimatedContainer(
+                  duration: AppMotion.short4,
+                  curve: AppMotion.emphasized,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: value == options[index].$1
+                        ? AppColors.blueWash
+                        : AppColors.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: value == options[index].$1
+                          ? accent
+                          : Colors.transparent,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        options[index].$2,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: value == options[index].$1
+                              ? AppColors.ink
+                              : AppColors.muted,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        options[index].$3,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.faint,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -401,13 +507,10 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
         const _SectionLabel(icon: Icons.edit_note_rounded, label: '课表修改'),
         const SizedBox(height: 10),
         Container(
-          padding: AppColors.isDesktop
-              ? const EdgeInsets.fromLTRB(14, 12, 14, 8)
-              : const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(AppRadii.card),
-            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
+            borderRadius: BorderRadius.circular(18),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -758,7 +861,7 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(AppRadii.small),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
@@ -774,7 +877,7 @@ class _SettingsNavItemState extends State<_SettingsNavItem> {
                   style: TextStyle(
                     color: selected ? AppColors.campusBlue : AppColors.ink,
                     fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
               ),
@@ -804,17 +907,12 @@ class _SettingsGroupCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionLabel(icon: icon, label: title),
-        SizedBox(height: AppColors.isDesktop ? 10 : 8),
+        const SizedBox(height: 8),
         Container(
-          padding: AppColors.isDesktop
-              ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
-              : const EdgeInsets.fromLTRB(14, 4, 14, 4),
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(
-              AppColors.isDesktop ? 16 : AppRadii.card,
-            ),
-            border: AppColors.isDesktop ? Border.all(color: AppColors.line) : null,
+            borderRadius: BorderRadius.circular(18),
           ),
           child: child,
         ),

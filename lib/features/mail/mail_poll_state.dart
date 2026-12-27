@@ -52,16 +52,16 @@ class MailPollState {
   }
 
   Future<void> save() async {
+    final targets = List<File>.from(_candidates);
     final payload = jsonEncode(<String, dynamic>{
       'knownIds': _knownIds,
       'initialized': _initialized,
       'lastCheckAt': _lastCheckAt?.toIso8601String(),
     });
     Object? lastError;
-    for (final file in _candidates) {
+    for (final file in targets) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         return;
       } catch (error) {
         lastError = error;

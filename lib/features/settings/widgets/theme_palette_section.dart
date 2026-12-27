@@ -14,15 +14,20 @@ import '../../../core/settings/app_settings.dart';
 /// - 调色板风格（完整支持 PiliPlus 的 21 种 [FlexSchemeVariant]）
 /// - 20 种内置主题色预设（东大蓝 + PiliPlus `colorThemeTypes` 19 色）与自定义 RGB/Hex 取色器
 class ThemePaletteSection extends StatelessWidget {
-  const ThemePaletteSection({super.key, required this.controller});
+  const ThemePaletteSection({
+    super.key,
+    required this.controller,
+    this.showDynamicColor = true,
+  });
 
   final AppSettingsController controller;
+  final bool showDynamicColor;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final brightness = Theme.of(context).brightness;
-    final dynamicEnabled = controller.dynamicColor;
+    final dynamicEnabled = showDynamicColor && controller.dynamicColor;
     final supported = DynamicPalette.isSupported;
     final effectiveDynamic = dynamicEnabled && supported;
     final activeSeed = resolveSeedColor(controller.themeColorValue);
@@ -59,22 +64,24 @@ class ThemePaletteSection extends StatelessWidget {
           radius: 18,
           child: Column(
             children: [
-              _PaletteActionRow(
-                icon: Icons.auto_awesome_outlined,
-                title: '动态取色',
-                subtitle: dynamicSubtitle,
-                trailing: Switch(
-                  value: dynamicEnabled,
-                  onChanged: (value) => _handleDynamicToggle(context, value),
+              if (showDynamicColor) ...[
+                _PaletteActionRow(
+                  icon: Icons.auto_awesome_outlined,
+                  title: '动态取色',
+                  subtitle: dynamicSubtitle,
+                  trailing: Switch(
+                    value: dynamicEnabled,
+                    onChanged: (value) => _handleDynamicToggle(context, value),
+                  ),
+                  onTap: () => _handleDynamicToggle(context, !dynamicEnabled),
                 ),
-                onTap: () => _handleDynamicToggle(context, !dynamicEnabled),
-              ),
-              Divider(
-                height: 0.6,
-                thickness: 0.6,
-                indent: 52,
-                color: AppColors.lineSoft,
-              ),
+                Divider(
+                  height: 0.6,
+                  thickness: 0.6,
+                  indent: 52,
+                  color: AppColors.lineSoft,
+                ),
+              ],
               _PaletteActionRow(
                 icon: Icons.palette_outlined,
                 title: '调色板风格',
@@ -210,6 +217,135 @@ class ThemePaletteSection extends StatelessWidget {
     Brightness brightness,
   ) {
     final scheme = Theme.of(context).colorScheme;
+    Widget buildVariantContent(BuildContext sheetContext, {required bool dialog}) {
+      final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.72;
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: dialog ? 440 : double.infinity,
+          maxHeight: maxHeight,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, dialog ? 20 : 4, dialog ? 12 : 20, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '调色板风格',
+                      style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (dialog)
+                    IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                ],
+              ),
+            ),
+            Divider(
+              height: 1,
+              color: scheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  8,
+                  12,
+                  16 + (dialog ? 0 : MediaQuery.paddingOf(sheetContext).bottom),
+                ),
+                itemCount: FlexSchemeVariant.values.length,
+                itemBuilder: (context, index) {
+                  final variant = FlexSchemeVariant.values[index];
+                  final selected = controller.paletteVariant == variant;
+                  final preview = buildSeedColorScheme(
+                    activeSeed,
+                    variant,
+                    brightness,
+                  );
+                  return Material(
+                    color: selected
+                        ? scheme.secondaryContainer.withValues(alpha: 0.55)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      leading: PiliColorPalette(
+                        colorScheme: preview,
+                        selected: false,
+                        size: 34,
+                        showBgColor: false,
+                      ),
+                      title: Text(
+                        variant.variantName,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: selected
+                              ? scheme.onSecondaryContainer
+                              : scheme.onSurface,
+                        ),
+                      ),
+                      subtitle: Text(
+                        paletteVariantSubtitle(variant),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: selected
+                              ? scheme.onSecondaryContainer.withValues(
+                                  alpha: 0.8,
+                                )
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      trailing: selected
+                          ? Icon(
+                              Icons.check_circle_rounded,
+                              size: 20,
+                              color: scheme.primary,
+                            )
+                          : null,
+                      onTap: () {
+                        controller.setPaletteVariant(variant);
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (AppColors.isDesktop) {
+      return showM3Dialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          backgroundColor: scheme.surfaceContainerLow,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: AppColors.isDark
+                ? BorderSide(color: AppColors.line, width: 0.6)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: buildVariantContent(dialogContext, dialog: true),
+        ),
+      );
+    }
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -218,102 +354,7 @@ class ThemePaletteSection extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (sheetContext) {
-        final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.72;
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Text(
-                  '调色板风格',
-                  style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                    color: scheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Divider(
-                height: 1,
-                color: scheme.outlineVariant.withValues(alpha: 0.6),
-              ),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: EdgeInsets.fromLTRB(
-                    12,
-                    8,
-                    12,
-                    16 + MediaQuery.paddingOf(sheetContext).bottom,
-                  ),
-                  itemCount: FlexSchemeVariant.values.length,
-                  itemBuilder: (context, index) {
-                    final variant = FlexSchemeVariant.values[index];
-                    final selected = controller.paletteVariant == variant;
-                    final preview = buildSeedColorScheme(
-                      activeSeed,
-                      variant,
-                      brightness,
-                    );
-                    return Material(
-                      color: selected
-                          ? scheme.secondaryContainer.withValues(alpha: 0.55)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        leading: PiliColorPalette(
-                          colorScheme: preview,
-                          selected: false,
-                          size: 34,
-                          showBgColor: false,
-                        ),
-                        title: Text(
-                          variant.variantName,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selected
-                                ? scheme.onSecondaryContainer
-                                : scheme.onSurface,
-                          ),
-                        ),
-                        subtitle: Text(
-                          paletteVariantSubtitle(variant),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: selected
-                                ? scheme.onSecondaryContainer.withValues(
-                                    alpha: 0.8,
-                                  )
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        trailing: selected
-                            ? Icon(
-                                Icons.check_circle_rounded,
-                                size: 20,
-                                color: scheme.primary,
-                              )
-                            : null,
-                        onTap: () {
-                          controller.setPaletteVariant(variant);
-                          Navigator.of(sheetContext).pop();
-                        },
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (sheetContext) => buildVariantContent(sheetContext, dialog: false),
     );
   }
 

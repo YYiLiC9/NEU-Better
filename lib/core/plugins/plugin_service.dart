@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../storage/account_scope.dart';
 import 'campus_network_plugin.dart';
+import 'grades_plugin.dart';
 import 'plugin_models.dart';
 import 'plugin_registry.dart';
 
@@ -85,8 +86,11 @@ class PluginService {
       version: catalog.version,
       plugins: [
         if (_supportsCampusNetwork) campusNetworkPlugin,
+        if (_supportsCampusNetwork) gradesPlugin,
         for (final manifest in catalog.plugins)
-          if (manifest.id != campusNetworkPluginId) manifest,
+          if (manifest.id != campusNetworkPluginId &&
+              manifest.id != gradesPluginId)
+            manifest,
       ],
     );
   }
@@ -181,8 +185,7 @@ class PluginService {
   Future<void> _writeCache(String body) async {
     for (final file in _catalogCacheFiles) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(body, flush: true);
+        await AccountScope.writeStringAtomic(file, body);
         return;
       } catch (error) {
         debugPrint('[plugin_service] cache write failed at ${file.path}: $error');
@@ -197,6 +200,10 @@ class PluginService {
     for (final id in _registry.installedIds) {
       if (id == campusNetworkPluginId) {
         if (_supportsCampusNetwork) result.add(campusNetworkPlugin);
+        continue;
+      }
+      if (id == gradesPluginId) {
+        if (_supportsCampusNetwork) result.add(gradesPlugin);
         continue;
       }
       final manifest = await _readInstalledManifest(id);
@@ -217,7 +224,7 @@ class PluginService {
             if (desc.trim().isEmpty || desc.contains('即将上线')) {
               raw['description'] = '东大校刊 · 校内通知与要闻';
               try {
-                await file.writeAsString(jsonEncode(raw), flush: true);
+                await AccountScope.writeStringAtomic(file, jsonEncode(raw));
               } catch (error) {
                 debugPrint('[plugin_service] migrate news description failed: $error');
               }
@@ -246,12 +253,16 @@ class PluginService {
       await _registry.install(campusNetworkPluginId, campusNetworkPlugin.version);
       return;
     }
+    if (manifest.id == gradesPluginId) {
+      if (!_supportsCampusNetwork) throw PluginException('课程成绩仅支持 Windows 和 Android');
+      await _registry.install(gradesPluginId, gradesPlugin.version);
+      return;
+    }
     final payload = jsonEncode(manifest.toJson());
     var written = false;
     for (final file in _pluginFiles(manifest.id)) {
       try {
-        await file.parent.create(recursive: true);
-        await file.writeAsString(payload, flush: true);
+        await AccountScope.writeStringAtomic(file, payload);
         written = true;
         break;
       } catch (error) {
