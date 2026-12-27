@@ -53,13 +53,24 @@ class GradesFeed {
       snapshot = await _recoverWithCredentials();
     }
 
+    var trainingPlan = snapshot.trainingPlan;
+    if (trainingPlan == null) {
+      final cached =
+          GradesCache.instance.snapshotFor(studentId) ??
+          await GradesCache.instance.loadFor(studentId);
+      trainingPlan = cached?.trainingPlan;
+    }
+
     final mergedCourses = _mergeLocalTimetableIfNeeded(snapshot.courses);
-    final result = mergedCourses.length == snapshot.courses.length
+    final result =
+        (mergedCourses.length == snapshot.courses.length &&
+            identical(trainingPlan, snapshot.trainingPlan))
         ? snapshot
         : GradesSnapshot(
             studentId: studentId,
             updatedAt: snapshot.updatedAt,
             courses: mergedCourses,
+            trainingPlan: trainingPlan,
           );
 
     if (_stillCurrent) {

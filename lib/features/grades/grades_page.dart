@@ -11,6 +11,9 @@ import '../../core/auth/auth_session.dart';
 import '../../core/models/grade_models.dart';
 import '../../core/network/yjs_grades_client.dart';
 import 'grades_feed.dart';
+import 'training_progress_view.dart';
+
+enum _GradesPageTab { scores, progress }
 
 enum _GradeStatusFilter { all, graded, pending }
 
@@ -47,6 +50,7 @@ class _GradesPageState extends State<GradesPage> {
   bool _hydrated = false;
   String? _error;
 
+  _GradesPageTab _activeTab = _GradesPageTab.scores;
   String? _selectedTermCode;
   _GradeStatusFilter _statusFilter = _GradeStatusFilter.all;
   String _query = '';
@@ -177,7 +181,7 @@ class _GradesPageState extends State<GradesPage> {
       return Column(
         children: [
           SecondaryPageHeader(
-            title: '课程成绩',
+            title: '成绩与培养',
             onBack: widget.onBack,
             actions: [refreshButton],
           ),
@@ -193,7 +197,7 @@ class _GradesPageState extends State<GradesPage> {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         foregroundColor: AppColors.ink,
-        title: const SecondaryPageTitle('课程成绩'),
+        title: const SecondaryPageTitle('成绩与培养'),
         actions: [Padding(padding: const EdgeInsets.only(right: 8), child: refreshButton)],
       ),
       body: body,
@@ -275,55 +279,78 @@ class _GradesPageState extends State<GradesPage> {
                 ),
                 const SizedBox(height: 12),
               ],
-              _SummaryCard(
-                stats: activeStats,
-                updatedLabel: '更新于 ${_formatUpdatedAt(snapshot.updatedAt)}',
-                termLabel: activeTerm == null
-                    ? '全部学期'
-                    : termGroups
-                          .firstWhere((g) => g.termCode == activeTerm)
-                          .shortTermName,
-              ),
-              if (termGroups.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _TermChipBar(
-                  groups: termGroups,
-                  selectedTermCode: activeTerm,
-                  onSelected: (code) =>
-                      setState(() => _selectedTermCode = code),
+              Center(
+                child: M3SegmentedPill<_GradesPageTab>(
+                  compact: true,
+                  height: 36,
+                  value: _activeTab,
+                  onChanged: (tab) => setState(() => _activeTab = tab),
+                  options: const [
+                    (_GradesPageTab.scores, '课程成绩'),
+                    (_GradesPageTab.progress, '培养进度'),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 12),
-              _FilterToolbar(
-                status: _statusFilter,
-                onStatusChanged: (next) =>
-                    setState(() => _statusFilter = next),
-                controller: _searchController,
-                onQueryChanged: (text) => setState(() => _query = text),
               ),
               const SizedBox(height: 14),
-              if (visibleGroups.isEmpty)
-                _NoMatchCard(
-                  hasFilter:
-                      _query.trim().isNotEmpty ||
-                      _statusFilter != _GradeStatusFilter.all,
-                  isEmptySnapshot: snapshot.isEmpty,
-                  onClearFilter: () {
-                    _searchController.clear();
-                    setState(() {
-                      _query = '';
-                      _statusFilter = _GradeStatusFilter.all;
-                    });
-                  },
+              if (_activeTab == _GradesPageTab.progress)
+                TrainingProgressView(
+                  snapshot: snapshot,
+                  updatedLabel: '更新于 ${_formatUpdatedAt(snapshot.updatedAt)}',
+                  onSelectCourse: _openDetail,
+                  onRefresh: () => unawaited(_refresh()),
+                  loading: _loading,
                 )
-              else
-                for (var i = 0; i < visibleGroups.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 16),
-                  _TermSection(
-                    group: visibleGroups[i],
-                    onSelectCourse: _openDetail,
+              else ...[
+                _SummaryCard(
+                  stats: activeStats,
+                  updatedLabel: '更新于 ${_formatUpdatedAt(snapshot.updatedAt)}',
+                  termLabel: activeTerm == null
+                      ? '全部学期'
+                      : termGroups
+                            .firstWhere((g) => g.termCode == activeTerm)
+                            .shortTermName,
+                ),
+                if (termGroups.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _TermChipBar(
+                    groups: termGroups,
+                    selectedTermCode: activeTerm,
+                    onSelected: (code) =>
+                        setState(() => _selectedTermCode = code),
                   ),
                 ],
+                const SizedBox(height: 12),
+                _FilterToolbar(
+                  status: _statusFilter,
+                  onStatusChanged: (next) =>
+                      setState(() => _statusFilter = next),
+                  controller: _searchController,
+                  onQueryChanged: (text) => setState(() => _query = text),
+                ),
+                const SizedBox(height: 14),
+                if (visibleGroups.isEmpty)
+                  _NoMatchCard(
+                    hasFilter:
+                        _query.trim().isNotEmpty ||
+                        _statusFilter != _GradeStatusFilter.all,
+                    isEmptySnapshot: snapshot.isEmpty,
+                    onClearFilter: () {
+                      _searchController.clear();
+                      setState(() {
+                        _query = '';
+                        _statusFilter = _GradeStatusFilter.all;
+                      });
+                    },
+                  )
+                else
+                  for (var i = 0; i < visibleGroups.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 16),
+                    _TermSection(
+                      group: visibleGroups[i],
+                      onSelectCourse: _openDetail,
+                    ),
+                  ],
+              ],
             ],
           ),
         ),

@@ -228,10 +228,19 @@ class YjsGradesClient {
         selected: selected,
       );
 
+      final trainingPlan = await _fetchTrainingPlanBestEffort(
+        dio: client,
+        headers: baseHeaders,
+        cookies: jar,
+        roleId: roleId,
+        appsJson: appsJson,
+      );
+
       return GradesSnapshot(
         studentId: studentId.trim(),
         updatedAt: DateTime.now(),
         courses: merged,
+        trainingPlan: trainingPlan,
       );
     } finally {
       if (ownsClient) client.close();
@@ -517,6 +526,225 @@ class YjsGradesClient {
       debugPrint('[yjs_grades] helper $path failed: $error');
       return const [];
     }
+  }
+
+  Future<GraduateTrainingPlan?> _fetchTrainingPlanBestEffort({
+    required Dio dio,
+    required Map<String, String> headers,
+    required Map<String, String> cookies,
+    required String roleId,
+    required Map<String, dynamic>? appsJson,
+  }) async {
+    try {
+      final planApp = _findTrainingPlanApp(appsJson);
+      final candidates = <({String appCode, String menuCode, String? appIndex})>[
+        if (planApp != null)
+          (
+            appCode: planApp.appCode,
+            menuCode: (planApp.menuCode != null && planApp.menuCode!.isNotEmpty)
+                ? planApp.menuCode!
+                : 'wdpyjh',
+            appIndex: planApp.appIndex,
+          ),
+        (appCode: 'wdpyjhapp', menuCode: 'wdpyjh', appIndex: null),
+      ];
+      final uniqueCandidates =
+          <({String appCode, String menuCode, String? appIndex})>[];
+      final seenKeys = <String>{};
+      for (final c in candidates) {
+        if (seenKeys.add('${c.appCode}|${c.menuCode}')) {
+          uniqueCandidates.add(c);
+        }
+      }
+
+      for (final candidate in uniqueCandidates) {
+        final shellUrl = _shellUrl(
+          candidate.appCode,
+          roleId,
+          candidate.appIndex,
+        );
+        try {
+          final shellResp = await dio.get<String>(
+            shellUrl,
+            options: Options(headers: {
+              'cookie': _cookieHeader(cookies),
+              'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
+              'Referer': service,
+            }),
+          );
+          _captureCookies(cookies, shellResp.headers);
+        } catch (error) {
+          debugPrint(
+            '[yjs_grades] plan shell ${candidate.appCode} failed: $error',
+          );
+        }
+        final referer = 'https://yjs.neu.edu.cn$shellUrl';
+        final base =
+            '/gsapp/sys/${Uri.encodeComponent(candidate.appCode)}'
+            '/modules/${Uri.encodeComponent(candidate.menuCode)}';
+
+        final infoJson = await _fetchPlanEndpointJson(
+          dio: dio,
+          headers: headers,
+          cookies: cookies,
+          referer: referer,
+          path: '$base/wdxx.do',
+        );
+        final statsJson = await _fetchPlanEndpointJson(
+          dio: dio,
+          headers: headers,
+          cookies: cookies,
+          referer: referer,
+          path: '$base/wdkclbtj.do',
+        );
+        final coursesJson = await _fetchPlanEndpointJson(
+          dio: dio,
+          headers: headers,
+          cookies: cookies,
+          referer: referer,
+          path: '$base/wdfakcxx.do',
+        );
+
+        final parsed = YjsGradesParser.parseTrainingPlan(
+          infoJson: infoJson,
+          statsJson: statsJson,
+          coursesJson: coursesJson,
+        );
+        if (parsed != null) return parsed;
+      }
+      return null;
+    } catch (error) {
+      debugPrint('[yjs_grades] training plan skipped: $error');
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _fetchPlanEndpointJson({
+    required Dio dio,
+    required Map<String, String> headers,
+    required Map<String, String> cookies,
+    required String referer,
+    required String path,
+  }) async {
+    Future<Map<String, dynamic>?> tryRequest({required bool post}) async {
+      try {
+        final response = post
+            ? await dio.post<String>(
+                path,
+                data: '',
+                options: Options(headers: {
+                  ...headers,
+                  'cookie': _cookieHeader(cookies),
+                  'Referer': referer,
+                }),
+              )
+            : await dio.get<String>(
+                path,
+                options: Options(headers: {
+                  'cookie': _cookieHeader(cookies),
+                  'Referer': referer,
+                  'X-Requested-With': 'XMLHttpRequest',
+                  'Accept': 'application/json, text/javascript, */*; q=0.01',
+                }),
+              );
+        _captureCookies(cookies, response.headers);
+        final status = response.statusCode ?? 0;
+        if (status < 200 || status >= 400) return null;
+        final body = response.data ?? '';
+        if (body.trim().isEmpty || body.contains('<html')) return null;
+        final decoded = _decodeMap(body);
+        if (decoded == null) return null;
+        if (_isValidPlanPayload(decoded)) return decoded;
+        return null;
+      } catch (error) {
+        debugPrint(
+          '[yjs_grades] plan endpoint ${post ? "POST" : "GET"} $path failed: $error',
+        );
+        return null;
+      }
+    }
+
+    final getResult = await tryRequest(post: false);
+    if (getResult != null) return getResult;
+    return tryRequest(post: true);
+  }
+
+  bool _isValidPlanPayload(Map<String, dynamic> decoded) {
+    if (decoded.containsKey('success')) {
+      return decoded['success'] == true;
+    }
+    final code = '${decoded['code'] ?? ''}'.trim();
+    if (code == '404' || code == '500') return false;
+    if (code == '0' && decoded['datas'] != null) return true;
+    return decoded.containsKey('reMapData') ||
+        decoded.containsKey('reListData') ||
+        decoded.containsKey('fakcxx');
+  }
+
+  ({String appCode, String? appIndex, String? menuCode})? _findTrainingPlanApp(
+    Object? root,
+  ) {
+    final matches =
+        <({String appCode, String? appIndex, String? menuCode, int priority})>[];
+    void walk(Object? node) {
+      if (node is Map) {
+        final code = '${node['YYDM'] ?? ''}'.trim();
+        final name = '${node['YYMC'] ?? ''}'.trim();
+        if (code.isNotEmpty) {
+          int? priority;
+          if (code == 'wdpyjhapp') {
+            priority = 0;
+          } else if (code.startsWith('wdpyjh') ||
+              code == 'grpyjhapp' ||
+              code == 'pyjhapp') {
+            priority = 1;
+          } else if ((name.contains('培养计划') || name.contains('个人培养')) &&
+              !name.contains('审批') &&
+              !name.contains('维护')) {
+            priority = 2;
+          }
+          if (priority != null) {
+            String? index;
+            String? menuCode;
+            final menus = node['caidanList'];
+            if (menus is List && menus.isNotEmpty && menus.first is Map) {
+              final firstMenu = menus.first as Map;
+              final rawIndex = firstMenu['index'];
+              if (rawIndex is String && rawIndex.trim().isNotEmpty) {
+                index = rawIndex.trim();
+              }
+              final rawMenu = firstMenu['caidandm'];
+              if (rawMenu is String && rawMenu.trim().isNotEmpty) {
+                menuCode = rawMenu.trim();
+              }
+            }
+            matches.add((
+              appCode: code,
+              appIndex: index,
+              menuCode: menuCode,
+              priority: priority,
+            ));
+          }
+        }
+        for (final value in node.values) {
+          walk(value);
+        }
+      } else if (node is List) {
+        for (final value in node) {
+          walk(value);
+        }
+      }
+    }
+
+    walk(root);
+    if (matches.isEmpty) return null;
+    matches.sort((a, b) => a.priority.compareTo(b.priority));
+    final best = matches.first;
+    return (
+      appCode: best.appCode,
+      appIndex: best.appIndex,
+      menuCode: best.menuCode,
+    );
   }
 
   ({String appCode, String? appIndex})? _findGradeApp(Object? root) {
@@ -810,6 +1038,121 @@ abstract final class YjsGradesParser {
       );
     }
     return result;
+  }
+
+  /// 解析 `wdpyjhapp` 的培养方案信息、分类学分要求与方案课程明细。
+  ///
+  /// 兼容零框架信封（`{success, reMapData, reListData, fakcxx}`）与标准
+  /// EMAP `datas` 信封（`{code: '0', datas: ...}`）。均无有效数据时返回 null。
+  static GraduateTrainingPlan? parseTrainingPlan({
+    Map<String, dynamic>? infoJson,
+    Map<String, dynamic>? statsJson,
+    Map<String, dynamic>? coursesJson,
+  }) {
+    var info = const GraduateTrainingPlanInfo();
+    if (infoJson != null) {
+      Map<String, dynamic>? infoRow;
+      final reMap = infoJson['reMapData'];
+      if (reMap is Map) {
+        final xsxx = reMap['XSXX'];
+        if (xsxx is Map) {
+          infoRow = Map<String, dynamic>.from(xsxx);
+        } else {
+          infoRow = Map<String, dynamic>.from(reMap);
+        }
+      } else {
+        final table = extractTable(infoJson);
+        if (table != null && table.rows.isNotEmpty) {
+          infoRow = table.rows.first;
+        } else if (infoJson['datas'] is Map) {
+          infoRow = Map<String, dynamic>.from(infoJson['datas'] as Map);
+        }
+      }
+      if (infoRow != null) {
+        info = GraduateTrainingPlanInfo(
+          planName: _pick(infoRow, const ['FAMC', 'PYFAMC']),
+          planCode: _pick(infoRow, const ['FADM', 'PYFADM']),
+          major: _pick(infoRow, const ['ZYDM_DISPLAY', 'ZYMC']),
+          college: _pick(infoRow, const ['YXDM_DISPLAY', 'YXMC']),
+          grade: _pick(infoRow, const ['NJDM_DISPLAY', 'NJ']),
+          degreeLevel: _pick(infoRow, const ['PYCCDM_DISPLAY', 'PYCCMC']),
+          auditStatus: _pick(infoRow, const ['SHZT_DISPLAY', 'SHZTMC']),
+        );
+      }
+    }
+
+    var requiredTotal = 0.0;
+    final categories = <TrainingCategoryRequirement>[];
+    if (statsJson != null) {
+      final reMap = statsJson['reMapData'];
+      if (reMap is Map) {
+        requiredTotal = _asDouble(reMap['ZDXF']) ?? 0;
+      }
+      final rawList = statsJson['reListData'] is List
+          ? statsJson['reListData'] as List
+          : extractTable(statsJson)?.rows;
+      if (rawList != null) {
+        for (final entry in rawList) {
+          if (entry is! Map) continue;
+          final row = Map<String, dynamic>.from(entry);
+          final code = _pick(row, const ['DM', 'KCLBDM']);
+          final name = _pick(row, const ['MC', 'KCLBDM_DISPLAY', 'KCLBMC']);
+          if (code.isEmpty && name.isEmpty) continue;
+          final req = _asDouble(_pick(row, const ['ZDXF', 'YQXF'])) ?? 0;
+          categories.add(
+            TrainingCategoryRequirement(
+              code: code.isNotEmpty ? code : name,
+              name: name.isNotEmpty ? name : code,
+              requiredCredits: req >= 0 ? req : 0,
+              plannedCredits: _asDouble(_pick(row, const ['YXXF'])),
+              plannedCourseCount: _asInt(row['YXMS']),
+            ),
+          );
+        }
+      }
+    }
+
+    final courses = <TrainingPlanCourse>[];
+    if (coursesJson != null) {
+      final rawList = coursesJson['fakcxx'] is List
+          ? coursesJson['fakcxx'] as List
+          : (coursesJson['reListData'] is List
+                ? coursesJson['reListData'] as List
+                : extractTable(coursesJson)?.rows);
+      if (rawList != null) {
+        for (final entry in rawList) {
+          if (entry is! Map) continue;
+          final row = Map<String, dynamic>.from(entry);
+          final courseName = _pick(row, const ['KCMC', 'KCM']);
+          final courseCode = _pick(row, const ['KCDM', 'KCH']);
+          if (courseName.isEmpty && courseCode.isEmpty) continue;
+          final sfkzyDisplay = _pick(row, const ['SFKZY_DISPLAY']);
+          final sfkzy = _pick(row, const ['SFKZY']);
+          final outOfPlan = sfkzyDisplay == '方案外' || sfkzy == '0';
+          final credits = _asDouble(_pick(row, const ['XF', 'KCXF'])) ?? 0;
+          courses.add(
+            TrainingPlanCourse(
+              courseCode: courseCode,
+              courseName: courseName,
+              categoryCode: _pick(row, const ['KCLBDM', 'DM']),
+              categoryName: _pick(row, const ['KCLBDM_DISPLAY', 'KCLBMC']),
+              credits: credits >= 0 ? credits : 0,
+              outOfPlan: outOfPlan,
+              remark: _pick(row, const ['BZ', 'BZSM']),
+              stage: _pick(row, const ['KCSYCC_DISPLAY']),
+            ),
+          );
+        }
+      }
+    }
+
+    final plan = GraduateTrainingPlan(
+      info: info,
+      requiredTotalCredits: requiredTotal >= 0 ? requiredTotal : 0,
+      categories: categories,
+      courses: courses,
+    );
+    return plan.hasData ? plan : null;
   }
 
   /// 解析选课 / 排课表行，去重生成 `pending` 待出分课程列表。
