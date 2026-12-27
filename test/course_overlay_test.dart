@@ -178,6 +178,28 @@ void main() {
       expect(merged.exams.single.id, 'exam-20');
       expect(merged.termStartDate, DateTime(2026, 8, 31));
     });
+
+    test('official 18 周 + overlay 新增第 20 周课程 → 结果 20 周且第 20 周可见', () {
+      final official18 = TimetableData(
+        termName: '测试学期',
+        totalWeeks: 18,
+        currentWeek: 1,
+        sessions: official.sessions,
+      );
+      final overlay = TimetableOverlay.empty.addCourse(
+        _session(
+          id: 'user-20',
+          name: '第20周课',
+          day: 1,
+          start: 3,
+          end: 4,
+          weeks: {20},
+        ),
+      );
+      final merged = applyOverlay(official18, overlay);
+      expect(merged.totalWeeks, 20);
+      expect(merged.forWeek(20).single.id, 'user-20');
+    });
   });
 
   group('TimetableOverlay JSON 往返', () {
