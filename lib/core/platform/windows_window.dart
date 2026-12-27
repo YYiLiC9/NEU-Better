@@ -17,6 +17,94 @@ import 'package:flutter/services.dart';
 abstract final class WindowsWindow {
   static const MethodChannel _channel = MethodChannel('neu_better/window');
 
+  /// 当前窗口是否处于最大化状态（仅 Windows 更新）。
+  static final ValueNotifier<bool> isMaximized = ValueNotifier<bool>(false);
+  static bool _initialized = false;
+
+  static bool get _canInvoke =>
+      Platform.isWindows && !Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// 安装原生最大化状态回调并同步初始窗口状态。
+  static Future<void> ensureInitialized() async {
+    if (!_canInvoke || _initialized) {
+      return;
+    }
+    _initialized = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onMaximizedChanged') {
+        isMaximized.value = call.arguments == true;
+      }
+    });
+    try {
+      final zoomed = await _channel.invokeMethod<bool>('isMaximized');
+      if (zoomed != null) {
+        isMaximized.value = zoomed;
+      }
+    } catch (error) {
+      debugPrint('WindowsWindow.isMaximized failed: $error');
+    }
+  }
+
+  /// 开始原生拖拽窗口（由标题栏拖拽区触发）。
+  static Future<void> startDrag() async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('startDrag');
+    } catch (error) {
+      debugPrint('WindowsWindow.startDrag failed: $error');
+    }
+  }
+
+  /// 最小化窗口。
+  static Future<void> minimize() async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('minimize');
+    } catch (error) {
+      debugPrint('WindowsWindow.minimize failed: $error');
+    }
+  }
+
+  /// 切换窗口最大化 / 还原状态。
+  static Future<void> toggleMaximize() async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('toggleMaximize');
+    } catch (error) {
+      debugPrint('WindowsWindow.toggleMaximize failed: $error');
+    }
+  }
+
+  /// 请求关闭窗口（复用原生 WM_CLOSE 逻辑：可隐藏到托盘或直接退出）。
+  static Future<void> close() async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('close');
+    } catch (error) {
+      debugPrint('WindowsWindow.close failed: $error');
+    }
+  }
+
+  /// 同步 DWM 窗口框架深色属性（影响系统圆角阴影与边框风格）。
+  static Future<void> setDarkMode(bool isDark) async {
+    if (!Platform.isWindows) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('setDarkMode', isDark);
+    } catch (error) {
+      debugPrint('WindowsWindow.setDarkMode failed: $error');
+    }
+  }
+
   /// 设置窗口标题（仅影响窗口标题，不再联动托盘提示）。
   static Future<void> setTaskbarTitle(String title) async {
     if (!Platform.isWindows) {

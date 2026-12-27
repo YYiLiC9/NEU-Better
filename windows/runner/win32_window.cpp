@@ -2,6 +2,7 @@
 
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <windowsx.h>
 
 #include "resource.h"
 
@@ -16,7 +17,16 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr const wchar_t kParentWindowProp[] = L"NeuBetterWin32Window";
 
 /// Registry key for app theme preference.
 ///
@@ -30,6 +40,25 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 static int g_active_window_count = 0;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
+using GetSystemMetricsForDpiFn = int __stdcall(int nIndex, UINT dpi);
+
+int GetSystemMetricsForDpiSafe(int index, UINT dpi) {
+  static const auto fn = []() -> GetSystemMetricsForDpiFn* {
+    HMODULE user32 = GetModuleHandleW(L"User32.dll");
+    if (user32 == nullptr) {
+      user32 = LoadLibraryW(L"User32.dll");
+    }
+    if (user32 == nullptr) {
+      return nullptr;
+    }
+    return reinterpret_cast<GetSystemMetricsForDpiFn*>(
+        GetProcAddress(user32, "GetSystemMetricsForDpi"));
+  }();
+  if (fn != nullptr && dpi > 0) {
+    return fn(index, dpi);
+  }
+  return GetSystemMetrics(index);
+}
 
 // Scale helper to convert logical scaler values to physical using passed in
 // scale factor
@@ -166,6 +195,10 @@ bool Win32Window::Create(const std::wstring& title,
   }
 
   UpdateTheme(window);
+  ExtendFrameIntoClientArea(window);
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
 
   // Explicitly assign the big/small window icons so the title bar and taskbar
   // always show the app's own icon (the class default alone is not always
@@ -281,6 +314,51 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
 
+    case WM_NCCALCSIZE: {
+      if (wparam == TRUE) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        if (IsZoomed(hwnd)) {
+          MONITORINFO monitor_info{};
+          monitor_info.cbSize = sizeof(monitor_info);
+          HMONITOR monitor =
+              MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+          if (GetMonitorInfo(monitor, &monitor_info)) {
+            params->rgrc[0] = monitor_info.rcWork;
+          }
+        } else {
+          const UINT dpi = FlutterDesktopGetDpiForMonitor(
+              MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+          const int frame_x =
+              GetSystemMetricsForDpiSafe(SM_CXFRAME, dpi) +
+              GetSystemMetricsForDpiSafe(SM_CXPADDEDBORDER, dpi);
+          const int frame_y =
+              GetSystemMetricsForDpiSafe(SM_CYFRAME, dpi) +
+              GetSystemMetricsForDpiSafe(SM_CXPADDEDBORDER, dpi);
+          params->rgrc[0].left += frame_x;
+          params->rgrc[0].right -= frame_x;
+          params->rgrc[0].bottom -= frame_y;
+        }
+        return 0;
+      }
+      break;
+    }
+
+    case WM_NCHITTEST: {
+      const LRESULT hit = HitTestNonClient(hwnd, GET_X_LPARAM(lparam),
+                                           GET_Y_LPARAM(lparam));
+      if (hit != HTNOWHERE) {
+        return hit;
+      }
+      break;
+    }
+
+    case WM_DWMCOMPOSITIONCHANGED:
+      ExtendFrameIntoClientArea(hwnd);
+      return 0;
+
+    case WM_ERASEBKGND:
+      return 1;
+
     case WM_ACTIVATE:
       if (child_content_ != nullptr) {
         SetFocus(child_content_);
@@ -288,7 +366,13 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
-      UpdateTheme(hwnd);
+      if (has_custom_theme_) {
+        BOOL enable_dark_mode = custom_dark_mode_ ? TRUE : FALSE;
+        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                              &enable_dark_mode, sizeof(enable_dark_mode));
+      } else {
+        UpdateTheme(hwnd);
+      }
       return 0;
   }
 
@@ -296,6 +380,15 @@ Win32Window::MessageHandler(HWND hwnd,
 }
 
 void Win32Window::Destroy() {
+  if (child_content_ != nullptr && IsWindow(child_content_)) {
+    if (child_original_wndproc_ != nullptr) {
+      SetWindowLongPtrW(child_content_, GWLP_WNDPROC,
+                        reinterpret_cast<LONG_PTR>(child_original_wndproc_));
+      child_original_wndproc_ = nullptr;
+    }
+    RemovePropW(child_content_, kParentWindowProp);
+  }
+
   OnDestroy();
 
   if (window_handle_) {
@@ -315,12 +408,97 @@ Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
 void Win32Window::SetChildContent(HWND content) {
   child_content_ = content;
   SetParent(content, window_handle_);
+  SetPropW(content, kParentWindowProp, this);
+  child_original_wndproc_ = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+      content, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(ChildWndProc)));
   RECT frame = GetClientArea();
 
   MoveWindow(content, frame.left, frame.top, frame.right - frame.left,
              frame.bottom - frame.top, true);
 
   SetFocus(child_content_);
+}
+
+HWND Win32Window::GetChildContent() const {
+  return child_content_;
+}
+
+LRESULT CALLBACK Win32Window::ChildWndProc(HWND hwnd,
+                                           UINT message,
+                                           WPARAM wparam,
+                                           LPARAM lparam) noexcept {
+  auto* that =
+      reinterpret_cast<Win32Window*>(GetPropW(hwnd, kParentWindowProp));
+  const WNDPROC original =
+      that != nullptr ? that->child_original_wndproc_ : nullptr;
+  if (message == WM_NCHITTEST && that != nullptr &&
+      that->IsPointInTopResizeBorder(GET_X_LPARAM(lparam),
+                                     GET_Y_LPARAM(lparam))) {
+    return HTTRANSPARENT;
+  }
+  if (original != nullptr) {
+    return CallWindowProcW(original, hwnd, message, wparam, lparam);
+  }
+  return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+void Win32Window::ExtendFrameIntoClientArea(HWND hwnd) const {
+  const MARGINS margins{0, 0, 1, 0};
+  DwmExtendFrameIntoClientArea(hwnd, &margins);
+  const DWORD corner_preference = DWMWCP_ROUND;
+  DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &corner_preference, sizeof(corner_preference));
+}
+
+bool Win32Window::IsPointInTopResizeBorder(int screen_x, int screen_y) const {
+  if (window_handle_ == nullptr || IsZoomed(window_handle_)) {
+    return false;
+  }
+  RECT rect{};
+  GetWindowRect(window_handle_, &rect);
+  const UINT dpi = FlutterDesktopGetDpiForMonitor(
+      MonitorFromWindow(window_handle_, MONITOR_DEFAULTTONEAREST));
+  const double scale_factor = dpi > 0 ? dpi / 96.0 : 1.0;
+  const int top_border = Scale(5, scale_factor);
+  return screen_y >= rect.top && screen_y < rect.top + top_border &&
+         screen_x >= rect.left && screen_x < rect.right;
+}
+
+LRESULT Win32Window::HitTestNonClient(HWND hwnd,
+                                      int screen_x,
+                                      int screen_y) const {
+  if (IsZoomed(hwnd)) {
+    return HTNOWHERE;
+  }
+  RECT rect{};
+  GetWindowRect(hwnd, &rect);
+  const UINT dpi = FlutterDesktopGetDpiForMonitor(
+      MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+  const double scale_factor = dpi > 0 ? dpi / 96.0 : 1.0;
+  const int frame_x = GetSystemMetricsForDpiSafe(SM_CXFRAME, dpi) +
+                      GetSystemMetricsForDpiSafe(SM_CXPADDEDBORDER, dpi);
+  const int top_border = Scale(5, scale_factor);
+  const int corner_inset = frame_x + Scale(8, scale_factor);
+  if (screen_y >= rect.top && screen_y < rect.top + top_border) {
+    if (screen_x < rect.left + corner_inset) {
+      return HTTOPLEFT;
+    }
+    if (screen_x >= rect.right - corner_inset) {
+      return HTTOPRIGHT;
+    }
+    return HTTOP;
+  }
+  return HTNOWHERE;
+}
+
+void Win32Window::SetDarkMode(bool is_dark) {
+  has_custom_theme_ = true;
+  custom_dark_mode_ = is_dark;
+  if (window_handle_ != nullptr) {
+    BOOL enable_dark_mode = is_dark ? TRUE : FALSE;
+    DwmSetWindowAttribute(window_handle_, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &enable_dark_mode, sizeof(enable_dark_mode));
+  }
 }
 
 RECT Win32Window::GetClientArea() {

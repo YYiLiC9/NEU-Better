@@ -60,7 +60,13 @@ class Win32Window {
   // limits. A value of 0 for either axis leaves that axis unconstrained.
   void SetMinimumSize(int width, int height);
 
+  // Overrides the DWM frame dark mode flag to match the app's resolved theme.
+  void SetDarkMode(bool is_dark);
+
  protected:
+  // Returns the hosted child content HWND, or nullptr if unset.
+  HWND GetChildContent() const;
+
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
   // inheriting classes can handle.
@@ -95,6 +101,15 @@ class Win32Window {
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
 
+  static LRESULT CALLBACK ChildWndProc(HWND hwnd,
+                                       UINT message,
+                                       WPARAM wparam,
+                                       LPARAM lparam) noexcept;
+
+  void ExtendFrameIntoClientArea(HWND hwnd) const;
+  bool IsPointInTopResizeBorder(int screen_x, int screen_y) const;
+  LRESULT HitTestNonClient(HWND hwnd, int screen_x, int screen_y) const;
+
   bool quit_on_close_ = false;
 
   // window handle for top level window.
@@ -102,6 +117,13 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Original window proc of the hosted child HWND before subclassing.
+  WNDPROC child_original_wndproc_ = nullptr;
+
+  // Explicit app theme override (takes precedence over system registry).
+  bool has_custom_theme_ = false;
+  bool custom_dark_mode_ = false;
 
   // Minimum window size in logical pixels (0 = unconstrained).
   int min_width_ = 0;

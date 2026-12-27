@@ -74,6 +74,7 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
     // 桌面端限制窗口最小尺寸（逻辑像素），保证首页固定像素网格至少 4 列、
     // 左栏 3 项正常；原生端按当前 DPI 缩放为物理像素。
     if (Platform.isWindows) {
+      unawaited(WindowsWindow.ensureInitialized());
       unawaited(WindowsWindow.setMinimumSize(780, 520));
     }
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -174,6 +175,7 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
         minimizeToTaskbar: settings.minimizeOnClose && settings.showTrayIcon,
       ),
     );
+    unawaited(WindowsWindow.setDarkMode(settings.isDarkNow));
   }
 
   @override

@@ -39,6 +39,8 @@ class FlutterWindow : public Win32Window {
   // stopped working" dialog on quit. TerminateProcess avoids that path.
   void QuitNow();
 
+  void NotifyMaximizedState(HWND hwnd);
+
   // The project to run.
   flutter::DartProject project_;
 
@@ -63,6 +65,9 @@ class FlutterWindow : public Win32Window {
 
   // Number of times the tray-icon promotion has been retried from a timer.
   int promote_retries_ = 0;
+
+  // Last reported maximized state sent over neu_better/window.
+  bool last_maximized_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

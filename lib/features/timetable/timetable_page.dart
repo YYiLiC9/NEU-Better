@@ -8,6 +8,7 @@ import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/m3_surfaces.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
+import '../../app/widgets/windows_title_bar.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/storage/account_scope.dart';
 import 'campus_schedule_resolver.dart';
@@ -809,7 +810,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                 controller: _scrollController,
                 padding: EdgeInsets.fromLTRB(
                   widget.compact ? 20 : 36,
-                  widget.compact ? 8 : 20,
+                  widget.compact ? 8 : (showWindowsTitleBar ? 8 : 20),
                   widget.compact ? 20 : 36,
                   widget.compact ? 24 : 12,
                 ),
