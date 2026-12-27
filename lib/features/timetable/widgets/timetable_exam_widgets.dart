@@ -257,6 +257,20 @@ class _ExamCard extends StatelessWidget {
   }
 }
 
+/// 按考试结束时间判断考试是否已结束。
+bool isExamEnded(ExamEntry exam, DateTime now) {
+  final day = DateTime(exam.date.year, exam.date.month, exam.date.day);
+  final startMinutes = PeriodTimes.parseTime(exam.startTime);
+  final endMinutes =
+      PeriodTimes.parseTime(exam.endTime) ??
+      (startMinutes == null ? null : startMinutes + PeriodTimes.periodMinutes);
+  if (endMinutes == null) {
+    return day.isBefore(DateTime(now.year, now.month, now.day));
+  }
+  final end = day.add(Duration(minutes: endMinutes));
+  return !now.isBefore(end);
+}
+
 /// 周视图下方的“考试安排”列表：日期、时间段、科目、地点、考号都直接给出，
 /// 与课程卡片保持明显不同的朱红色系。
 class _ExamScheduleSection extends StatefulWidget {
@@ -276,21 +290,6 @@ class _ExamScheduleSection extends StatefulWidget {
 
 class _ExamScheduleSectionState extends State<_ExamScheduleSection> {
   bool _showAll = true;
-
-  bool _isExamEnded(ExamEntry exam, DateTime now) {
-    final day = DateTime(exam.date.year, exam.date.month, exam.date.day);
-    final startMinutes = PeriodTimes.parseTime(exam.startTime);
-    final endMinutes =
-        PeriodTimes.parseTime(exam.endTime) ??
-        (startMinutes == null
-            ? null
-            : startMinutes + PeriodTimes.periodMinutes);
-    if (endMinutes == null) {
-      return day.isBefore(DateTime(now.year, now.month, now.day));
-    }
-    final end = day.add(Duration(minutes: endMinutes));
-    return !now.isBefore(end);
-  }
 
   Widget _filterButton() {
     return Container(
@@ -345,7 +344,7 @@ class _ExamScheduleSectionState extends State<_ExamScheduleSection> {
     final now = DateTime.now();
     final exams = _showAll
         ? widget.exams
-        : widget.exams.where((exam) => !_isExamEnded(exam, now)).toList();
+        : widget.exams.where((exam) => !isExamEnded(exam, now)).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -424,7 +423,7 @@ class _ExamScheduleSectionState extends State<_ExamScheduleSection> {
                         Divider(height: 1, thickness: 1, color: AppColors.line),
                       _ExamScheduleRow(
                         exam: exams[i],
-                        isEnded: _isExamEnded(exams[i], now),
+                        isEnded: isExamEnded(exams[i], now),
                         onTap: widget.onOpenExam == null
                             ? null
                             : () => widget.onOpenExam!(exams[i]),
