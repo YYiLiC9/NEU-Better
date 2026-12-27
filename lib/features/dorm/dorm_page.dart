@@ -8,7 +8,6 @@ import '../../core/app_labels.dart';
 import '../../core/auth/credential_store.dart';
 import '../../core/network/neu_elec_client.dart' show ElectricityQueryException;
 import '../auth/auth_controller.dart';
-import 'electricity_alert.dart';
 import '../../core/electricity/electricity_models.dart';
 import '../../core/models/campus_card_bill_models.dart';
 import 'campus_card_bill_cache.dart';
@@ -347,15 +346,6 @@ class _DormPowerPageState extends ConsumerState<DormPowerPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _testNotification() async {
-    final reading = _prefs.lastReading;
-    if (reading == null) {
-      _showSnack('请先查询一次电量，测试通知会使用当前读数');
-      return;
-    }
-    await DormAlertPresenter.present(context, reading: reading, prefs: _prefs);
   }
 
   @override
