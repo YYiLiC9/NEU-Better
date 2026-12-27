@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:pointycastle/digests/sha256.dart';
+
+import 'github_mirrors.dart';
 
 enum UpdateTarget { windowsSetup, windowsPortable, android }
 
@@ -129,21 +132,28 @@ enum UpdateCheckStatus { available, upToDate, noPackage, failed }
 typedef UpdateCheck = ({UpdateCheckStatus status, UpdateManifest? manifest});
 
 class UpdateService {
-  UpdateService({Dio? dio})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 8),
-              receiveTimeout: const Duration(seconds: 12),
-              headers: {
-                'Accept': 'application/vnd.github+json',
-                'User-Agent': 'NEU-Better-Updater',
-              },
-            ),
-          );
+  UpdateService({
+    Dio? dio,
+    GitHubMirrorRegistry? mirrors,
+    bool? refreshMirrors,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 8),
+               receiveTimeout: const Duration(seconds: 12),
+               headers: {
+                 'Accept': 'application/vnd.github+json',
+                 'User-Agent': 'NEU-Better-Updater',
+               },
+             ),
+           ),
+       _mirrors = mirrors ?? GitHubMirrorRegistry.instance,
+       _refreshMirrors = refreshMirrors ?? (dio == null);
 
   final Dio _dio;
+  final GitHubMirrorRegistry _mirrors;
+  final bool _refreshMirrors;
 
   static const currentVersion = String.fromEnvironment(
     'FLUTTER_BUILD_NAME',
@@ -154,10 +164,8 @@ class UpdateService {
     defaultValue: 0,
   );
 
-  static List<String> downloadSources(String url) => [
-    url,
-    'https://gh-proxy.com/$url',
-  ];
+  static List<String> downloadSources(String url) =>
+      GitHubMirrorRegistry.instance.downloadUrls(url);
 
   /// 按当前安装方式选包；Windows 缺少对应包时自动回退另一种可用包。
   static UpdateAsset? assetFor(
@@ -174,22 +182,16 @@ class UpdateService {
   }
 
   Future<UpdateCheck> check(UpdateTarget target) async {
-    final candidates = [
-      updateApiUrl,
-      'https://gh-proxy.com/$updateApiUrl',
-    ];
-    final results = await Future.wait(
-      candidates.map(_fetchRelease),
-    );
-    UpdateManifest? latest;
-    for (final item in results) {
-      if (item == null) continue;
-      // 只要从 GitHub API（或官方镜像透传的 API）拿到信息；取其中版本较新的。
-      if (latest == null ||
-          compareVersions(item.version, latest.version) > 0) {
-        latest = item;
-      }
+    await _mirrors.ensureLoaded();
+    if (_refreshMirrors) {
+      unawaited(_mirrors.refresh());
     }
+    final domestic = _mirrors.config.apiProxies
+        .map((prefix) => '$prefix$updateApiUrl')
+        .toList();
+    var latest = await _raceRelease(domestic);
+    // 所有国内镜像均失败时，最后兜底直连 GitHub API。
+    latest ??= await _fetchRelease(updateApiUrl);
     if (latest == null) {
       return (status: UpdateCheckStatus.failed, manifest: null);
     }
@@ -204,10 +206,42 @@ class UpdateService {
     );
   }
 
-  Future<UpdateManifest?> _fetchRelease(String url) async {
+  Future<UpdateManifest?> _raceRelease(List<String> urls) async {
+    if (urls.isEmpty) return null;
+    final cancelToken = CancelToken();
+    final completer = Completer<UpdateManifest?>();
+    var remaining = urls.length;
+
+    for (final url in urls) {
+      unawaited(
+        _fetchRelease(url, cancelToken: cancelToken).then((manifest) {
+          if (manifest != null && !completer.isCompleted) {
+            debugPrint('[update] manifest hit: $url -> v${manifest.version}');
+            if (!cancelToken.isCancelled) {
+              cancelToken.cancel('faster mirror succeeded');
+            }
+            completer.complete(manifest);
+            return;
+          }
+          remaining--;
+          if (remaining <= 0 && !completer.isCompleted) {
+            completer.complete(null);
+          }
+        }),
+      );
+    }
+
+    return completer.future;
+  }
+
+  Future<UpdateManifest?> _fetchRelease(
+    String url, {
+    CancelToken? cancelToken,
+  }) async {
     try {
       final response = await _dio.get<String>(
         url,
+        cancelToken: cancelToken,
         options: Options(responseType: ResponseType.plain),
       );
       final data = response.data;
@@ -217,10 +251,153 @@ class UpdateService {
       final decoded = jsonDecode(data);
       if (decoded is! Map) return null;
       return UpdateManifest.fromRelease(Map<String, dynamic>.from(decoded));
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) return null;
+      debugPrint('[update] manifest unavailable ($url): ${error.message}');
+      return null;
     } catch (error) {
-      debugPrint('[update] manifest unavailable: $error');
+      debugPrint('[update] manifest unavailable ($url): $error');
       return null;
     }
+  }
+
+  /// 通过轻量 `Range: bytes=0-0` 并发探测镜像可用性与响应延迟，返回优选顺序。
+  ///
+  /// 至少 2 个镜像通过校验（或达到 [probeTimeout]）后提前收敛，并剔除返回 HTML
+  /// 或长度/范围异常的假镜像；若所有候选都被判定无效，则回退原始候选列表。
+  Future<List<String>> rankDownloadSources(
+    UpdateAsset asset, {
+    List<String>? candidates,
+    Duration probeTimeout = const Duration(milliseconds: 2500),
+  }) async {
+    if (candidates == null) {
+      await _mirrors.ensureLoaded();
+    }
+    final pool = List<String>.from(
+      candidates ?? _mirrors.downloadUrls(asset.url),
+    );
+    if (pool.length <= 1) return pool;
+
+    final probeClient = Dio(
+      BaseOptions(
+        connectTimeout: probeTimeout,
+        receiveTimeout: probeTimeout,
+        sendTimeout: probeTimeout,
+        followRedirects: true,
+        maxRedirects: 5,
+        headers: const {'User-Agent': 'NEU-Better-Updater'},
+        validateStatus: (_) => true,
+      ),
+    );
+    final cancelToken = CancelToken();
+    final completer = Completer<void>();
+    final healthy = <({String url, int elapsedMs})>[];
+    final rejected = <String>{};
+    var remaining = pool.length;
+    final overall = Stopwatch()..start();
+
+    void finishIfReady() {
+      if (completer.isCompleted) return;
+      final convergedEarly =
+          healthy.length >= 2 && overall.elapsed <= probeTimeout;
+      if (convergedEarly || remaining <= 0) {
+        completer.complete();
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('mirror ranking complete');
+        }
+      }
+    }
+
+    final timer = Timer(probeTimeout, () {
+      if (!completer.isCompleted) {
+        completer.complete();
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('mirror probe timeout');
+        }
+      }
+    });
+
+    try {
+      for (final url in pool) {
+        unawaited(() async {
+          final sw = Stopwatch()..start();
+          try {
+            final response = await probeClient.get<ResponseBody>(
+              url,
+              cancelToken: cancelToken,
+              options: Options(
+                responseType: ResponseType.stream,
+                headers: const {
+                  'Range': 'bytes=0-0',
+                  'Accept-Encoding': 'identity',
+                  'User-Agent': 'NEU-Better-Updater',
+                },
+              ),
+            );
+            final body = response.data;
+            final status = response.statusCode;
+            final contentType =
+                (response.headers.value(Headers.contentTypeHeader) ?? '')
+                    .toLowerCase();
+            final contentRange =
+                (response.headers.value('content-range') ?? '')
+                    .trim()
+                    .toLowerCase();
+            final contentLength = response.headers
+                .value(Headers.contentLengthHeader)
+                ?.trim();
+            final isHtml = contentType.contains('text/html');
+            final valid206 =
+                status == 206 &&
+                !isHtml &&
+                contentRange == 'bytes 0-0/${asset.size}';
+            final valid200 =
+                status == 200 &&
+                !isHtml &&
+                contentLength == '${asset.size}';
+            if (body != null) {
+              await body.stream.listen(null).cancel();
+            }
+            if (valid206 || valid200) {
+              healthy.add((url: url, elapsedMs: sw.elapsedMilliseconds));
+            } else {
+              rejected.add(url);
+            }
+          } on DioException catch (error) {
+            if (!CancelToken.isCancel(error)) {
+              rejected.add(url);
+            }
+          } catch (_) {
+            rejected.add(url);
+          } finally {
+            remaining--;
+            finishIfReady();
+          }
+        }());
+      }
+
+      await completer.future;
+    } finally {
+      timer.cancel();
+      if (!cancelToken.isCancelled) {
+        cancelToken.cancel('mirror probe done');
+      }
+      probeClient.close(force: true);
+    }
+
+    healthy.sort((a, b) => a.elapsedMs.compareTo(b.elapsedMs));
+    final healthyUrls = healthy.map((e) => e.url).toSet();
+    final ranked = <String>[
+      for (final entry in healthy) entry.url,
+      for (final url in pool)
+        if (!healthyUrls.contains(url) && !rejected.contains(url)) url,
+    ];
+    final result = ranked.isEmpty ? pool : ranked;
+    debugPrint(
+      '[update] mirror ranking (${healthy.length} ok, ${rejected.length} rejected): '
+      '${healthy.map((e) => '${e.url}(${e.elapsedMs}ms)').join(', ')}',
+    );
+    return result;
   }
 
   static Directory windowsDownloadDirectory() => Directory(
@@ -240,8 +417,10 @@ class UpdateService {
     if (await target.exists()) await target.delete();
     final part = File('${target.path}.part');
     Object? lastError;
-    for (final url in sources ?? downloadSources(asset.url)) {
+    final candidates = sources ?? await rankDownloadSources(asset);
+    for (final url in candidates) {
       try {
+        debugPrint('[update] downloading from: $url');
         if (await part.exists() && await part.length() > asset.size) {
           await part.delete();
         }
@@ -271,8 +450,9 @@ class UpdateService {
     if (offset >= asset.size) offset = 0;
     final client = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 15),
+        connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 45),
+        headers: const {'User-Agent': 'NEU-Better-Updater'},
       ),
     );
     try {
@@ -283,6 +463,7 @@ class UpdateService {
             responseType: ResponseType.stream,
             headers: {
               'Accept-Encoding': 'identity',
+              'User-Agent': 'NEU-Better-Updater',
               if (offset > 0) 'Range': 'bytes=$offset-',
             },
             validateStatus: (status) =>

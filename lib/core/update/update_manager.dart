@@ -111,10 +111,12 @@ class UpdateManager extends ChangeNotifier {
     notifyListeners();
     try {
       if (Platform.isAndroid) {
+        final rankedSources = await _service.rankDownloadSources(package);
+        debugPrint('[update] android download sources: $rankedSources');
         await UpdateInstaller.startAndroid(
           manifest,
           package,
-          UpdateService.downloadSources(package.url),
+          rankedSources,
           automatic: true,
         );
         while (true) {

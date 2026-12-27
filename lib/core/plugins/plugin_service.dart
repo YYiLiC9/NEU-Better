@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../storage/account_scope.dart';
+import '../update/github_mirrors.dart';
 import 'campus_network_plugin.dart';
 import 'grades_plugin.dart';
 import 'plugin_models.dart';
@@ -40,12 +41,12 @@ class PluginService {
 
   PluginRegistry get registry => _registry;
 
-  /// 插件目录地址：固定 master 分支，失败依次尝试镜像。
-  static const List<String> catalogUrls = <String>[
-    'https://raw.githubusercontent.com/YYiLiC9/NEU-Better/master/plugins/index.json',
-    'https://ghfast.top/https://raw.githubusercontent.com/YYiLiC9/NEU-Better/master/plugins/index.json',
-    'https://gh-proxy.com/https://raw.githubusercontent.com/YYiLiC9/NEU-Better/master/plugins/index.json',
-  ];
+  static const String catalogRawUrl =
+      'https://raw.githubusercontent.com/YYiLiC9/NEU-Better/master/plugins/index.json';
+
+  /// 插件目录地址：固定 master 分支，优先使用国内镜像池，最后兜底 GitHub 直连。
+  static List<String> get catalogUrls =>
+      GitHubMirrorRegistry.instance.rawUrls(catalogRawUrl);
 
   static const int _maxCatalogBytes = 2 * 1024 * 1024;
 
@@ -108,6 +109,7 @@ class PluginService {
       final bundled = await _readBundledCatalog();
       if (bundled != null) return bundled;
     }
+    await GitHubMirrorRegistry.instance.ensureLoaded();
     Object? lastError;
     for (final url in catalogUrls) {
       try {
