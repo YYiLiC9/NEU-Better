@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "apiProxies": [
+    "https://gh-proxy.org/",
+    "https://gh-proxy.com/",
+    "https://hk.gh-proxy.com/",
+    "https://edgeone.gh-proxy.com/",
+    "https://tvv.tw/"
+  ],
+  "downloadProxies": [
+    "https://gh-proxy.com/",
+    "https://gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
+    "https://edgeone.gh-proxy.com/",
+    "https://tvv.tw/",
+    "https://ghproxy.net/"
+  ],
+  "rawProxies": [
+    "https://gh-proxy.com/",
+    "https://gh-proxy.org/",
+    "https://hk.gh-proxy.com/",
+    "https://edgeone.gh-proxy.com/",
+    "https://tvv.tw/",
+    "https://ghproxy.net/"
+  ]
+}

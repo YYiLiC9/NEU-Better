@@ -360,9 +360,10 @@ class UpdateDownloadService : Service() {
         repeat(2) {
             val conn = URL(source).openConnection() as HttpURLConnection
             try {
-                conn.connectTimeout = 15_000
+                conn.connectTimeout = 10_000
                 conn.readTimeout = 30_000
                 conn.setRequestProperty("Accept-Encoding", "identity")
+                conn.setRequestProperty("User-Agent", "NEU-Better-Updater")
                 if (offset > 0) {
                     conn.setRequestProperty("Range", "bytes=$offset-")
                 }
