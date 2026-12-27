@@ -14,6 +14,7 @@ import '../../core/settings/app_settings.dart';
 import '../../core/storage/account_scope.dart';
 import '../../core/update/update_service.dart';
 import '../../core/update/update_flow.dart';
+import '../timetable/campus_schedule_resolver.dart';
 import '../timetable/course_override_store.dart';
 import '../notifications/notification_settings_page.dart';
 import '../timetable/timetable_models.dart';
@@ -320,6 +321,8 @@ class _SettingsDialogState extends ConsumerState<_SettingsDialog> {
               ),
             ),
             const SizedBox(height: 18),
+            const _CampusScheduleSection(),
+            const SizedBox(height: 18),
             const _CourseOverlaySection(),
           ],
         );
@@ -623,6 +626,8 @@ class _MobileSettingsPageState extends ConsumerState<MobileSettingsPage> {
               ),
             ),
           ),
+          const SizedBox(height: 20),
+          const _CampusScheduleSection(),
           const SizedBox(height: 20),
           const _CourseOverlaySection(),
         ];

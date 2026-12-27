@@ -67,6 +67,7 @@ abstract final class YjsTimetableParser {
           teacher: _value(row, const ['SKJS', 'JSXM', 'RKJS', 'TEACHER']),
           room: _value(row, const ['SKDD', 'JASMC', 'JAS', 'ROOM']),
           className: _value(row, const ['BJMC', 'CLASS_NAME']),
+          campus: _campusValue(row),
           day: day,
           startPeriod: start,
           endPeriod: end < start ? start : end,
@@ -327,6 +328,22 @@ abstract final class YjsTimetableParser {
     final raw = _value(row, keys);
     return int.tryParse(raw) ?? 0;
   }
+
+  static String _campusValue(Map<String, dynamic> row) {
+    final label = _value(row, const [
+      'XQMC',
+      'XXXQDM_DISPLAY',
+      'XQDM_DISPLAY',
+      'XXXQMC',
+      'CAMPUS',
+    ]);
+    if (label.isNotEmpty) return label;
+    return switch (_value(row, const ['XXXQDM', 'XQDM'])) {
+      '00' => '南湖校区',
+      '01' => '浑南校区',
+      _ => '',
+    };
+  }
 }
 
 abstract final class YjsxkTimetableParser {
@@ -373,6 +390,7 @@ abstract final class YjsxkTimetableParser {
           teacher: _string(row['JSXM']),
           room: _string(row['JASMC']),
           className: _string(row['BJMC']),
+          campus: YjsTimetableParser._campusValue(row),
           day: day,
           startPeriod: start,
           endPeriod: end < start ? start : end,

@@ -10,6 +10,7 @@ import '../../app/widgets/m3_surfaces.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/storage/account_scope.dart';
+import 'campus_schedule_resolver.dart';
 import 'course_note_store.dart';
 import 'course_override_store.dart';
 import 'timetable_models.dart';
@@ -772,6 +773,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   @override
   Widget build(BuildContext context) {
+    final activeCampus = ref.watch(activeCampusScheduleProvider);
+    PeriodTimes.setActiveCampus(activeCampus);
     final days = _orderedDaysFor(ref.watch(appSettingsProvider).weekStart);
     return LayoutBuilder(
       builder: (context, constraints) {
