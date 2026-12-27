@@ -187,7 +187,13 @@ void main() {
     Material todayMaterial() => tester.widget<Material>(
       find.ancestor(of: find.text('今天'), matching: find.byType(Material)).first,
     );
+    // 周日时今天可能不在初始显示页内，先点「今天」确保处于高亮态。
+    await tester.tap(find.text('今天'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     final highlighted = todayMaterial().color;
+    expect(highlighted, isNotNull);
 
     // 在日视图中切到别的日期（点周二的标签，若今天就是周二则点周三）。
     final otherDayLabel = DateTime.now().weekday == 2 ? '周三' : '周二';
