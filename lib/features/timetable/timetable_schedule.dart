@@ -82,9 +82,14 @@ class TimetableSchedule {
       _weekSessions.putIfAbsent(week, () => data.forWeek(week));
 
   /// 具体某一天 [date] 的课程（按这一天所属的逻辑周过滤 `weeks`）。
+  ///
+  /// 逻辑周用未截断的 [TimetableData.weekOfDate] 计算，再按 [TimetableData.weekLimit]
+  /// 兜底，保证浏览第 19/20 周时不会误匹配到被截断到第 18 周的课程。
   List<CourseSession> sessionsOnDate(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
-    final week = data.weekFor(day);
+    var week = TimetableData.weekOfDate(day, data.termStartDate);
+    if (week <= 0) week = data.currentWeek;
+    week = week.clamp(1, data.weekLimit);
     return _dateSessions.putIfAbsent(
       day,
       () => List.unmodifiable(data.forDay(day.weekday, week)),

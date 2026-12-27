@@ -24,7 +24,7 @@ class CourseEditorResult {
 /// 打开「新增 / 编辑课程」表单。
 ///
 /// - [editing] 非空表示编辑；为 null 表示新增（用 [presetDay]/[presetPeriod] 定位格子）。
-/// - [allWeeks] 可选周次全集（新增时通常是 1..totalWeeks；编辑官方时是官方已存在周）。
+/// - [allWeeks] 可选周次全集（新增/自建课程时通常是 1..weekLimit；编辑官方时是官方已存在周）。
 /// - [validate] 每次输入变化调用，返回冲突列表；有冲突时禁用保存。
 Future<CourseEditorResult?> showCourseEditor(
   BuildContext context, {
@@ -139,7 +139,7 @@ class _CourseEditorDialogState extends State<_CourseEditorDialog> {
     _start = editing?.startPeriod ?? widget.presetPeriod ?? 1;
     _end = editing?.endPeriod ?? widget.presetPeriod ?? 1;
     final presetWeek = widget.presetWeek ?? 1;
-    _targetWeek = presetWeek;
+    _targetWeek = presetWeek.clamp(1, widget.totalWeeks);
     if (editing == null) {
       _scope = 'all';
       _weeks = {presetWeek};

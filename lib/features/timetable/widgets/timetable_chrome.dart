@@ -96,6 +96,7 @@ class _ViewToggle extends StatelessWidget {
       onChanged: onChanged,
       height: 36,
       compact: dense,
+      animate: false,
     );
   }
 }
