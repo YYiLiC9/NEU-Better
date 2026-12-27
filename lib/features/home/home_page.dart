@@ -877,7 +877,11 @@ class _HomePageState extends ConsumerState<HomePage>
       final sinceLogin = DateTime.now().difference(widget.session.createdAt);
       final justLoggedIn =
           !sinceLogin.isNegative && sinceLogin < const Duration(minutes: 3);
-      if (cacheEmpty || justLoggedIn) {
+      // 旧版用周一反推第 1 周起点，周日会整体提前一周；周一缓存视为旧数据，
+      // 触发一次后台重同步以自愈，新结果固定为周日，不会反复触发。
+      final legacyMondayStart =
+          cached?.termStartDate?.weekday == DateTime.monday;
+      if (cacheEmpty || justLoggedIn || legacyMondayStart) {
         await _autoSyncTimetable();
       }
     } catch (error) {
