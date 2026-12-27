@@ -109,12 +109,28 @@ const _samplePage2Html = '''
 const _sampleSsoFormHtml = '''
 <html><body>
   <form action="SSOLogin.aspx">
+    <input type="hidden" name="__VIEWSTATE" value="LEAKED_VS" />
+    <input type="hidden" name="__EVENTVALIDATION" value="LEAKED_EV" />
     <input type="hidden" name="username" value="20260088" />
-    <input type="hidden" name="timestamp" value="1700000000" />
+    <input type="hidden" value="1700000000" name="timestamp" />
     <input type="hidden" name="auid" value="abc123" />
   </form>
 </body></html>
 ''';
+
+const _sampleSpanBaseInfoHtml = '''
+<html><body>
+  <span id="ContentPlaceHolder1_txtOddFare">128.50</span>
+  <span id="ContentPlaceHolder1_txtSpecialOddFare">8.00</span>
+  <span id="ContentPlaceHolder1_txtStatus">正常</span>
+</body></html>
+''';
+
+const _gbkSampleBytes = <int>[
+  0xB2, 0xCD, 0xB7, 0xD1, 0xD6, 0xA7, 0xB3, 0xF6, 0x20,
+  0xBB, 0xEB, 0xC4, 0xCF, 0xCA, 0xB3, 0xCC, 0xC3, 0x20,
+  0xD5, 0xFD, 0xB3, 0xA3,
+];
 
 void main() {
   group('EcardBillParser', () {
@@ -128,9 +144,33 @@ void main() {
       expect(overview.status, '正常');
       expect(overview.viaWebVpn, isTrue);
 
+      final spanOverview = EcardBillParser.parseAccountOverview(
+        _sampleSpanBaseInfoHtml,
+        viaWebVpn: false,
+      );
+      expect(spanOverview.balance, 128.50);
+      expect(spanOverview.subsidy, 8.00);
+      expect(spanOverview.status, '正常');
+
       final sso = EcardBillParser.extractSsoLoginForm(_sampleSsoFormHtml);
-      expect(sso?['username'], '20260088');
-      expect(sso?['auid'], 'abc123');
+      expect(sso, {
+        'username': '20260088',
+        'timestamp': '1700000000',
+        'auid': 'abc123',
+      });
+      expect(sso?.containsKey('__VIEWSTATE'), isFalse);
+
+      expect(
+        EcardBillParser.decodeHtmlBytes(
+          _gbkSampleBytes,
+          contentType: 'text/html; charset=gb2312',
+        ),
+        '餐费支出 浑南食堂 正常',
+      );
+      expect(
+        EcardBillParser.decodeHtmlBytes(_gbkSampleBytes),
+        '餐费支出 浑南食堂 正常',
+      );
 
       final p1 = EcardBillParser.parseBillTable(_samplePage1Html);
       expect(p1, hasLength(2));
@@ -147,24 +187,29 @@ void main() {
   });
 
   group('EcardBillClient', () {
-    test('falls back to WebVPN on direct timeout and merges paginated bills', () async {
-      final directDio = Dio(BaseOptions(responseType: ResponseType.plain))
-        ..httpClientAdapter = _FakeHttpAdapter((options) async {
-          throw DioException.connectionTimeout(
-            timeout: const Duration(seconds: 5),
-            requestOptions: options,
-          );
+    test('falls back to WebVPN on direct HTTP 500, keeps raw CAS service, strips VIEWSTATE on SSOLogin, follows 302, and merges bills', () async {
+      final directDio = Dio(
+        BaseOptions(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 600,
+        ),
+      )..httpClientAdapter = _FakeHttpAdapter((options) async {
+          return _html('Internal Server Error', status: 500);
         });
 
       final vpnPaths = <String>[];
+      var ssoPostBody = '';
+      var followedHomeAfterSso = false;
+      String? seenCardCasService;
       final vpnDio = Dio(
         BaseOptions(
-          responseType: ResponseType.plain,
+          responseType: ResponseType.bytes,
           followRedirects: false,
-          validateStatus: (status) => status != null && status < 500,
+          validateStatus: (status) => status != null && status < 600,
         ),
       )..httpClientAdapter = _FakeHttpAdapter((options) async {
-          vpnPaths.add(options.uri.toString());
+          vpnPaths.add('${options.method} ${options.uri}');
           if (options.uri.host == 'pass.neu.edu.cn') {
             final service = options.uri.queryParameters['service'] ?? '';
             if (service.contains('webvpn.neu.edu.cn/login')) {
@@ -179,22 +224,50 @@ void main() {
                 },
               );
             }
-            return _html(_sampleSsoFormHtml);
+            seenCardCasService = service;
+            return _html(
+              '',
+              status: 302,
+              headers: {
+                'location': [
+                  'http://ecard.neu.edu.cn/selflogin/login.aspx?ticket=ST-ecard',
+                ],
+              },
+            );
           }
           if (options.uri.host == 'webvpn.neu.edu.cn' &&
               options.uri.path == '/login') {
             return _html('<html>webvpn ok</html>');
           }
+          if (options.uri.path.endsWith('/selflogin/login.aspx')) {
+            return _html(_sampleSsoFormHtml);
+          }
           if (options.uri.path.endsWith('/SSOLogin.aspx')) {
-            return _html('<html>ok</html>');
+            ssoPostBody = options.data is Map
+                ? (options.data as Map).entries
+                      .map((e) => '${e.key}=${e.value}')
+                      .join('&')
+                : (options.data?.toString() ?? '');
+            return _html(
+              '',
+              status: 302,
+              headers: {
+                'location': ['User/Home.aspx'],
+              },
+            );
+          }
+          if (options.uri.path.endsWith('/User/Home.aspx')) {
+            followedHomeAfterSso = true;
+            return _html('<html>home ok</html>');
           }
           if (options.uri.path.endsWith('/baseinfo.aspx')) {
-            return _html(_sampleBaseInfoHtml);
+            return _html(_sampleSpanBaseInfoHtml);
           }
           if (options.uri.path.endsWith('/ConsumeInfo.aspx')) {
             if (options.method == 'GET') {
               return _html(
-                '<input type="hidden" name="__VIEWSTATE" value="VS0" />',
+                '<input type="hidden" name="__VIEWSTATE" value="VS0" />'
+                '<input type="submit" name="ctl00\$ContentPlaceHolder1\$btnSearch" value="查询账单" />',
               );
             }
             final body = options.data is Map
@@ -228,14 +301,84 @@ void main() {
         now: () => DateTime(2026, 12, 27, 12),
       );
       final result = await client.fetchMonth(year: 2026, month: 12);
+      expect(seenCardCasService, EcardBillClient.serviceCard);
+      expect(ssoPostBody, isNot(contains('__VIEWSTATE')));
+      expect(ssoPostBody, contains('username=20260088'));
+      expect(ssoPostBody, contains('timestamp=1700000000'));
+      expect(ssoPostBody, contains('auid=abc123'));
+      expect(followedHomeAfterSso, isTrue);
       expect(result.viaWebVpn, isTrue);
       expect(result.accountOverview?.balance, 128.50);
+      expect(result.accountOverview?.subsidy, 8.00);
       expect(result.bills, hasLength(3)); // 去重掉重复的 16.20
       expect(result.totalExpense, closeTo(19.70, 0.001));
       expect(result.totalIncome, closeTo(100.00, 0.001));
       expect(
-        vpnPaths.any((p) => p.startsWith('https://webvpn.neu.edu.cn/http/')),
+        vpnPaths.any((p) => p.contains('https://webvpn.neu.edu.cn/http/') && p.contains('ticket=ST-ecard')),
         isTrue,
+      );
+    });
+
+    test('wraps dual HTTP 500 failure in concise Chinese error without raw DioException', () async {
+      final failingDirect = Dio(
+        BaseOptions(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 600,
+        ),
+      )..httpClientAdapter = _FakeHttpAdapter((options) async {
+          return _html('boom', status: 500);
+        });
+      final failingVpn = Dio(
+        BaseOptions(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 600,
+        ),
+      )..httpClientAdapter = _FakeHttpAdapter((options) async {
+          if (options.uri.host == 'pass.neu.edu.cn') {
+            return _html(
+              '',
+              status: 302,
+              headers: {
+                'location': [
+                  'https://webvpn.neu.edu.cn/login?cas_login=true&ticket=ST-1',
+                ],
+                'set-cookie': ['wengine_vpn_ticket=abc; Path=/'],
+              },
+            );
+          }
+          if (options.uri.host == 'webvpn.neu.edu.cn' &&
+              options.uri.path == '/login') {
+            return _html('<html>webvpn ok</html>');
+          }
+          return _html('boom', status: 500);
+        });
+
+      final session = AuthSession(
+        studentId: '20260088',
+        displayName: '测试',
+        cookies: const {
+          'pass.neu.edu.cn': 'CASTGC=TGT-test',
+          'webvpn.neu.edu.cn': 'wengine_vpn_ticket=abc',
+        },
+        createdAt: DateTime.utc(2026, 12, 27),
+        source: 'cas',
+      );
+      final client = EcardBillClient(
+        session,
+        directDio: failingDirect,
+        vpnDio: failingVpn,
+        webVpnSession: NeuWebVpnSession(dio: failingVpn),
+        now: () => DateTime(2026, 12, 27, 12),
+      );
+      await expectLater(
+        () => client.fetchMonth(year: 2026, month: 12),
+        throwsA(
+          isA<EcardBillQueryException>()
+              .having((e) => e.message, 'message', contains('500'))
+              .having((e) => e.message, 'message', isNot(contains('DioException'))),
+        ),
       );
     });
   });

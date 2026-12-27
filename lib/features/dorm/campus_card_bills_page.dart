@@ -46,6 +46,7 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
   late int _month = _today.month;
 
   CampusCardMonthBills? _monthBills;
+  late CampusCardReading? _fallbackBalance = widget.initialBalance;
   bool _loading = false;
   String? _error;
   CampusCardBillCategory? _selectedCategory;
@@ -56,7 +57,18 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
   @override
   void initState() {
     super.initState();
+    _loadFallbackBalance();
     _loadMonth(refresh: true);
+  }
+
+  Future<void> _loadFallbackBalance() async {
+    if (widget.initialBalance != null || widget.billCache != null) return;
+    final auth = ref.read(authControllerProvider);
+    final session = auth is AuthAuthenticated ? auth.session : null;
+    if (session == null) return;
+    final cached = await CampusCardCache.instance.loadFor(session.studentId);
+    if (!mounted || cached == null || _fallbackBalance != null) return;
+    setState(() => _fallbackBalance = cached);
   }
 
   @override
@@ -325,7 +337,8 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
 
   Widget _buildSummaryCard() {
     final overview = _monthBills?.accountOverview;
-    final balance = overview?.balance ?? widget.initialBalance?.balance;
+    final fallback = _fallbackBalance;
+    final balance = overview?.balance ?? fallback?.balance;
     final subsidy = overview?.subsidy;
     final status = overview?.status;
     final totalExpense = _monthBills?.totalExpense ?? 0;
@@ -366,8 +379,8 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
                     Text(
                       balance != null
                           ? '¥ ${balance.toStringAsFixed(2)}'
-                          : (widget.initialBalance?.isMasked == true
-                                ? widget.initialBalance!.rawValue
+                          : (fallback?.isMasked == true
+                                ? fallback!.rawValue
                                 : '—'),
                       style: TextStyle(
                         fontSize: 22,

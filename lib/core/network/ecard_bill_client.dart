@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../auth/auth_session.dart';
 import '../auth/credential_store.dart';
 import '../models/campus_card_bill_models.dart';
+import 'mail_client.dart';
 import 'neu_cas_client.dart';
 import 'neu_service_session.dart';
 import 'neu_webvpn_client.dart';
@@ -78,10 +81,45 @@ abstract final class EcardBillParser {
     return null;
   }
 
-  /// 解析 `SSOLogin.aspx` 自动跳转表单字段（`username` / `timestamp` / `auid`）。
+  /// 将服务端字节流解码为 HTML 字符串（优先识别 GBK/GB2312/GB18030，否则 UTF-8 失败回退 GBK）。
+  static String decodeHtmlBytes(List<int> bytes, {String? contentType}) {
+    if (bytes.isEmpty) return '';
+    final ct = (contentType ?? '').toLowerCase();
+    if (ct.contains('gbk') || ct.contains('gb2312') || ct.contains('gb18030')) {
+      return decodeGbkBytes(bytes);
+    }
+    try {
+      return utf8.decode(bytes, allowMalformed: false);
+    } on FormatException {
+      return decodeGbkBytes(bytes);
+    }
+  }
+
+  /// 按 `id` 或 `name` 候选列表提取 `<input>` 的 `value`，或常见展示标签的文本内容。
+  static String? extractElementValue(String html, List<String> candidates) {
+    final inputValue = extractInputValue(html, candidates);
+    if (inputValue != null) return inputValue;
+
+    for (final candidate in candidates) {
+      final escaped = RegExp.escape(candidate);
+      final pattern = RegExp(
+        '<(span|td|label|div|p|font|strong|b)\\b[^>]*\\b(?:id|name)\\s*=\\s*'
+        '(?:"$escaped"|\'$escaped\'|$escaped(?=\\s|>))[^>]*>(.*?)</\\1>',
+        caseSensitive: false,
+        dotAll: true,
+      );
+      final match = pattern.firstMatch(html);
+      if (match != null) {
+        final text = _cleanText(match.group(2) ?? '');
+        if (text.isNotEmpty) return text;
+      }
+    }
+    return null;
+  }
+
+  /// 解析 `SSOLogin.aspx` 自动跳转表单字段（仅保留 `username` / `timestamp` / `auid`，避免泄漏 `__VIEWSTATE`）。
   static Map<String, String>? extractSsoLoginForm(String html) {
-    if (!html.contains('username') || !html.contains('auid')) return null;
-    final form = <String, String>{...extractHiddenFields(html)};
+    final form = <String, String>{};
     for (final key in const ['username', 'timestamp', 'auid']) {
       final value = extractInputValue(html, [key]);
       if (value != null && value.isNotEmpty) {
@@ -99,17 +137,17 @@ abstract final class EcardBillParser {
     String html, {
     required bool viaWebVpn,
   }) {
-    final oddText = extractInputValue(html, const [
+    final oddText = extractElementValue(html, const [
       'ContentPlaceHolder1_txtOddFare',
       r'ctl00$ContentPlaceHolder1$txtOddFare',
     ]);
-    final subsidyText = extractInputValue(html, const [
+    final subsidyText = extractElementValue(html, const [
       'ContentPlaceHolder1_txtSpecialOddFare',
       'ContentPlaceHolder1_txtSpecialOddfare',
       'ContentPlaceHolder1_txtSubsidy',
       r'ctl00$ContentPlaceHolder1$txtSpecialOddFare',
     ]);
-    final statusText = extractInputValue(html, const [
+    final statusText = extractElementValue(html, const [
       'ContentPlaceHolder1_txtStatus',
       r'ctl00$ContentPlaceHolder1$txtStatus',
     ]);
@@ -200,7 +238,10 @@ abstract final class EcardBillParser {
           r'''(?:'|&#39;|"|&quot;)\s*\)''',
       caseSensitive: false,
     );
-    return pattern.hasMatch(html);
+    if (pattern.hasMatch(html)) return true;
+    return html.contains("'$nextPage'") ||
+        html.contains('&#39;$nextPage&#39;') ||
+        html.contains('>$nextPage<');
   }
 
   /// 判断页面是否落回登录态丢失 / 统一认证登录页。
@@ -311,9 +352,9 @@ class EcardBillClient {
         connectTimeout: connectTimeout,
         receiveTimeout: const Duration(seconds: 20),
         sendTimeout: const Duration(seconds: 15),
-        responseType: ResponseType.plain,
+        responseType: ResponseType.bytes,
         followRedirects: false,
-        validateStatus: (status) => status != null && status < 500,
+        validateStatus: (status) => status != null && status < 600,
         headers: {
           'User-Agent': _browserUa,
           'Accept':
@@ -340,14 +381,9 @@ class EcardBillClient {
         month: month,
         viaWebVpn: false,
       );
-    } on EcardBillQueryException {
-      rethrow;
     } on SessionExpiredException {
       rethrow;
     } catch (error) {
-      if (!_shouldFallbackToWebVpn(error)) {
-        throw EcardBillQueryException('校园卡流水查询失败：$error');
-      }
       debugPrint('[ecard] direct failed, falling back to WebVPN: $error');
     }
 
@@ -362,22 +398,26 @@ class EcardBillClient {
     } on SessionExpiredException catch (error) {
       throw EcardBillQueryException(error.message);
     } catch (error) {
-      throw EcardBillQueryException('经 WebVPN 查询校园卡流水失败：$error');
+      debugPrint('[ecard] WebVPN failed: $error');
+      throw EcardBillQueryException(_friendlyErrorMessage(error));
     }
   }
 
-  bool _shouldFallbackToWebVpn(Object error) {
+  static String _friendlyErrorMessage(Object error) {
+    if (error is EcardBillQueryException) return error.message;
     if (error is DioException) {
+      final status = error.response?.statusCode;
       return switch (error.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.sendTimeout ||
-        DioExceptionType.receiveTimeout ||
-        DioExceptionType.connectionError ||
-        DioExceptionType.unknown => true,
-        _ => false,
+        DioExceptionType.receiveTimeout => '校园卡服务连接超时，请稍后重试',
+        DioExceptionType.badResponse =>
+          status != null ? '校园卡服务暂不可用（HTTP $status）' : '校园卡服务返回异常，请稍后重试',
+        DioExceptionType.connectionError => '无法连接校园卡服务，请检查网络',
+        _ => '校园卡流水查询失败，请稍后重试',
       };
     }
-    return false;
+    return '校园卡流水查询失败，请稍后重试';
   }
 
   Future<CampusCardMonthBills> _fetchMonthWithMode({
@@ -394,29 +434,30 @@ class EcardBillClient {
 
     await _establishEcardSso(dio: dio, jar: jar, viaWebVpn: viaWebVpn);
 
-    final baseResp = await _getWithRedirects(
+    final baseHtml = await _getWithRedirects(
       dio: dio,
       jar: jar,
       uri: resolveIntranetUri(baseInfoUrl, viaWebVpn: viaWebVpn),
       viaWebVpn: viaWebVpn,
     );
-    final baseHtml = baseResp.data ?? '';
     if (EcardBillParser.looksSessionLost(baseHtml)) {
-      throw const EcardBillQueryException('一卡通会话未建立，请重新登录或确认校园网连接');
+      throw const EcardBillQueryException('未能进入校园卡账户页，请检查校园网连接或重新登录');
     }
     final overview = EcardBillParser.parseAccountOverview(
       baseHtml,
       viaWebVpn: viaWebVpn,
     );
+    if (overview.balance == null) {
+      throw const EcardBillQueryException('未能进入校园卡账户页，请检查校园网连接或重新登录');
+    }
 
     final consumeUri = resolveIntranetUri(consumeInfoUrl, viaWebVpn: viaWebVpn);
-    final consumeResp = await _getWithRedirects(
+    final page0 = await _getWithRedirects(
       dio: dio,
       jar: jar,
       uri: consumeUri,
       viaWebVpn: viaWebVpn,
     );
-    final page0 = consumeResp.data ?? '';
     if (EcardBillParser.looksSessionLost(page0)) {
       throw const EcardBillQueryException('消费查询页面已过期，请稍后重试');
     }
@@ -431,12 +472,19 @@ class EcardBillClient {
         '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-'
         '${endDay.toString().padLeft(2, '0')}';
 
+    final searchButtonValue =
+        EcardBillParser.extractInputValue(page0, const [
+          r'ctl00$ContentPlaceHolder1$btnSearch',
+          'ContentPlaceHolder1_btnSearch',
+        ]) ??
+        '查  询';
+
     final initialForm = <String, String>{
       ...EcardBillParser.extractHiddenFields(page0),
       r'ctl00$ContentPlaceHolder1$rbtnType': '0',
       r'ctl00$ContentPlaceHolder1$txtStartDate': start,
       r'ctl00$ContentPlaceHolder1$txtEndDate': end,
-      r'ctl00$ContentPlaceHolder1$btnSearch': '查  询',
+      r'ctl00$ContentPlaceHolder1$btnSearch': searchButtonValue,
     };
 
     var html = await _postForm(
@@ -445,7 +493,11 @@ class EcardBillClient {
       uri: consumeUri,
       form: initialForm,
       referer: consumeUri.toString(),
+      viaWebVpn: viaWebVpn,
     );
+    if (EcardBillParser.looksSessionLost(html)) {
+      throw const EcardBillQueryException('消费查询页面已过期，请稍后重试');
+    }
 
     final collected = <CampusCardBill>[];
     final seen = <String>{};
@@ -473,10 +525,14 @@ class EcardBillClient {
         uri: consumeUri,
         form: pageForm,
         referer: consumeUri.toString(),
+        viaWebVpn: viaWebVpn,
       );
+      if (EcardBillParser.looksSessionLost(html)) break;
       final more = EcardBillParser.parseBillTable(html);
       if (more.isEmpty) break;
+      final prevCount = collected.length;
       append(more);
+      if (collected.length == prevCount) break;
       if (page == maxBillPages && EcardBillParser.hasNextPage(html, page + 1)) {
         truncated = true;
       }
@@ -499,34 +555,40 @@ class EcardBillClient {
     required Map<String, Map<String, String>> jar,
     required bool viaWebVpn,
   }) async {
-    final targetService = viaWebVpn
-        ? encryptUrlToWebVpn(serviceCard)
-        : serviceCard;
+    // CAS 必须接收原始 serviceCard URL；仅在拿到 ticket 重定向后再包装为 WebVPN URL。
     final entryUri = Uri.https('pass.neu.edu.cn', '/tpass/login', {
-      'service': targetService,
+      'service': serviceCard,
     });
 
-    Response<String> response = await _getWithRedirects(
-      dio: dio,
-      jar: jar,
-      uri: entryUri,
-      viaWebVpn: viaWebVpn,
-    );
-    var html = response.data ?? '';
+    var casResp = await _getSingleBytes(dio: dio, jar: jar, uri: entryUri);
+    var location = casResp.headers.value('location');
 
-    if (response.realUri.host == 'pass.neu.edu.cn' &&
-        EcardBillParser.looksSessionLost(html)) {
-      final refreshed = await _refreshCasJarWithCredentials(targetService);
+    if (location == null || !location.contains('ticket=')) {
+      final refreshed = await _refreshCasJarWithCredentials();
       for (final entry in refreshed.entries) {
         jar.putIfAbsent(entry.key, () => <String, String>{}).addAll(entry.value);
       }
-      response = await _getWithRedirects(
+      casResp = await _getSingleBytes(dio: dio, jar: jar, uri: entryUri);
+      location = casResp.headers.value('location');
+    }
+
+    String html;
+    String referer;
+    if (location != null && location.isNotEmpty && location.contains('ticket=')) {
+      var callbackUri = entryUri.resolve(location);
+      if (viaWebVpn && isIntranetUrl(callbackUri.toString())) {
+        callbackUri = Uri.parse(encryptUrlToWebVpn(callbackUri.toString()));
+      }
+      html = await _getWithRedirects(
         dio: dio,
         jar: jar,
-        uri: entryUri,
+        uri: callbackUri,
         viaWebVpn: viaWebVpn,
       );
-      html = response.data ?? '';
+      referer = callbackUri.toString();
+    } else {
+      html = _decodeResponse(casResp);
+      referer = casResp.realUri.toString();
     }
 
     final ssoForm = EcardBillParser.extractSsoLoginForm(html);
@@ -536,14 +598,13 @@ class EcardBillClient {
         jar: jar,
         uri: resolveIntranetUri(ssoLoginUrl, viaWebVpn: viaWebVpn),
         form: ssoForm,
-        referer: response.realUri.toString(),
+        referer: referer,
+        viaWebVpn: viaWebVpn,
       );
     }
   }
 
-  Future<Map<String, Map<String, String>>> _refreshCasJarWithCredentials(
-    String targetService,
-  ) async {
+  Future<Map<String, Map<String, String>>> _refreshCasJarWithCredentials() async {
     final saved = await _credentials.read();
     final password = saved?.password;
     final studentId = _session.studentId.trim();
@@ -556,12 +617,39 @@ class EcardBillClient {
     final cas = await NeuCasClient().login(
       username: saved.username,
       password: password,
-      service: targetService,
     );
     return NeuServiceSession.parseCookieJar(cas.cookies);
   }
 
-  Future<Response<String>> _getWithRedirects({
+  Future<Response<List<int>>> _getSingleBytes({
+    required Dio dio,
+    required Map<String, Map<String, String>> jar,
+    required Uri uri,
+  }) async {
+    final cookie = NeuServiceSession.cookieHeaderFor(jar, uri.host);
+    final response = await dio.getUri<List<int>>(
+      uri,
+      options: Options(
+        responseType: ResponseType.bytes,
+        followRedirects: false,
+        validateStatus: (status) => status != null && status < 600,
+        headers: {
+          if (cookie != null && cookie.isNotEmpty) 'Cookie': cookie,
+        },
+      ),
+    );
+    _captureCookies(jar, uri, response.headers);
+    final status = response.statusCode ?? 0;
+    if (status >= 500) {
+      throw EcardBillQueryException('校园卡服务暂不可用（HTTP $status）');
+    }
+    if (status >= 400) {
+      throw EcardBillQueryException('校园卡接口返回 HTTP $status');
+    }
+    return response;
+  }
+
+  Future<String> _getWithRedirects({
     required Dio dio,
     required Map<String, Map<String, String>> jar,
     required Uri uri,
@@ -569,16 +657,7 @@ class EcardBillClient {
   }) async {
     var current = uri;
     for (var hop = 0; hop < 12; hop++) {
-      final cookie = NeuServiceSession.cookieHeaderFor(jar, current.host);
-      final response = await dio.getUri<String>(
-        current,
-        options: Options(
-          headers: {
-            if (cookie != null && cookie.isNotEmpty) 'Cookie': cookie,
-          },
-        ),
-      );
-      _captureCookies(jar, current, response.headers);
+      final response = await _getSingleBytes(dio: dio, jar: jar, uri: current);
       final status = response.statusCode ?? 0;
       final location = response.headers.value('location');
       if (status >= 300 &&
@@ -592,7 +671,7 @@ class EcardBillClient {
         current = next;
         continue;
       }
-      return response;
+      return _decodeResponse(response);
     }
     throw const EcardBillQueryException('校园卡重定向次数过多');
   }
@@ -603,12 +682,16 @@ class EcardBillClient {
     required Uri uri,
     required Map<String, String> form,
     required String referer,
+    required bool viaWebVpn,
   }) async {
     final cookie = NeuServiceSession.cookieHeaderFor(jar, uri.host);
-    final response = await dio.postUri<String>(
+    final response = await dio.postUri<List<int>>(
       uri,
       data: form,
       options: Options(
+        responseType: ResponseType.bytes,
+        followRedirects: false,
+        validateStatus: (status) => status != null && status < 600,
         contentType: Headers.formUrlEncodedContentType,
         headers: {
           if (cookie != null && cookie.isNotEmpty) 'Cookie': cookie,
@@ -618,10 +701,38 @@ class EcardBillClient {
     );
     _captureCookies(jar, uri, response.headers);
     final status = response.statusCode ?? 0;
+    final location = response.headers.value('location');
+    if ((status == 301 ||
+            status == 302 ||
+            status == 303 ||
+            status == 307 ||
+            status == 308) &&
+        location != null &&
+        location.isNotEmpty) {
+      var next = uri.resolve(location);
+      if (viaWebVpn && isIntranetHost(next.host)) {
+        next = Uri.parse(encryptUrlToWebVpn(next.toString()));
+      }
+      return _getWithRedirects(
+        dio: dio,
+        jar: jar,
+        uri: next,
+        viaWebVpn: viaWebVpn,
+      );
+    }
+    if (status >= 500) {
+      throw EcardBillQueryException('校园卡服务暂不可用（HTTP $status）');
+    }
     if (status >= 400) {
       throw EcardBillQueryException('校园卡接口返回 HTTP $status');
     }
-    return response.data ?? '';
+    return _decodeResponse(response);
+  }
+
+  static String _decodeResponse(Response<List<int>> response) {
+    final bytes = response.data ?? const <int>[];
+    final contentType = response.headers.value(Headers.contentTypeHeader);
+    return EcardBillParser.decodeHtmlBytes(bytes, contentType: contentType);
   }
 
   static void _captureCookies(

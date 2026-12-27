@@ -81,7 +81,12 @@ class NeuServiceSession {
       try {
         response = await _dio.getUri<String>(
           uri,
-          options: Options(headers: _headerFor(jar, uri.host)),
+          options: Options(
+            responseType: ResponseType.plain,
+            followRedirects: false,
+            validateStatus: (status) => status != null && status < 400,
+            headers: _headerFor(jar, uri.host),
+          ),
         );
       } on DioException catch (error) {
         throw SessionExpiredException(
