@@ -13,6 +13,7 @@ import '../../app/widgets/miuix_widgets.dart';
 import '../../app/widgets/secondary_page_header.dart';
 import '../../app/widgets/secondary_page_title.dart';
 import '../../app/widgets/shared_axis_switcher.dart';
+import '../../app/widgets/windows_title_bar.dart';
 import '../../core/app_labels.dart';
 import '../../core/plugins/plugin_icon_resolver.dart';
 import '../../core/auth/auth_session.dart';
@@ -1205,6 +1206,13 @@ class _HomePageState extends ConsumerState<HomePage>
                       _buildStatusBar(context),
                     ],
                   )
+                : showWindowsTitleBar
+                ? Column(
+                    children: [
+                      const WindowsTitleBar(),
+                      Expanded(child: _buildMobile(context)),
+                    ],
+                  )
                 : _buildMobile(context),
           ),
           bottomNavigationBar: isWide ? null : _buildMobileNav(context),
@@ -1437,9 +1445,11 @@ class _HomePageState extends ConsumerState<HomePage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(22, 20, 10, 16),
-                child: SizedBox(height: 48, child: _Brand()),
+              const WindowDragArea(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(22, 18, 10, 14),
+                  child: SizedBox(height: 48, child: _Brand()),
+                ),
               ),
               const _SidebarCaption('校园'),
               _NavItem(
@@ -1520,38 +1530,48 @@ class _HomePageState extends ConsumerState<HomePage>
           ),
         ),
         Expanded(
-          child: _wrapTabFade(
-            Stack(
-              fit: StackFit.expand,
-              children: [
-                Offstage(
-                  offstage: _displayedPluginId != null,
-                  child: IndexedStack(
-                    key: const ValueKey('home-tab-stack'),
-                    index: !showEcode && _displayedTab > 1 ? 0 : _displayedTab,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showWindowsTitleBar) const WindowsTitleBar(),
+              Expanded(
+                child: _wrapTabFade(
+                  Stack(
+                    fit: StackFit.expand,
                     children: [
-                      _buildHomeTab(),
-                      _visitedTabs.contains(1)
-                          ? TimetablePage(
-                              visible:
-                                  _displayedTab == 1 &&
-                                  _displayedPluginId == null,
-                              account: widget.session.studentId,
-                            )
-                          : const SizedBox.shrink(),
-                      if (showEcode) ...[
-                        _visitedTabs.contains(2)
-                            ? _buildEcode()
-                            : const SizedBox.shrink(),
-                        const SizedBox.shrink(),
-                      ],
+                      Offstage(
+                        offstage: _displayedPluginId != null,
+                        child: IndexedStack(
+                          key: const ValueKey('home-tab-stack'),
+                          index: !showEcode && _displayedTab > 1
+                              ? 0
+                              : _displayedTab,
+                          children: [
+                            _buildHomeTab(),
+                            _visitedTabs.contains(1)
+                                ? TimetablePage(
+                                    visible:
+                                        _displayedTab == 1 &&
+                                        _displayedPluginId == null,
+                                    account: widget.session.studentId,
+                                  )
+                                : const SizedBox.shrink(),
+                            if (showEcode) ...[
+                              _visitedTabs.contains(2)
+                                  ? _buildEcode()
+                                  : const SizedBox.shrink(),
+                              const SizedBox.shrink(),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (_displayedPluginId case final pluginId?)
+                        _buildPluginContent(pluginId),
                     ],
                   ),
                 ),
-                if (_displayedPluginId case final pluginId?)
-                  _buildPluginContent(pluginId),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ],
@@ -1652,7 +1672,7 @@ class _HomePageState extends ConsumerState<HomePage>
       key: const PageStorageKey('home-overview-scroll'),
       padding: EdgeInsets.fromLTRB(
         isWide ? 48 : 18,
-        isWide ? 32 : 16,
+        isWide ? (showWindowsTitleBar ? 12 : 32) : 16,
         isWide ? 48 : 18,
         32,
       ),

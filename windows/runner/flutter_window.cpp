@@ -115,6 +115,7 @@ HRESULT PickFontFile(HWND owner, std::string& path) {
 }
 
 constexpr UINT kTrayCallbackMessage = WM_APP + 1;
+constexpr UINT kStartDragMessage = WM_APP + 2;
 constexpr UINT kTrayIconId = 1;
 
 // Tray right-click menu command identifiers.
@@ -389,6 +390,49 @@ bool FlutterWindow::OnCreate() {
           return;
         }
 
+        if (call.method_name() == "startDrag") {
+          result->Success();
+          PostMessage(GetHandle(), kStartDragMessage, 0, 0);
+          return;
+        }
+
+        if (call.method_name() == "minimize") {
+          ShowWindow(GetHandle(), SW_MINIMIZE);
+          result->Success();
+          return;
+        }
+
+        if (call.method_name() == "toggleMaximize") {
+          HWND hwnd = GetHandle();
+          ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+          NotifyMaximizedState(hwnd);
+          result->Success();
+          return;
+        }
+
+        if (call.method_name() == "close") {
+          PostMessage(GetHandle(), WM_CLOSE, 0, 0);
+          result->Success();
+          return;
+        }
+
+        if (call.method_name() == "isMaximized") {
+          result->Success(
+              flutter::EncodableValue(IsZoomed(GetHandle()) != FALSE));
+          return;
+        }
+
+        if (call.method_name() == "setDarkMode") {
+          const auto* is_dark = std::get_if<bool>(call.arguments());
+          if (is_dark == nullptr) {
+            result->Error("invalid_arguments", "setDarkMode expects a bool");
+            return;
+          }
+          SetDarkMode(*is_dark);
+          result->Success();
+          return;
+        }
+
         if (call.method_name() == "pickFontFile") {
           std::string path;
           const HRESULT status = PickFontFile(GetHandle(), path);
@@ -502,6 +546,19 @@ void FlutterWindow::ShowTrayMenu(HWND hwnd) {
   }
 }
 
+void FlutterWindow::NotifyMaximizedState(HWND hwnd) {
+  if (!window_channel_ || hwnd == nullptr) {
+    return;
+  }
+  const bool zoomed = IsZoomed(hwnd) != FALSE;
+  if (zoomed == last_maximized_) {
+    return;
+  }
+  last_maximized_ = zoomed;
+  window_channel_->InvokeMethod(
+      "onMaximizedChanged", std::make_unique<flutter::EncodableValue>(zoomed));
+}
+
 void FlutterWindow::QuitNow() {
   RemoveTrayIcon();
   ::TerminateProcess(::GetCurrentProcess(), 0);
@@ -554,6 +611,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       ShowTrayMenu(hwnd);
     }
     return 0;
+  }
+
+  if (message == kStartDragMessage) {
+    ReleaseCapture();
+    SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    HWND child = GetChildContent();
+    if (child != nullptr && IsWindow(child)) {
+      POINT pt{};
+      GetCursorPos(&pt);
+      ScreenToClient(child, &pt);
+      PostMessage(child, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+    }
+    return 0;
+  }
+
+  if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
+    NotifyMaximizedState(hwnd);
   }
 
   // Handle WM_CLOSE before handing it to Flutter/plugins: hiding to the tray

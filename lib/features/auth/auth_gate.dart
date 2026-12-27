@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/windows_title_bar.dart';
 import '../../core/settings/app_settings.dart';
 import '../home/home_page.dart';
 import 'auth_controller.dart';
@@ -54,25 +55,38 @@ class _LaunchScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final center = Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const _LaunchMark(),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppColors.campusBlue,
+            ),
+          ),
+        ],
+      ),
+    );
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const _LaunchMark(),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppColors.campusBlue,
-              ),
-            ),
-          ],
-        ),
-      ),
+      body: showWindowsTitleBar
+          ? Stack(
+              children: [
+                Positioned.fill(child: center),
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: WindowsTitleBar(),
+                ),
+              ],
+            )
+          : center,
     );
   }
 }

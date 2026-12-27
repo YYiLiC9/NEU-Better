@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_motion.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/windows_title_bar.dart';
 import '../../core/auth/credential_store.dart';
 import 'auth_controller.dart';
 
@@ -77,11 +78,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
     final insets = MediaQuery.paddingOf(context);
     final isWideViewport = MediaQuery.sizeOf(context).width >= 900;
-    final scaffold = Scaffold(
-      backgroundColor: AppColors.canvas,
-      body: DecoratedBox(
-        decoration: BoxDecoration(color: AppColors.canvas),
-        child: LayoutBuilder(
+    final bodyContent = DecoratedBox(
+      decoration: BoxDecoration(color: AppColors.canvas),
+      child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 900;
             if (wide) {
@@ -172,7 +171,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             );
           },
         ),
-      ),
+      );
+    final scaffold = Scaffold(
+      backgroundColor: AppColors.canvas,
+      body: showWindowsTitleBar
+          ? Stack(
+              children: [
+                Positioned.fill(child: bodyContent),
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: WindowsTitleBar(),
+                ),
+              ],
+            )
+          : bodyContent,
     );
     if (isWideViewport || AppColors.isDesktop) return scaffold;
     return AnnotatedRegion<SystemUiOverlayStyle>(
