@@ -60,7 +60,7 @@ abstract final class TimetableSyncService {
               currentWeek: data.currentWeek,
               termStartDate: data.termStartDate ?? previous.termStartDate,
               exams: previous.exams,
-            );
+            ).withExamWeeksCovered();
           }
         }
       }

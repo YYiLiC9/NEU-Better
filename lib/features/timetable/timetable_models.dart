@@ -350,6 +350,56 @@ class TimetableData {
     return day.subtract(Duration(days: date.weekday % 7));
   }
 
+  /// The unclamped teaching week [date] falls into, using the same logic as
+  /// [weekFor]. Returns 0 when [termStartDate] is unknown.
+  static int weekOfDate(DateTime date, DateTime? termStartDate) {
+    if (termStartDate == null) return 0;
+    final diff = sundayOf(date).difference(sundayOf(termStartDate)).inDays;
+    return diff ~/ 7 + 1;
+  }
+
+  /// Total weeks needed to cover both the course weeks and any exam dates.
+  ///
+  /// 课程周次可能只到 18 周，而考试排在第 19/20 周；把周次扩到考试所在周，
+  /// 才能翻到考试周并参与冲突检测。
+  static int effectiveTotalWeeks(
+    int baseTotalWeeks,
+    Iterable<ExamEntry> exams,
+    DateTime? termStartDate, {
+    int currentWeek = 0,
+  }) {
+    var total = baseTotalWeeks < 16 ? 16 : baseTotalWeeks;
+    if (termStartDate != null) {
+      for (final exam in exams) {
+        final week = weekOfDate(exam.date, termStartDate);
+        if (week > total) total = week;
+      }
+    }
+    if (currentWeek > total) total = currentWeek;
+    return total;
+  }
+
+  /// Returns a copy whose [totalWeeks] also covers exams and [currentWeek],
+  /// or `this` when the existing value is already sufficient.
+  TimetableData withExamWeeksCovered() {
+    final effective = effectiveTotalWeeks(
+      totalWeeks,
+      exams,
+      termStartDate,
+      currentWeek: currentWeek,
+    );
+    if (effective == totalWeeks) return this;
+    return TimetableData(
+      termName: termName,
+      totalWeeks: effective,
+      sessions: sessions,
+      isSample: isSample,
+      currentWeek: currentWeek,
+      termStartDate: termStartDate,
+      exams: exams,
+    );
+  }
+
   /// The teaching week [date] falls into, clamped to 1..totalWeeks.
   ///
   /// 固定按周日起算，与界面「每周起始日」的显示顺序无关。
@@ -416,7 +466,7 @@ class TimetableData {
   };
 
   factory TimetableData.fromJson(Map<String, dynamic> json) {
-    return TimetableData(
+    final data = TimetableData(
       termName: json['termName'] as String? ?? '研究生课程表',
       totalWeeks: (json['totalWeeks'] as num?)?.toInt() ?? 18,
       currentWeek: (json['currentWeek'] as num?)?.toInt() ?? 8,
@@ -433,6 +483,8 @@ class TimetableData {
           .map((value) => ExamEntry.fromJson(Map<String, dynamic>.from(value)))
           .toList(),
     );
+    // 旧缓存可能把 totalWeeks 停在课程周次（如 18），加载时按考试日期自动补足。
+    return data.withExamWeeksCovered();
   }
 
   static String _dateKey(DateTime date) =>

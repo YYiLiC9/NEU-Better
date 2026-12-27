@@ -767,7 +767,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
         currentWeek: imported.currentWeek,
         termStartDate: imported.termStartDate ?? _data.termStartDate,
         exams: _data.exams,
-      );
+      ).withExamWeeksCovered();
     }
     await const TimetableStore().save(imported, account: widget.account);
   }

@@ -155,6 +155,29 @@ void main() {
       expect(merged.sessions.length, official.sessions.length);
       expect(overlay.deleted.length, 1);
     });
+
+    test('official 18 周 + 第 20 周考试 + 学期起点 → 结果 20 周', () {
+      final officialWithExam = TimetableData(
+        termName: '测试学期',
+        totalWeeks: 18,
+        currentWeek: 1,
+        termStartDate: DateTime(2026, 8, 31),
+        sessions: official.sessions,
+        exams: [
+          ExamEntry(
+            id: 'exam-20',
+            name: '第20周考试',
+            date: DateTime(2027, 1, 11),
+            startTime: '08:30',
+            endTime: '10:00',
+          ),
+        ],
+      );
+      final merged = applyOverlay(officialWithExam, TimetableOverlay.empty);
+      expect(merged.totalWeeks, 20);
+      expect(merged.exams.single.id, 'exam-20');
+      expect(merged.termStartDate, DateTime(2026, 8, 31));
+    });
   });
 
   group('TimetableOverlay JSON 往返', () {
@@ -279,6 +302,46 @@ void main() {
         totalWeeks: 16,
       );
       expect(conflicts, isEmpty);
+    });
+
+    test('totalWeeks=20 时第 20 周考试与第 20 周候选课程冲突被检出', () {
+      final termStart = DateTime(2026, 8, 31); // 第 1 周周一
+      final exam = ExamEntry(
+        id: 'e20',
+        name: '第20周考试',
+        date: DateTime(2027, 1, 11), // 第 20 周周一
+        startTime: '08:30',
+        endTime: '10:00',
+      );
+      final candidate = _session(
+        id: 'c',
+        name: '候选',
+        day: 1,
+        start: 1,
+        end: 2,
+        weeks: {20},
+      );
+      final conflicts = findConflicts(
+        sessions: const [],
+        exams: [exam],
+        candidate: candidate,
+        totalWeeks: 20,
+        termStartDate: termStart,
+      );
+      expect(conflicts.length, 1);
+      expect(conflicts.single.isExam, isTrue);
+      expect(conflicts.single.otherName, '第20周考试');
+      expect(conflicts.single.weeks, {20});
+
+      // 总周次未覆盖时仍按 totalWeeks 过滤，不会误报。
+      final skipped = findConflicts(
+        sessions: const [],
+        exams: [exam],
+        candidate: candidate,
+        totalWeeks: 18,
+        termStartDate: termStart,
+      );
+      expect(skipped, isEmpty);
     });
   });
 
