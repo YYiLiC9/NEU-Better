@@ -33,6 +33,9 @@ enum FontSizePreference {
 /// 不随此设置改变。
 enum WeekStart { monday, sunday }
 
+/// 校区作息模式：自动识别（依据课表教室/寝室信息）/ 固定南湖 / 固定浑南。
+enum CampusScheduleMode { auto, nanhu, hunnan }
+
 /// 应用设置模型。所有字段都有安全的默认值，读取损坏的 JSON 时逐字段回退。
 @immutable
 class AppSettings {
@@ -52,6 +55,7 @@ class AppSettings {
     this.minimizeOnClose = true,
     this.showTrayIcon = true,
     this.weekStart = WeekStart.sunday,
+    this.campusScheduleMode = CampusScheduleMode.auto,
     this.timetableWeekView = true,
     this.autoUpdate = true,
     this.autoStart = false,
@@ -82,6 +86,7 @@ class AppSettings {
   final bool minimizeOnClose;
   final bool showTrayIcon;
   final WeekStart weekStart;
+  final CampusScheduleMode campusScheduleMode;
   final bool timetableWeekView;
 
   /// 是否自动检查并从 GitHub 更新。
@@ -113,6 +118,7 @@ class AppSettings {
     bool? minimizeOnClose,
     bool? showTrayIcon,
     WeekStart? weekStart,
+    CampusScheduleMode? campusScheduleMode,
     bool? timetableWeekView,
     bool? autoUpdate,
     bool? autoStart,
@@ -135,6 +141,7 @@ class AppSettings {
       minimizeOnClose: minimizeOnClose ?? this.minimizeOnClose,
       showTrayIcon: showTrayIcon ?? this.showTrayIcon,
       weekStart: weekStart ?? this.weekStart,
+      campusScheduleMode: campusScheduleMode ?? this.campusScheduleMode,
       timetableWeekView: timetableWeekView ?? this.timetableWeekView,
       autoUpdate: autoUpdate ?? this.autoUpdate,
       autoStart: autoStart ?? this.autoStart,
@@ -162,6 +169,7 @@ class AppSettings {
       'minimizeOnClose': minimizeOnClose,
       'showTrayIcon': showTrayIcon,
       'weekStart': weekStart.name,
+      'campusScheduleMode': campusScheduleMode.name,
       'timetableWeekView': timetableWeekView,
       'autoUpdate': autoUpdate,
       'autoStart': autoStart,
@@ -202,6 +210,7 @@ class AppSettings {
       ),
       showTrayIcon: _parseBool(json['showTrayIcon'], defaults.showTrayIcon),
       weekStart: _parseWeekStart(json['weekStart']),
+      campusScheduleMode: _parseCampusScheduleMode(json['campusScheduleMode']),
       timetableWeekView: _parseBool(
         json['timetableWeekView'],
         defaults.timetableWeekView,
@@ -240,6 +249,15 @@ class AppSettings {
       }
     }
     return WeekStart.sunday;
+  }
+
+  static CampusScheduleMode _parseCampusScheduleMode(Object? value) {
+    if (value is String) {
+      for (final mode in CampusScheduleMode.values) {
+        if (mode.name == value) return mode;
+      }
+    }
+    return CampusScheduleMode.auto;
   }
 
   static ThemePreference _parseThemePreference(Object? value) {
@@ -449,6 +467,7 @@ class AppSettingsController extends ChangeNotifier {
   bool get minimizeOnClose => _settings.minimizeOnClose;
   bool get showTrayIcon => _settings.showTrayIcon;
   WeekStart get weekStart => _settings.weekStart;
+  CampusScheduleMode get campusScheduleMode => _settings.campusScheduleMode;
   bool get timetableWeekView => _settings.timetableWeekView;
   bool get autoStart => _settings.autoStart;
   bool get autoUpdate => _settings.autoUpdate;
@@ -611,6 +630,12 @@ class AppSettingsController extends ChangeNotifier {
   void setWeekStart(WeekStart value) {
     if (_settings.weekStart == value) return;
     _settings = _settings.copyWith(weekStart: value);
+    _commit();
+  }
+
+  void setCampusScheduleMode(CampusScheduleMode value) {
+    if (_settings.campusScheduleMode == value) return;
+    _settings = _settings.copyWith(campusScheduleMode: value);
     _commit();
   }
 

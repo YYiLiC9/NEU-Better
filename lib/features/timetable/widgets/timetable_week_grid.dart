@@ -523,14 +523,12 @@ class _CourseCard extends StatelessWidget {
         final compact =
             constraints.maxHeight.isFinite && constraints.maxHeight < 54;
         final showRoom = session.room.trim().isNotEmpty;
-        final centered = dense || !AppColors.isDesktop;
-        final padLeft = dense ? 4.5 : 8.0;
-        final padRight = dense ? 4.5 : 6.0;
+        final padH = dense ? 4.5 : 6.0;
         final Widget cardContent = Container(
             padding: EdgeInsets.fromLTRB(
-              padLeft,
+              padH,
               compact ? 3 : 6,
-              padRight,
+              padH,
               compact ? 3 : 5,
             ),
             decoration: BoxDecoration(
@@ -549,15 +547,13 @@ class _CourseCard extends StatelessWidget {
                 final maxW = inner.maxWidth;
                 return FittedBox(
                   fit: BoxFit.scaleDown,
-                  // 移动端文字上下左右全部居中；桌面端保持顶部水平居中。
-                  alignment: centered ? Alignment.center : Alignment.topCenter,
+                  // 双端统一：文字上下左右全部居中。
+                  alignment: Alignment.center,
                   child: SizedBox(
                     width: maxW,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: centered
-                          ? CrossAxisAlignment.center
-                          : CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         // 课程名：字号最大且加粗、居中；超长自然换行、完整显示。
                         SizedBox(
@@ -581,9 +577,7 @@ class _CourseCard extends StatelessWidget {
                             width: maxW,
                             child: Text(
                               session.room,
-                              textAlign: centered
-                                  ? TextAlign.center
-                                  : TextAlign.start,
+                              textAlign: TextAlign.center,
                               softWrap: true,
                               overflow: TextOverflow.clip,
                               style: TextStyle(

@@ -252,6 +252,133 @@ class _WeekStartSelector extends StatelessWidget {
   }
 }
 
+/// 「校区作息时间」小节：自动识别（课表教室 / 寝室校区）或手动切换南湖 / 浑南。
+class _CampusScheduleSection extends ConsumerWidget {
+  const _CampusScheduleSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(
+      appSettingsProvider.select((settings) => settings.campusScheduleMode),
+    );
+    final controller = ref.read(appSettingsProvider.notifier);
+    final detected = ref.watch(detectedCampusScheduleProvider);
+    final activeCampus = ref.watch(activeCampusScheduleProvider);
+
+    final statusText = switch (mode) {
+      CampusScheduleMode.auto when detected.matched =>
+        '已自动识别为${detected.campus.label}（依据${detected.source} · 上午 ${PeriodTimes.startLabel(1, campus: detected.campus)} 起）',
+      CampusScheduleMode.auto =>
+        '暂未从课表识别到校区，默认浑南校区（上午 08:30 起），可手动切换',
+      CampusScheduleMode.nanhu || CampusScheduleMode.hunnan =>
+        '当前使用${activeCampus.label}作息（上午 ${PeriodTimes.startLabel(1, campus: activeCampus)} 起，下午 14:00 起，晚上 18:30 起）',
+    };
+
+    return _SettingsGroupCard(
+      title: '校区作息时间',
+      icon: Icons.schedule_outlined,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _CampusScheduleSelector(
+              value: mode,
+              onChanged: controller.setCampusScheduleMode,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              statusText,
+              style: TextStyle(color: AppColors.muted, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CampusScheduleSelector extends StatelessWidget {
+  const _CampusScheduleSelector({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final CampusScheduleMode value;
+  final ValueChanged<CampusScheduleMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const options = <(CampusScheduleMode, String, String)>[
+      (CampusScheduleMode.auto, '自动识别', '按课表识别'),
+      (CampusScheduleMode.nanhu, '南湖校区', '08:00 上课'),
+      (CampusScheduleMode.hunnan, '浑南校区', '08:30 上课'),
+    ];
+    final accent = AppColors.campusBlue;
+    return Row(
+      children: [
+        for (var index = 0; index < options.length; index++) ...[
+          if (index > 0) const SizedBox(width: 8),
+          Expanded(
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () => onChanged(options[index].$1),
+                child: AnimatedContainer(
+                  duration: AppMotion.short4,
+                  curve: AppMotion.emphasized,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: value == options[index].$1
+                        ? AppColors.blueWash
+                        : AppColors.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: value == options[index].$1
+                          ? accent
+                          : Colors.transparent,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        options[index].$2,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: value == options[index].$1
+                              ? AppColors.ink
+                              : AppColors.muted,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        options[index].$3,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.faint,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// 「课表修改」小节：显示本地覆盖层计数，并提供一键清除 / 清除孤立修改。
 class _CourseOverlaySection extends StatefulWidget {
   const _CourseOverlaySection();

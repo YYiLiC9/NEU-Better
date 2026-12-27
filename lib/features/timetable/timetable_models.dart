@@ -1,5 +1,16 @@
 import 'dart:collection';
 
+/// 校区作息：南湖校区上午 08:00 起，浑南校区上午 08:30 起；
+/// 下午与晚上两校区完全一致。
+enum CampusSchedule {
+  nanhu('南湖校区'),
+  hunnan('浑南校区');
+
+  const CampusSchedule(this.label);
+
+  final String label;
+}
+
 /// Teaching period clock matching the real graduate timetable grid.
 ///
 /// Periods last 45 minutes. The morning has a 20-minute break after period 2
@@ -10,10 +21,28 @@ abstract final class PeriodTimes {
   static const periodMinutes = 45;
   static const periodsPerDay = 12;
 
-  /// Wall-clock start of every period, in minutes since midnight:
+  /// 南湖校区（上午提前 30 分钟）：
+  /// 08:00, 08:55, 10:00, 10:55, 14:00, 14:55, 16:00, 16:55, 18:30,
+  /// 19:25, 20:20, 21:15.
+  static const List<int> _nanhuStarts = [
+    8 * 60,
+    8 * 60 + 55,
+    10 * 60,
+    10 * 60 + 55,
+    14 * 60,
+    14 * 60 + 55,
+    16 * 60,
+    16 * 60 + 55,
+    18 * 60 + 30,
+    19 * 60 + 25,
+    20 * 60 + 20,
+    21 * 60 + 15,
+  ];
+
+  /// 浑南校区：
   /// 08:30, 09:25, 10:30, 11:25, 14:00, 14:55, 16:00, 16:55, 18:30,
   /// 19:25, 20:20, 21:15.
-  static const List<int> _starts = [
+  static const List<int> _hunnanStarts = [
     8 * 60 + 30,
     9 * 60 + 25,
     10 * 60 + 30,
@@ -28,10 +57,25 @@ abstract final class PeriodTimes {
     21 * 60 + 15,
   ];
 
-  static int startMinutes(int period) =>
-      _starts[(period - 1).clamp(0, periodsPerDay - 1)];
+  static CampusSchedule _activeCampus = CampusSchedule.hunnan;
 
-  static int endMinutes(int period) => startMinutes(period) + periodMinutes;
+  static CampusSchedule get activeCampus => _activeCampus;
+
+  static void setActiveCampus(CampusSchedule campus) {
+    _activeCampus = campus;
+  }
+
+  static List<int> startsFor(CampusSchedule campus) =>
+      campus == CampusSchedule.nanhu ? _nanhuStarts : _hunnanStarts;
+
+  static int firstStartMinutesFor([CampusSchedule? campus]) =>
+      startMinutes(1, campus: campus);
+
+  static int startMinutes(int period, {CampusSchedule? campus}) =>
+      startsFor(campus ?? _activeCampus)[(period - 1).clamp(0, periodsPerDay - 1)];
+
+  static int endMinutes(int period, {CampusSchedule? campus}) =>
+      startMinutes(period, campus: campus) + periodMinutes;
 
   static String format(int minutes) {
     final normalized = ((minutes % 1440) + 1440) % 1440;
@@ -40,12 +84,19 @@ abstract final class PeriodTimes {
     return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
   }
 
-  static String startLabel(int period) => format(startMinutes(period));
+  static String startLabel(int period, {CampusSchedule? campus}) =>
+      format(startMinutes(period, campus: campus));
 
-  static String endLabel(int period) => format(endMinutes(period));
+  static String endLabel(int period, {CampusSchedule? campus}) =>
+      format(endMinutes(period, campus: campus));
 
-  static String rangeLabel(int startPeriod, int endPeriod) =>
-      '${startLabel(startPeriod)}–${endLabel(endPeriod)}';
+  static String rangeLabel(
+    int startPeriod,
+    int endPeriod, {
+    CampusSchedule? campus,
+  }) =>
+      '${startLabel(startPeriod, campus: campus)}–'
+      '${endLabel(endPeriod, campus: campus)}';
 
   /// Parses `HH:MM` (or `HHMM`) into minutes since midnight.
   static int? parseTime(String? raw) {
@@ -64,12 +115,13 @@ abstract final class PeriodTimes {
   /// 10:10 (end of period 2) and 10:30 (start of period 3) both land on 2.0.
   /// This keeps exam cards aligned with the real period grid even though the
   /// breaks are not proportional.
-  static double slotOffset(int minutes) {
-    if (minutes <= _starts.first) {
-      return (minutes - _starts.first) / periodMinutes;
+  static double slotOffset(int minutes, {CampusSchedule? campus}) {
+    final starts = startsFor(campus ?? _activeCampus);
+    if (minutes <= starts.first) {
+      return (minutes - starts.first) / periodMinutes;
     }
     for (var index = periodsPerDay - 1; index >= 0; index--) {
-      final start = _starts[index];
+      final start = starts[index];
       if (minutes < start) continue;
       final elapsed = minutes - start;
       if (elapsed >= periodMinutes) return (index + 1).toDouble();
@@ -173,6 +225,7 @@ class CourseSession {
     required this.startPeriod,
     required this.endPeriod,
     required this.weeks,
+    this.campus = '',
   });
 
   final String id;
@@ -180,6 +233,7 @@ class CourseSession {
   final String teacher;
   final String room;
   final String className;
+  final String campus;
 
   /// ISO weekday: 1 = Monday, 7 = Sunday.
   final int day;
@@ -196,6 +250,7 @@ class CourseSession {
     String? teacher,
     String? room,
     String? className,
+    String? campus,
     int? day,
     int? startPeriod,
     int? endPeriod,
@@ -207,6 +262,7 @@ class CourseSession {
       teacher: teacher ?? this.teacher,
       room: room ?? this.room,
       className: className ?? this.className,
+      campus: campus ?? this.campus,
       day: day ?? this.day,
       startPeriod: startPeriod ?? this.startPeriod,
       endPeriod: endPeriod ?? this.endPeriod,
@@ -220,6 +276,7 @@ class CourseSession {
     'teacher': teacher,
     'room': room,
     'className': className,
+    if (campus.isNotEmpty) 'campus': campus,
     'day': day,
     'startPeriod': startPeriod,
     'endPeriod': endPeriod,
@@ -233,6 +290,7 @@ class CourseSession {
       teacher: json['teacher'] as String? ?? '',
       room: json['room'] as String? ?? '',
       className: json['className'] as String? ?? '',
+      campus: json['campus'] as String? ?? '',
       day: (json['day'] as num?)?.toInt() ?? 1,
       startPeriod: (json['startPeriod'] as num?)?.toInt() ?? 1,
       endPeriod: (json['endPeriod'] as num?)?.toInt() ?? 1,

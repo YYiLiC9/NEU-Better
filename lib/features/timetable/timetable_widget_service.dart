@@ -22,18 +22,23 @@ class TimetableWidgetService {
   static Future<void> syncOfficial(
     TimetableData official, {
     String? account,
+    CampusSchedule? campus,
   }) async {
     if (!Platform.isAndroid) return;
     final key = AccountScope.scopedName('timetable', account: account);
     final overlay = await CourseOverrideStore(account: account).read();
     if (key == AccountScope.scopedName('timetable')) {
-      await sync(applyOverlay(official, overlay));
+      await sync(applyOverlay(official, overlay), campus: campus);
     }
   }
 
-  static Future<void> sync(TimetableData data) async {
+  static Future<void> sync(
+    TimetableData data, {
+    CampusSchedule? campus,
+  }) async {
     if (!Platform.isAndroid) return;
     try {
+      final resolvedCampus = campus ?? PeriodTimes.activeCampus;
       final schedule = TimetableSchedule(data);
       final week = schedule.nowWeek();
       final weekStart =
@@ -45,8 +50,14 @@ class TimetableWidgetService {
               'room': s.room,
               'teacher': s.teacher,
               'day': s.day,
-              'startTime': PeriodTimes.startLabel(s.startPeriod),
-              'endTime': PeriodTimes.endLabel(s.endPeriod),
+              'startTime': PeriodTimes.startLabel(
+                s.startPeriod,
+                campus: resolvedCampus,
+              ),
+              'endTime': PeriodTimes.endLabel(
+                s.endPeriod,
+                campus: resolvedCampus,
+              ),
               'weeks': (s.weeks.toList()..sort()),
             },
           )

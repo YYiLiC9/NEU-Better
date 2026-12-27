@@ -59,6 +59,8 @@ import '../grades/grades_feed.dart';
 import '../grades/grades_page.dart';
 import '../plugins/plugin_runtime_page.dart';
 import '../settings/settings_page.dart';
+import '../timetable/campus_schedule_resolver.dart';
+import '../timetable/timetable_models.dart';
 import '../timetable/timetable_page.dart';
 import '../timetable/timetable_store.dart';
 import '../timetable/timetable_sync.dart';
@@ -963,6 +965,10 @@ class _HomePageState extends ConsumerState<HomePage>
     if (!mounted) return;
     _statusPrefs.value = prefs;
     final reading = prefs.lastReading;
+    ref.read(dormCampusHintProvider.notifier).state = detectCampusFromDorm(
+      roomInfo: reading?.roomInfo,
+      roomCode: prefs.roomCode,
+    );
     unawaited(
       WindowsWindow.setTrayTooltip(
         reading == null ? 'NEU Better' : '寝室用电 ${reading.rawRemain}',
@@ -1119,6 +1125,23 @@ class _HomePageState extends ConsumerState<HomePage>
     final isWide = MediaQuery.sizeOf(context).width >= _wideLayoutMinWidth;
     // 主题切换时让 HomePage 及其 IndexedStack 子页面一起重建。
     ref.watch(appSettingsProvider.select((settings) => settings.isDarkNow));
+    final activeCampus = ref.watch(activeCampusScheduleProvider);
+    PeriodTimes.setActiveCampus(activeCampus);
+    ref.listen<CampusSchedule>(activeCampusScheduleProvider, (previous, next) {
+      PeriodTimes.setActiveCampus(next);
+      if (Platform.isAndroid && previous != null && previous != next) {
+        final data = ref.read(timetableDataProvider);
+        if (data != null) {
+          unawaited(
+            TimetableWidgetService.syncOfficial(
+              data,
+              account: widget.session.studentId,
+              campus: next,
+            ),
+          );
+        }
+      }
+    });
     ref.listen<AppSettingsController>(appSettingsProvider, (previous, next) {
       unawaited(
         WindowsWindow.setCloseBehavior(
@@ -2001,6 +2024,7 @@ class _HomePageState extends ConsumerState<HomePage>
     ref.read(timetableAccountProvider.notifier).state = null;
     ref.read(timetableDataProvider.notifier).state = null;
     ref.read(timetableOverlayProvider.notifier).state = null;
+    ref.read(dormCampusHintProvider.notifier).state = null;
     ref.invalidate(timetableViewProvider);
     _notifyPoller?.stop();
     _mailFeed.dispose();
