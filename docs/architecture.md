@@ -6,22 +6,31 @@
 
 ```text
 lib/
-  main.dart                 应用入口：ProviderScope；本地通知在首帧后初始化（仅 Windows）
+  main.dart                 应用入口：ProviderScope；Android 并行预热；Windows 字体/托盘通知初始化
   app/                      应用壳：主题、MaterialApp、页面分流入口
   core/                     跨 feature 的纯能力与协议模型
     auth/                   登录会话、凭据、身份模型、会话存储
     crypto/                 CAS 密码加密
     electricity/            电费领域模型（楼栋表、房间码、读数、偏好）
-    network/                CAS、身份解析、服务登录、电费/课表客户端
-    platform/               Windows 原生能力接口（窗口、托盘、任务栏标题）
+    models/                 校园卡流水、成绩与培养进度等领域模型
+    network/                CAS、身份解析、服务登录、WebVPN、电费/校园卡/课表/成绩/新闻/邮件等客户端
+    platform/               Windows / Android 原生能力接口（窗口、托盘、任务栏标题、校园 Wi-Fi）
+    plugins/                插件模型、注册表、摆放持久化、远程目录与原生 DSL 渲染
     settings/               本机设置模型与持久化
-    storage/                Windows DPAPI 文件原语
+    storage/                加密文件原语与按账号数据目录隔离
+    update/                 自动更新（GitHub Releases API、GitHubMirrorRegistry 动态镜像清单、断点续传）
   features/                 面向用户的功能模块
     auth/                   登录页、登录状态机
-    home/                   主界面外壳、导航、状态栏
-    timetable/              课表模型、解析、同步、周/日视图
-    dorm/                   寝室用电页与用电编排
-    settings/               设置弹窗
+    home/                   主界面外壳、导航、首页卡片与插件库
+    timetable/              课表模型、解析、同步、覆盖层、周/日视图与考试
+    dorm/                   余额中心（寝室用电、校园卡余额与消费流水、网费）
+    ecode/                  e码通
+    mail/                   邮件
+    notifications/          校园通知与待办
+    news/                   新闻插件（板块、列表、详情）
+    plugins/                校园网连接与插件运行时页面
+    grades/                 课程成绩与培养进度
+    settings/               设置
     landing/                启动过场
 ```
 
@@ -53,7 +62,14 @@ core/*      ✗→  features/*（core 不得反向依赖 UI feature）
 
 - CAS 登录、会话 cookie、按 service 换票统一由 `core/network/` 承担。
 - `NeuServiceSession` 只负责用已保存的 CAS 会话换取目标域 cookies，不持有页面状态。
-- 电费、课表、身份解析分别由独立 client 处理；请求失败时向外抛业务异常，页面只负责展示。
+- 电费、校园卡（余额与消费流水）、课表、成绩、新闻、邮件等分别由独立 client 处理；请求失败时向外抛业务异常，页面只负责展示。
+- 校外网络访问校内接口时，`NeuWebVpnSession` 负责按需建立 Wengine WebVPN 会话并编码内网地址，作为自动回退通道复用。
+
+## 更新与镜像
+
+- `lib/core/update/github_mirrors.dart` 的 `GitHubMirrorRegistry` 负责加载仓库根目录 `mirrors.json`（`apiProxies` / `downloadProxies` / `rawProxies`，仅 HTTPS，每组最多 12 条），默认 6 小时刷新并缓存到 `update_mirrors.json`；远端失败时使用内置默认镜像，最终回退 GitHub 直连。
+- `UpdateService` 负责检查正式版、多镜像竞速、下载源延迟探测与断点续传校验；`UpdateManager` 负责下载进度与安装编排。
+- 插件目录 `PluginService` 复用同一 `rawProxies` 镜像池，固定读取 master 分支 `plugins/index.json`。
 
 ## 持久化
 

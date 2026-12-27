@@ -16,11 +16,17 @@
 - Windows 构建若报 `WebView2Loader.dll 被占用`：`Stop-Process -Name NEUBetterPro` 后重建。
 - runner 的 C++ 源文件只能写纯 ASCII（MSVC 按 GBK 读，中文注释会 C4819 + /WX 失败）。
 
-## 插件目录（固定 master）
-- 插件目录固定读取 GitHub 仓库 `YYiLiC9/NEU-Better` 的 **master** 分支 `plugins/index.json`（失败走 `ghfast.top` / `gh-proxy.com` 镜像）。
+## 插件目录与镜像清单（固定 master）
+- 插件目录固定读取 GitHub 仓库 `YYiLiC9/NEU-Better` 的 **master** 分支 `plugins/index.json`，优先使用 `mirrors.json` 动态镜像池（`rawProxies`）竞速，失败回退 GitHub 直连。
+- 根目录 `mirrors.json` 定义 `apiProxies` / `downloadProxies` / `rawProxies` 三组 HTTPS 镜像前缀（每组最多 12 条）；`GitHubMirrorRegistry` 6 小时刷新并缓存为 `update_mirrors.json`，内置默认镜像与直连兜底。
 - 缓存为 `plugins_catalog.json`；拉取失败依次回退缓存 → 随包 `assets/plugins/index.json`。
-- 功能分支里的 `plugins/index.json` 改动**不会**自动生效，必须先合并进 master 并发版。
+- 功能分支里的 `plugins/index.json` 与 `mirrors.json` 改动**不会**自动生效，必须先合并进 master 并推送。
 - 插件清单 `enabled`：`0` 表示禁用/不上架/不可下载，缺省按 `1`。字段说明见 [plugins/README.md](plugins/README.md)。
+
+## 发布流程
+- 版本号在 `pubspec.yaml` 的 `version: X.Y.Z+构建号`，Android 构建号需递增；同时更新 `README.md` 当前版本。
+- 发布前必须 `analyze`、`test` 全绿，并构建 Windows / Android 发布包。
+- Tag 使用 `vX.Y.Z`，Release 附件命名与步骤见 [docs/updates.md](docs/updates.md)；发布后 `dev` 与 `master` 保持一致。
 
 ## 其它约定
 - 提交信息用中文、动词开头（如 `feat: ...`、`fix: ...`）。
