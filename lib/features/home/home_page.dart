@@ -76,6 +76,7 @@ import '../../core/update/update_service.dart';
 import 'widgets/campus_network_card.dart';
 import 'widgets/grades_card.dart';
 import 'widgets/home_card_surface.dart';
+import 'widgets/home_feed_card.dart';
 import 'widgets/news_card.dart';
 import 'widgets/plugin_card.dart';
 
@@ -1948,10 +1949,15 @@ class _HomePageState extends ConsumerState<HomePage>
       final unread = result.items
           .where((item) => !item.hasRead && !readIds.contains(item.id))
           .length;
-      _newsSummary.value = (
-        unread,
-        result.items.take(2).toList(growable: false),
-      );
+      final latest = result.items
+          .take(2)
+          .map(
+            (item) => readIds.contains(item.id)
+                ? item.copyWith(hasRead: true)
+                : item,
+          )
+          .toList(growable: false);
+      _newsSummary.value = (unread, latest);
     } catch (_) {
       // 静默失败：新闻卡显示「点开查看新闻」，不影响其它功能。
     }

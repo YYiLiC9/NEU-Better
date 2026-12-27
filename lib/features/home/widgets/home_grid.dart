@@ -919,12 +919,11 @@ class _MailCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _HomeFeedCard(
+    return HomeFeedCard(
       size: size,
       icon: Icons.mail_outline_rounded,
       title: '邮件',
-      unreadText: _unreadText,
-      unreadCount: unread,
+      badgeText: homeFeedBadgeText(size, unread, _unreadText),
       emptyText: '暂无邮件',
       onOpen: onOpen,
       items: [
@@ -962,12 +961,11 @@ class _NotifyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _HomeFeedCard(
+    return HomeFeedCard(
       size: size,
       icon: Icons.notifications_none_rounded,
       title: '通知',
-      unreadText: _unreadText,
-      unreadCount: unread,
+      badgeText: homeFeedBadgeText(size, unread, _unreadText),
       emptyText: '暂无通知',
       onOpen: onOpen,
       items: [
@@ -991,165 +989,6 @@ class _NotifyCard extends StatelessWidget {
     if (time == null) return '';
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
-  }
-}
-
-typedef _HomeFeedItem = ({String title, String meta, bool unread});
-
-class _HomeFeedCard extends StatelessWidget {
-  const _HomeFeedCard({
-    required this.size,
-    required this.icon,
-    required this.title,
-    required this.unreadText,
-    required this.unreadCount,
-    required this.emptyText,
-    required this.items,
-    required this.onOpen,
-  });
-
-  final HomeCardSize size;
-  final IconData icon;
-  final String title;
-  final String unreadText;
-  final int unreadCount;
-  final String emptyText;
-  final List<_HomeFeedItem> items;
-  final VoidCallback? onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = size == HomeCardSize.s1x1;
-    if (compact) {
-      return HomeCardSurface(
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: HomeCompactCardBody(icon: icon, title: title),
-        ),
-      );
-    }
-
-    return HomeCardSurface(
-      onTap: onOpen,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final pad = homeCardPadding(size, constraints.maxWidth);
-          final visible = items.take(2).toList(growable: false);
-          final compactBadge = unreadCount > 99 ? '99+' : '$unreadCount';
-          final badge = unreadCount > 0
-              ? (size == HomeCardSize.s2x2 ? compactBadge : unreadText)
-              : null;
-          return Padding(
-            padding: pad,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                HomeCardHeader(icon: icon, title: title, badgeText: badge),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: visible.isEmpty
-                      ? Center(
-                          child: Text(
-                            emptyText,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        )
-                      : visible.length == 1
-                      ? Align(
-                          alignment: Alignment.topLeft,
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: _FeedRow(item: visible.first),
-                          ),
-                        )
-                      : Column(
-                          children: [
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: _FeedRow(item: visible[0]),
-                              ),
-                            ),
-                            Divider(
-                              height: 0.6,
-                              thickness: 0.6,
-                              color: AppColors.lineSoft,
-                            ),
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: _FeedRow(item: visible[1]),
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _FeedRow extends StatelessWidget {
-  const _FeedRow({required this.item});
-
-  final _HomeFeedItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (item.unread)
-          Container(
-            width: 6,
-            height: 6,
-            margin: const EdgeInsets.only(top: 5.5, right: 7),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: scheme.primary,
-            ),
-          ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.3,
-                  fontWeight: FontWeight.w500,
-                  color: scheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                item.meta,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.25,
-                  color: AppColors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
   }
 }
 
