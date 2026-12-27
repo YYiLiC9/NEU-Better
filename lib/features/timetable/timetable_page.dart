@@ -431,13 +431,16 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
   }
 
-  /// 手机端头部「考试」入口按钮：有考试时高亮并显示场数角标。
+  /// 手机端头部「考试」入口按钮：有未考考试时高亮并显示未考场数角标。
   Widget _examEntryButton() {
-    final examCount = _allExams.length;
-    final hasExams = examCount > 0;
+    final now = DateTime.now();
+    final unfinishedCount = _allExams
+        .where((exam) => !isExamEnded(exam, now))
+        .length;
+    final hasUnfinished = unfinishedCount > 0;
     return M3Pressable(
       child: Material(
-        color: hasExams ? AppColors.blueWash : AppColors.surface,
+        color: hasUnfinished ? AppColors.blueWash : AppColors.surface,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -450,18 +453,18 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                 Icon(
                   Icons.event_note_outlined,
                   size: 16,
-                  color: hasExams ? AppColors.campusBlue : AppColors.muted,
+                  color: hasUnfinished ? AppColors.campusBlue : AppColors.muted,
                 ),
                 const SizedBox(width: 4),
                 Text(
                   '考试',
                   style: TextStyle(
-                    color: hasExams ? AppColors.campusBlue : AppColors.ink,
+                    color: hasUnfinished ? AppColors.campusBlue : AppColors.ink,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                if (hasExams) ...[
+                if (hasUnfinished) ...[
                   const SizedBox(width: 4),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -473,7 +476,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '$examCount',
+                      '$unfinishedCount',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 10,
