@@ -7,6 +7,7 @@ import 'package:pointycastle/export.dart';
 
 import '../auth/auth_session.dart';
 import '../auth/credential_store.dart';
+import '../storage/account_scope.dart';
 import 'neu_cas_client.dart';
 import 'neu_service_session.dart';
 
@@ -154,21 +155,69 @@ String _bytesToHex(Uint8List bytes) {
   return buffer.toString();
 }
 
+class _CachedWebVpnSession {
+  const _CachedWebVpnSession({
+    required this.jar,
+    required this.sessionCreatedAt,
+    required this.cachedAt,
+  });
+
+  final Map<String, Map<String, String>> jar;
+  final DateTime sessionCreatedAt;
+  final DateTime cachedAt;
+}
+
 /// 东北大学 WebVPN 统一认证会话管理器（供校园卡流水、空教室等校内接口复用）。
 class NeuWebVpnSession {
   NeuWebVpnSession({
     Dio? dio,
     CredentialStore? credentials,
+    DateTime Function()? now,
+    bool useCache = true,
   }) : _dio = dio, // ignore: prefer_initializing_formals
-       _credentials = credentials ?? const SecureCredentialStore();
+       _credentials = credentials ?? const SecureCredentialStore(),
+       _now = now ?? DateTime.now,
+       _useCache = useCache; // ignore: prefer_initializing_formals
+
+  static const Duration cacheTtl = Duration(minutes: 15);
+  static final Map<String, _CachedWebVpnSession> _cache =
+      <String, _CachedWebVpnSession>{};
 
   final Dio? _dio;
   final CredentialStore _credentials;
+  final DateTime Function() _now;
+  final bool _useCache;
+
+  /// 使指定账号（或全部账号）的内存 WebVPN 会话缓存失效。
+  static void invalidate([String? studentId]) {
+    if (studentId == null) {
+      _cache.clear();
+    } else {
+      _cache.remove(AccountScope.normalize(studentId));
+    }
+  }
+
+  /// 清空全部内存 WebVPN 会话缓存。
+  static void clearAll() => _cache.clear();
 
   /// 使用已登录会话建立 WebVPN Cookie jar（过期时自动尝试已保存凭据兜底）。
   Future<Map<String, Map<String, String>>> establish({
     required AuthSession session,
+    bool forceRefresh = false,
   }) async {
+    final key = AccountScope.normalize(session.studentId);
+    if (_useCache && !forceRefresh) {
+      final cached = _cache[key];
+      if (cached != null && cached.sessionCreatedAt == session.createdAt) {
+        final age = _now().difference(cached.cachedAt);
+        if (!age.isNegative && age < cacheTtl) {
+          debugPrint('[webvpn] session cache hit ($key)');
+          return _copyJar(cached.jar);
+        }
+        _cache.remove(key);
+      }
+    }
+
     try {
       final result = await NeuServiceSession(dio: _dio).establish(
         sessionCookies: session.cookies,
@@ -176,7 +225,10 @@ class NeuWebVpnSession {
         targetHost: webVpnHost,
       );
       final jar = NeuServiceSession.parseCookieJar(result.cookies);
-      if (_hasWebVpnCookie(jar)) return jar;
+      if (_hasWebVpnCookie(jar)) {
+        _storeCache(key, jar, session.createdAt);
+        return _copyJar(jar);
+      }
     } on SessionExpiredException catch (error) {
       debugPrint('[webvpn] sso establish failed: $error');
     }
@@ -200,8 +252,29 @@ class NeuWebVpnSession {
     if (!_hasWebVpnCookie(jar)) {
       throw const SessionExpiredException('WebVPN 登录未返回有效会话');
     }
-    return jar;
+    _storeCache(key, jar, session.createdAt);
+    return _copyJar(jar);
   }
+
+  void _storeCache(
+    String key,
+    Map<String, Map<String, String>> jar,
+    DateTime sessionCreatedAt,
+  ) {
+    if (!_useCache) return;
+    _cache[key] = _CachedWebVpnSession(
+      jar: _copyJar(jar),
+      sessionCreatedAt: sessionCreatedAt,
+      cachedAt: _now(),
+    );
+  }
+
+  static Map<String, Map<String, String>> _copyJar(
+    Map<String, Map<String, String>> jar,
+  ) => <String, Map<String, String>>{
+    for (final entry in jar.entries)
+      entry.key: Map<String, String>.from(entry.value),
+  };
 
   static bool _hasWebVpnCookie(Map<String, Map<String, String>> jar) {
     final header = NeuServiceSession.cookieHeaderFor(jar, webVpnHost);

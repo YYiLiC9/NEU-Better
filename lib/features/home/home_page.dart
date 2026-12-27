@@ -28,6 +28,7 @@ import '../dorm/dorm_page.dart';
 import '../dorm/electricity_alert.dart';
 import '../../core/electricity/electricity_models.dart';
 import '../../core/network/campus_card_client.dart';
+import '../../core/network/ecard_bill_client.dart';
 import '../../core/network/mail_client.dart';
 import '../../core/plugins/campus_network_plugin.dart';
 import '../../core/plugins/grades_plugin.dart';
@@ -2071,6 +2072,7 @@ class _HomePageState extends ConsumerState<HomePage>
     unawaited(
       CampusCardBillCache.instance.clearForAccount(widget.session.studentId),
     );
+    EcardBillClient.clearSessionCache(widget.session.studentId);
     unawaited(GradesCache.instance.clear(widget.session.studentId));
     await ref.read(authControllerProvider.notifier).logout();
   }

@@ -40,19 +40,39 @@ class CampusCardBillsPage extends ConsumerStatefulWidget {
 
 class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
   static const int _maxMonthsBack = 12;
+  static const Duration _currentMonthReuseWindow = Duration(seconds: 30);
 
-  late final DateTime _today = (widget.now ?? DateTime.now)();
+  DateTime _now() => (widget.now ?? DateTime.now)();
+  late final DateTime _today = _now();
   late int _year = _today.year;
   late int _month = _today.month;
 
   CampusCardMonthBills? _monthBills;
+  CampusCardAccountOverview? _latestOverview;
   late CampusCardReading? _fallbackBalance = widget.initialBalance;
   bool _loading = false;
+  bool _hasCompletedInitialFetch = false;
+  bool _disposed = false;
   String? _error;
   CampusCardBillCategory? _selectedCategory;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   int _loadEpoch = 0;
+
+  EcardBillClient? _client;
+  String? _clientStudentId;
+  final Map<String, Future<CampusCardMonthBills>> _inFlight =
+      <String, Future<CampusCardMonthBills>>{};
+
+  EcardBillClient _ensureClient(AuthSession session) {
+    if (_client != null && _clientStudentId == session.studentId) {
+      return _client!;
+    }
+    _client?.close();
+    _clientStudentId = session.studentId;
+    _client = widget.clientFactory?.call(session) ?? EcardBillClient(session);
+    return _client!;
+  }
 
   @override
   void initState() {
@@ -73,6 +93,9 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
 
   @override
   void dispose() {
+    _disposed = true;
+    _client?.close();
+    _client = null;
     _searchController.dispose();
     super.dispose();
   }
@@ -81,6 +104,9 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
 
   int get _monthsAgo =>
       (_today.year - _year) * 12 + (_today.month - _month);
+
+  static String _monthKey(String studentId, int year, int month) =>
+      '$studentId:$year-${month.toString().padLeft(2, '0')}';
 
   void _shiftMonth(int delta) {
     final next = DateTime(_year, _month + delta, 1);
@@ -93,10 +119,41 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
       _error = null;
       _monthBills = null;
     });
-    _loadMonth(refresh: true);
+    _loadMonth(refresh: true, forceNetwork: false);
   }
 
-  Future<void> _loadMonth({required bool refresh}) async {
+  Future<CampusCardMonthBills> _fetchOrJoin(
+    EcardBillClient client,
+    AuthSession session,
+    int year,
+    int month, {
+    required bool forceOverview,
+  }) {
+    final key = _monthKey(session.studentId, year, month);
+    final existing = _inFlight[key];
+    if (existing != null) return existing;
+    late final Future<CampusCardMonthBills> future;
+    future = () async {
+      try {
+        return await client.fetchMonth(
+          year: year,
+          month: month,
+          forceOverview: forceOverview,
+        );
+      } finally {
+        if (identical(_inFlight[key], future)) {
+          _inFlight.remove(key);
+        }
+      }
+    }();
+    _inFlight[key] = future;
+    return future;
+  }
+
+  Future<void> _loadMonth({
+    required bool refresh,
+    bool forceNetwork = false,
+  }) async {
     final auth = ref.read(authControllerProvider);
     final session = auth is AuthAuthenticated ? auth.session : null;
     if (session == null) {
@@ -113,31 +170,56 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
     final year = _year;
     final month = _month;
     final cache = widget.billCache ?? CampusCardBillCache.instance;
-    final cached = await cache.loadFor(
-      session.studentId,
-      year,
-      month,
-    );
+    final cached = await cache.loadFor(session.studentId, year, month);
     if (!mounted || epoch != _loadEpoch) return;
     if (cached != null) {
-      setState(() => _monthBills = cached);
+      setState(() {
+        _monthBills = cached;
+        _latestOverview ??= cached.accountOverview;
+      });
     }
 
     if (!refresh) return;
+
+    if (!forceNetwork && cached != null) {
+      if (CampusCardBillCache.isHistoricalMonthComplete(cached, _today)) {
+        setState(() {
+          _loading = false;
+          _error = null;
+        });
+        unawaited(_schedulePrefetchPrevious(session, year, month));
+        return;
+      }
+      final isCurrent = year == _today.year && month == _today.month;
+      if (isCurrent &&
+          _hasCompletedInitialFetch &&
+          _now().difference(cached.fetchedAt).abs() <
+              _currentMonthReuseWindow) {
+        setState(() {
+          _loading = false;
+          _error = null;
+        });
+        unawaited(_schedulePrefetchPrevious(session, year, month));
+        return;
+      }
+    }
+
     setState(() {
       _loading = true;
       _error = null;
     });
 
-    final client =
-        widget.clientFactory?.call(session) ?? EcardBillClient(session);
+    final client = _ensureClient(session);
     try {
-      final fresh = await client.fetchMonth(year: year, month: month);
-      if (!mounted || epoch != _loadEpoch) return;
-      final saved = await cache.save(
-        session.studentId,
-        fresh,
+      final fresh = await _fetchOrJoin(
+        client,
+        session,
+        year,
+        month,
+        forceOverview: forceNetwork || _latestOverview == null,
       );
+      if (_disposed || !mounted || epoch != _loadEpoch) return;
+      final saved = await cache.save(session.studentId, fresh);
       final overviewBalance = fresh.accountOverview?.balance;
       if (overviewBalance != null && widget.billCache == null) {
         unawaited(
@@ -156,10 +238,15 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
       if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _loading = false;
+        _hasCompletedInitialFetch = true;
+        if (fresh.accountOverview != null) {
+          _latestOverview = fresh.accountOverview;
+        }
         if (saved || _monthBills == null) {
           _monthBills = fresh;
         }
       });
+      unawaited(_schedulePrefetchPrevious(session, year, month));
     } on EcardBillQueryException catch (error) {
       if (!mounted || epoch != _loadEpoch) return;
       setState(() {
@@ -172,8 +259,53 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
         _loading = false;
         _error = '校园卡流水加载失败，请确认校园网连接后重试';
       });
-    } finally {
-      client.close();
+    }
+  }
+
+  Future<void> _schedulePrefetchPrevious(
+    AuthSession session,
+    int year,
+    int month,
+  ) async {
+    if (_disposed || !mounted) return;
+    final prev = DateTime(year, month - 1, 1);
+    final prevAgo = (_today.year - prev.year) * 12 + (_today.month - prev.month);
+    if (prevAgo < 0 || prevAgo > _maxMonthsBack) return;
+
+    final key = _monthKey(session.studentId, prev.year, prev.month);
+    if (_inFlight.containsKey(key)) return;
+
+    final cache = widget.billCache ?? CampusCardBillCache.instance;
+    final existing = await cache.loadFor(
+      session.studentId,
+      prev.year,
+      prev.month,
+    );
+    if (_disposed || !mounted) return;
+    if (existing != null &&
+        CampusCardBillCache.isHistoricalMonthComplete(existing, _today)) {
+      return;
+    }
+
+    final client = _ensureClient(session);
+    try {
+      final fresh = await _fetchOrJoin(
+        client,
+        session,
+        prev.year,
+        prev.month,
+        forceOverview: false,
+      );
+      if (fresh.year == prev.year && fresh.month == prev.month) {
+        await cache.save(session.studentId, fresh);
+        if (!_disposed && mounted && fresh.accountOverview != null) {
+          setState(() => _latestOverview = fresh.accountOverview);
+        }
+      }
+    } catch (error) {
+      debugPrint(
+        '[card_bills] prefetch ${prev.year}-${prev.month} skipped: $error',
+      );
     }
   }
 
@@ -197,7 +329,7 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
   Widget build(BuildContext context) {
     final refreshAction = IconButton(
       tooltip: '刷新账单',
-      onPressed: _loading ? null : () => _loadMonth(refresh: true),
+      onPressed: _loading ? null : () => _loadMonth(refresh: true, forceNetwork: true),
       icon: _loading
           ? const SizedBox(
               width: 16,
@@ -336,7 +468,7 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
   }
 
   Widget _buildSummaryCard() {
-    final overview = _monthBills?.accountOverview;
+    final overview = _monthBills?.accountOverview ?? _latestOverview;
     final fallback = _fallbackBalance;
     final balance = overview?.balance ?? fallback?.balance;
     final subsidy = overview?.subsidy;
@@ -689,7 +821,9 @@ class _CampusCardBillsPageState extends ConsumerState<CampusCardBillsPage> {
             ),
           ),
           TextButton(
-            onPressed: _loading ? null : () => _loadMonth(refresh: true),
+            onPressed: _loading
+                ? null
+                : () => _loadMonth(refresh: true, forceNetwork: true),
             style: TextButton.styleFrom(
               foregroundColor: fg,
               textStyle: const TextStyle(

@@ -100,6 +100,17 @@ class CampusCardBillCache {
     return true;
   }
 
+  /// 判断缓存的账单是否属于已结束且在月末后拉取完成的历史月份（可直接秒开免自动刷新）。
+  static bool isHistoricalMonthComplete(
+    CampusCardMonthBills cached,
+    DateTime today,
+  ) {
+    final nextMonthStart = DateTime(cached.year, cached.month + 1, 1);
+    final currentMonthStart = DateTime(today.year, today.month, 1);
+    return !nextMonthStart.isAfter(currentMonthStart) &&
+        !cached.fetchedAt.isBefore(nextMonthStart);
+  }
+
   CampusCardMonthBills? peek(String studentId, int year, int month) =>
       _memory[_key(studentId, year, month)];
 
