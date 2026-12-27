@@ -719,8 +719,12 @@ class TrainingProgressSection {
   final List<TrainingPlanCourse> unstartedPlanCourses;
   final bool outOfPlan;
 
+  /// 已覆盖学分（已通过 + 修读中待出分）。
+  double get coveredCredits => earnedCredits + pendingCredits;
+
+  /// 算上已修读课程后，该分类接下来还需选修的学分。
   double get remainingCredits =>
-      requiredCredits > earnedCredits ? requiredCredits - earnedCredits : 0;
+      requiredCredits > coveredCredits ? requiredCredits - coveredCredits : 0;
 
   bool get isMet => requiredCredits > 0 && earnedCredits >= requiredCredits;
 
@@ -762,8 +766,12 @@ class TrainingProgressSummary {
 
   bool get hasPlanTarget => hasPlan && requiredTotal > 0;
 
+  /// 方案内已覆盖学分（已获 + 修读中待出分）。
+  double get coveredInPlan => earnedInPlan + pendingInPlan;
+
+  /// 算上已修读课程后，方案内接下来还需选修的学分。
   double get remainingCredits =>
-      requiredTotal > earnedInPlan ? requiredTotal - earnedInPlan : 0;
+      requiredTotal > coveredInPlan ? requiredTotal - coveredInPlan : 0;
 
   double get earnedRatio =>
       requiredTotal > 0 ? (earnedInPlan / requiredTotal).clamp(0.0, 1.0) : 0;
@@ -772,13 +780,21 @@ class TrainingProgressSummary {
       ? ((earnedInPlan + pendingInPlan) / requiredTotal).clamp(0.0, 1.0)
       : 0;
 
+  /// 算上已修读课程后仍需继续选课补齐的分类。
   List<TrainingProgressSection> get deficitSections => [
     for (final s in sections)
       if (!s.outOfPlan && s.requiredCredits > 0 && s.remainingCredits > 0) s,
   ];
 
-  bool get isFullyCompleted =>
+  /// 总学分与各分类是否均已选满（含修读中）。
+  bool get isSelectionComplete =>
       hasPlanTarget && remainingCredits <= 0 && deficitSections.isEmpty;
+
+  /// 总学分与各分类是否均已真正通过并达标。
+  bool get isFullyCompleted =>
+      hasPlanTarget &&
+      earnedInPlan >= requiredTotal &&
+      sections.every((s) => s.outOfPlan || s.requiredCredits <= 0 || s.isMet);
 
   int get passedCourseCount =>
       sections.fold<int>(0, (sum, s) => sum + s.passedCourses.length);
