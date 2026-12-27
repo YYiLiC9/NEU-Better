@@ -366,11 +366,6 @@ extension _DormPowerCards on _DormPowerPageState {
                   ),
                 ),
               ),
-              TextButton.icon(
-                onPressed: _testNotification,
-                icon: const Icon(Icons.notifications_active_outlined, size: 14),
-                label: const Text('测试通知'),
-              ),
               TextButton(
                 onPressed: () => _rebuild(() => _editing = true),
                 child: const Text('修改房间'),
@@ -397,16 +392,16 @@ extension _DormPowerCards on _DormPowerPageState {
               const SizedBox(width: 6),
               Text('度', style: TextStyle(fontSize: 14, color: AppColors.muted)),
               const Spacer(),
-              TextButton.icon(
+              IconButton(
                 onPressed: _loading ? null : _refresh,
+                tooltip: '立即刷新',
                 icon: _loading
                     ? const SizedBox(
                         width: 13,
                         height: 13,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.refresh, size: 16),
-                label: const Text('立即刷新'),
+                    : const Icon(Icons.refresh),
               ),
             ],
           ),
