@@ -30,6 +30,7 @@ class ShuttleBusPage extends ConsumerStatefulWidget {
     this.now,
     this.openPayment,
     this.disclaimerDuration = const Duration(seconds: 10),
+    this.disclaimerPrefs,
   });
 
   final AuthSession session;
@@ -40,6 +41,7 @@ class ShuttleBusPage extends ConsumerStatefulWidget {
   final DateTime Function()? now;
   final Future<bool> Function(BuildContext context, String payUrl)? openPayment;
   final Duration disclaimerDuration;
+  final ShuttleBusDisclaimerPrefs? disclaimerPrefs;
 
   @override
   ConsumerState<ShuttleBusPage> createState() => _ShuttleBusPageState();
@@ -86,13 +88,20 @@ class _ShuttleBusPageState extends ConsumerState<ShuttleBusPage> {
   }
 
   Future<void> _showDisclaimerDialog() async {
-    if (!mounted) return;
-    await showDialog<void>(
+    final prefs = widget.disclaimerPrefs ?? ShuttleBusDisclaimerPrefs.instance;
+    final state = await prefs.loadFor(widget.session.studentId);
+    if (!mounted || !state.shouldShow) return;
+    final dontRemind = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ShuttleBusDisclaimerDialog(
         countdownSeconds: widget.disclaimerDuration.inSeconds,
+        allowDontRemind: state.allowDontRemind,
       ),
+    );
+    await prefs.recordAck(
+      widget.session.studentId,
+      dontRemind: state.allowDontRemind && dontRemind == true,
     );
   }
 
@@ -1082,9 +1091,13 @@ class _BookingTermsDialogState extends State<_BookingTermsDialog> {
 }
 
 class _ShuttleBusDisclaimerDialog extends StatefulWidget {
-  const _ShuttleBusDisclaimerDialog({required this.countdownSeconds});
+  const _ShuttleBusDisclaimerDialog({
+    required this.countdownSeconds,
+    this.allowDontRemind = false,
+  });
 
   final int countdownSeconds;
+  final bool allowDontRemind;
 
   @override
   State<_ShuttleBusDisclaimerDialog> createState() =>
@@ -1097,6 +1110,7 @@ class _ShuttleBusDisclaimerDialogState
   late int _remainingSeconds = widget.countdownSeconds > 0
       ? widget.countdownSeconds
       : 0;
+  bool _dontRemind = false;
 
   @override
   void initState() {
@@ -1181,12 +1195,43 @@ class _ShuttleBusDisclaimerDialogState
               if (locked) ...[
                 const SizedBox(height: 10),
                 Text(
-                  '请阅读免责声明，$_remainingSeconds 秒后可关闭',
+                  widget.allowDontRemind
+                      ? '请阅读免责声明，$_remainingSeconds 秒后可关闭或选择不再提醒'
+                      : '请阅读免责声明，$_remainingSeconds 秒后可关闭',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.campusBlue,
+                  ),
+                ),
+              ],
+              if (widget.allowDontRemind) ...[
+                const SizedBox(height: 6),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: locked
+                      ? null
+                      : () => setState(() => _dontRemind = !_dontRemind),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: _dontRemind,
+                        onChanged: locked
+                            ? null
+                            : (value) =>
+                                  setState(() => _dontRemind = value == true),
+                      ),
+                      Expanded(
+                        child: Text(
+                          '以后进入不再提醒',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: locked ? AppColors.faint : AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1197,7 +1242,9 @@ class _ShuttleBusDisclaimerDialogState
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: locked ? null : () => Navigator.of(context).pop(),
+              onPressed: locked
+                  ? null
+                  : () => Navigator.of(context).pop(_dontRemind),
               child: Text(locked ? '我已知晓（${_remainingSeconds}s）' : '我已知晓并同意'),
             ),
           ),

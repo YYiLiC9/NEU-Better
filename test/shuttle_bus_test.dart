@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -11,6 +12,7 @@ import 'package:neu_better_pro/core/models/shuttle_bus_models.dart';
 import 'package:neu_better_pro/core/network/shuttle_bus_client.dart';
 import 'package:neu_better_pro/core/plugins/plugin_service.dart';
 import 'package:neu_better_pro/core/plugins/shuttle_bus_plugin.dart';
+import 'package:neu_better_pro/core/storage/account_scope.dart';
 import 'package:neu_better_pro/features/home/home_card_layout.dart';
 import 'package:neu_better_pro/features/home/widgets/shuttle_bus_card.dart';
 import 'package:neu_better_pro/features/shuttle_bus/shuttle_bus_cache.dart';
@@ -405,62 +407,165 @@ void main() {
       }),
     );
 
-    testWidgets('ShuttleBusPage shows mandatory 10-second disclaimer on entry', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(412, 915);
-      addTearDown(tester.view.reset);
+    test('ShuttleBusDisclaimerPrefs persists ackCount and dismissedForever', () async {
+      final tmpDir = await Directory.systemTemp.createTemp('shuttle_disclaimer_');
+      AccountScope.setStorageRootForTest(tmpDir.path);
+      addTearDown(() async {
+        AccountScope.setStorageRootForTest(null);
+        if (await tmpDir.exists()) {
+          await tmpDir.delete(recursive: true);
+        }
+      });
 
-      AppColors.setDesktop(false);
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: ShuttleBusPage(
-              session: session,
-              cache: ShuttleBusCache(persistToDisk: false),
-              clientFactory: (s) =>
-                  _FakeShuttleBusClient(s, snapshot: sampleSnapshot),
-              now: () => DateTime(2026, 12, 28, 10, 0),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+      final prefs1 = ShuttleBusDisclaimerPrefs();
+      var state = await prefs1.loadFor('2600001');
+      expect(state.ackCount, 0);
+      expect(state.shouldShow, isTrue);
+      expect(state.allowDontRemind, isFalse);
 
-      // Immediately visible and locked at 10s.
-      expect(find.text('校车预约免责声明'), findsOneWidget);
-      final btnAtStart = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, '我已知晓（10s）'),
-      );
-      expect(btnAtStart.onPressed, isNull);
+      // Even if caller passes dontRemind=true on entries 1 & 2, it must be ignored.
+      state = await prefs1.recordAck('2600001', dontRemind: true);
+      expect(state.ackCount, 1);
+      expect(state.dismissedForever, isFalse);
+      expect(state.allowDontRemind, isFalse);
 
-      // Tapping the disabled button or barrier does not close the dialog.
-      await tester.tap(find.text('我已知晓（10s）'));
-      await tester.tapAt(const Offset(10, 10));
-      await tester.pump();
-      expect(find.text('校车预约免责声明'), findsOneWidget);
+      state = await prefs1.recordAck('2600001', dontRemind: true);
+      expect(state.ackCount, 2);
+      expect(state.dismissedForever, isFalse);
+      expect(state.allowDontRemind, isTrue);
 
-      // After 5 seconds, countdown updates to 5s and button remains disabled.
-      await tester.pump(const Duration(seconds: 5));
-      final btnAt5s = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, '我已知晓（5s）'),
-      );
-      expect(btnAt5s.onPressed, isNull);
+      // Clearing snapshot cache must not delete disclaimer preferences.
+      await ShuttleBusCache().clear('2600001');
 
-      // After the remaining 5 seconds, button becomes enabled and dismisses.
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      final btnReady = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, '我已知晓并同意'),
-      );
-      expect(btnReady.onPressed, isNotNull);
+      // Fresh instance reloads persisted count from disk and allows opt-out on 3rd ack.
+      final prefs2 = ShuttleBusDisclaimerPrefs();
+      state = await prefs2.loadFor('2600001');
+      expect(state.ackCount, 2);
+      expect(state.allowDontRemind, isTrue);
+      expect(state.shouldShow, isTrue);
 
-      await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
-      await tester.pumpAndSettle();
-      expect(find.text('校车预约免责声明'), findsNothing);
-      expect(tester.takeException(), isNull);
+      state = await prefs2.recordAck('2600001', dontRemind: true);
+      expect(state.ackCount, 3);
+      expect(state.dismissedForever, isTrue);
+      expect(state.shouldShow, isFalse);
+
+      // Separate fresh instance confirms dismissedForever persisted.
+      final prefs3 = ShuttleBusDisclaimerPrefs();
+      final reloaded = await prefs3.loadFor('2600001');
+      expect(reloaded.ackCount, 3);
+      expect(reloaded.dismissedForever, isTrue);
+      expect(reloaded.shouldShow, isFalse);
+
+      // Other account remains unaffected.
+      final other = await prefs3.loadFor('2600002');
+      expect(other.ackCount, 0);
+      expect(other.shouldShow, isTrue);
     });
+
+    testWidgets(
+      'ShuttleBusPage shows mandatory disclaimer twice and allows opt-out on 3rd entry',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+
+        AppColors.setDesktop(false);
+        final sharedPrefs = ShuttleBusDisclaimerPrefs(persistToDisk: false);
+
+        Future<void> pumpEntry(int index) async {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                home: ShuttleBusPage(
+                  key: ValueKey<String>('shuttle-entry-$index'),
+                  session: session,
+                  cache: ShuttleBusCache(persistToDisk: false),
+                  disclaimerPrefs: sharedPrefs,
+                  clientFactory: (s) =>
+                      _FakeShuttleBusClient(s, snapshot: sampleSnapshot),
+                  now: () => DateTime(2026, 12, 28, 10, 0),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // Entry 1: mandatory, no opt-out checkbox, locked for 10s.
+        await pumpEntry(1);
+        expect(find.text('校车预约免责声明'), findsOneWidget);
+        expect(find.text('以后进入不再提醒'), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, '我已知晓（10s）'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('我已知晓（10s）'));
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pump();
+        expect(find.text('校车预约免责声明'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 5));
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, '我已知晓（5s）'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
+        await tester.pumpAndSettle();
+        expect(find.text('校车预约免责声明'), findsNothing);
+
+        // Entry 2: still mandatory with no opt-out checkbox.
+        await pumpEntry(2);
+        expect(find.text('校车预约免责声明'), findsOneWidget);
+        expect(find.text('以后进入不再提醒'), findsNothing);
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
+        await tester.pumpAndSettle();
+        expect(find.text('校车预约免责声明'), findsNothing);
+
+        // Entry 3: checkbox shown but disabled until 10s elapses.
+        await pumpEntry(3);
+        expect(find.text('校车预约免责声明'), findsOneWidget);
+        expect(find.text('以后进入不再提醒'), findsOneWidget);
+        final checkboxBefore = tester.widget<Checkbox>(find.byType(Checkbox));
+        expect(checkboxBefore.onChanged, isNull);
+        expect(checkboxBefore.value, isFalse);
+
+        // Tapping before 10s does not toggle checkbox.
+        await tester.tap(find.text('以后进入不再提醒'));
+        await tester.pump();
+        expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+
+        // After 10s, checkbox and confirm button unlock.
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+        final checkboxAfter = tester.widget<Checkbox>(find.byType(Checkbox));
+        expect(checkboxAfter.onChanged, isNotNull);
+
+        await tester.tap(find.text('以后进入不再提醒'));
+        await tester.pump();
+        expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+
+        await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
+        await tester.pumpAndSettle();
+        expect(find.text('校车预约免责声明'), findsNothing);
+
+        // Entry 4: dismissed forever, dialog no longer appears.
+        await pumpEntry(4);
+        expect(find.text('校车预约免责声明'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('ShuttleBusPage terms gating, payment launch, and e码通 visibility', (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -478,6 +583,7 @@ void main() {
             home: ShuttleBusPage(
               session: session,
               cache: ShuttleBusCache(persistToDisk: false),
+              disclaimerPrefs: ShuttleBusDisclaimerPrefs(persistToDisk: false),
               clientFactory: (s) =>
                   _FakeShuttleBusClient(s, snapshot: sampleSnapshot),
               onOpenEcode: () => ecodeTapped = true,
