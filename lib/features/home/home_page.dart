@@ -32,8 +32,11 @@ import '../../core/network/ecard_bill_client.dart';
 import '../../core/network/mail_client.dart';
 import '../../core/plugins/campus_network_plugin.dart';
 import '../../core/plugins/grades_plugin.dart';
+import '../../core/plugins/shuttle_bus_plugin.dart';
 import '../../core/models/grade_models.dart';
+import '../../core/models/shuttle_bus_models.dart';
 import '../../core/network/neu_service_session.dart';
+import '../../core/network/shuttle_bus_client.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/plugins/plugin_placement_store.dart';
 import '../../core/plugins/plugin_service.dart';
@@ -61,6 +64,8 @@ import '../news/news_store.dart';
 import '../grades/grades_cache.dart';
 import '../grades/grades_feed.dart';
 import '../grades/grades_page.dart';
+import '../shuttle_bus/shuttle_bus_cache.dart';
+import '../shuttle_bus/shuttle_bus_page.dart';
 import '../plugins/plugin_runtime_page.dart';
 import '../settings/settings_page.dart';
 import '../timetable/campus_schedule_resolver.dart';
@@ -80,6 +85,7 @@ import 'widgets/home_card_surface.dart';
 import 'widgets/home_feed_card.dart';
 import 'widgets/news_card.dart';
 import 'widgets/plugin_card.dart';
+import 'widgets/shuttle_bus_card.dart';
 
 part 'widgets/home_card_gallery.dart';
 part 'widgets/home_chrome.dart';
@@ -101,6 +107,7 @@ enum _HomeSection {
   network,
   news,
   grades,
+  shuttleBus,
   library,
 }
 
@@ -215,6 +222,10 @@ class _HomePageState extends ConsumerState<HomePage>
   bool _gradesLoading = false;
   late final GradesFeed _gradesFeed;
 
+  /// 首页「校车」卡片展示用（按账号缓存秒开，仅在插件启用时拉取）。
+  final _shuttleBusSummary = ValueNotifier<ShuttleBusSnapshot?>(null);
+  bool _shuttleBusLoading = false;
+
   final _visitedTabs = <int>{0};
 
   /// 一级标签「淡入淡出」转场（Material 3 Fade Through）：旧页淡出→换页→新页
@@ -247,6 +258,7 @@ class _HomePageState extends ConsumerState<HomePage>
       isCurrent: _isSessionActive,
     );
     gradesCacheChanged.addListener(_syncGradesFromCache);
+    shuttleBusCacheChanged.addListener(_syncShuttleBusFromCache);
     WidgetsBinding.instance.addObserver(this);
     // 预热邮件本地缓存：首页卡片与邮件页可先用上次结果秒开。
     final account = widget.session.studentId;
@@ -280,6 +292,13 @@ class _HomePageState extends ConsumerState<HomePage>
       GradesCache.instance.loadFor(account).then((snapshot) {
         if (_isSessionActive() && snapshot != null) {
           _gradesSummary.value = snapshot;
+        }
+      }),
+    );
+    unawaited(
+      ShuttleBusCache.instance.loadFor(account).then((snapshot) {
+        if (_isSessionActive() && snapshot != null) {
+          _shuttleBusSummary.value = snapshot;
         }
       }),
     );
@@ -327,6 +346,9 @@ class _HomePageState extends ConsumerState<HomePage>
           }
           if (_homeCards.any((card) => card.id == gradesPluginId)) {
             unawaited(_loadGradesSummary());
+          }
+          if (_homeCards.any((card) => card.id == shuttleBusPluginId)) {
+            unawaited(_loadShuttleBusSummary());
           }
         }),
       );
@@ -591,6 +613,11 @@ class _HomePageState extends ConsumerState<HomePage>
         _gradesSummary.value = null;
         unawaited(GradesCache.instance.clear(widget.session.studentId));
       }
+      if (id == shuttleBusPluginId) {
+        _shuttleBusSummary.value = null;
+        ShuttleBusClient.clearSessionCache(widget.session.studentId);
+        unawaited(ShuttleBusCache.instance.clear(widget.session.studentId));
+      }
       ref.read(appSettingsProvider.notifier).removeNotifySource('plugin:$id');
       await _saveHomeLayout();
     } catch (error) {
@@ -609,6 +636,9 @@ class _HomePageState extends ConsumerState<HomePage>
         return;
       case gradesPluginId:
         _showHomeSection(_HomeSection.grades);
+        return;
+      case shuttleBusPluginId:
+        _showHomeSection(_HomeSection.shuttleBus);
         return;
       case 'library':
         _showHomeSection(_HomeSection.library, plugin: manifest);
@@ -649,6 +679,7 @@ class _HomePageState extends ConsumerState<HomePage>
     });
     unawaited(_saveHomeLayout());
     if (id == gradesPluginId) unawaited(_loadGradesSummary());
+    if (id == shuttleBusPluginId) unawaited(_loadShuttleBusSummary());
   }
 
   void _deleteCard(String id) {
@@ -765,6 +796,17 @@ class _HomePageState extends ConsumerState<HomePage>
           feed: _gradesFeed,
           onBack: _returnFromSidebarPlugin,
         );
+      case shuttleBusPluginId:
+        return ShuttleBusPage(
+          session: widget.session,
+          onBack: _returnFromSidebarPlugin,
+          onOpenEcode: (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              ? () {
+                  _returnFromSidebarPlugin();
+                  _selectTab(2);
+                }
+              : null,
+        );
       case 'news':
         return NewsPage(onBack: _returnFromSidebarPlugin);
     }
@@ -846,6 +888,9 @@ class _HomePageState extends ConsumerState<HomePage>
     if (id == gradesPluginId && !appearance.none) {
       unawaited(_loadGradesSummary());
     }
+    if (id == shuttleBusPluginId && !appearance.none) {
+      unawaited(_loadShuttleBusSummary());
+    }
     await _saveHomeLayout();
   }
 
@@ -908,6 +953,7 @@ class _HomePageState extends ConsumerState<HomePage>
     dormPrefsChanged.removeListener(_loadStatus);
     campusCardBalanceChanged.removeListener(_syncCampusCardFromCache);
     gradesCacheChanged.removeListener(_syncGradesFromCache);
+    shuttleBusCacheChanged.removeListener(_syncShuttleBusFromCache);
     _notifyPoller?.stop();
     _mailPoller?.stop();
     _mailFeed.dispose();
@@ -920,6 +966,7 @@ class _HomePageState extends ConsumerState<HomePage>
     _notifySummary.dispose();
     _newsSummary.dispose();
     _gradesSummary.dispose();
+    _shuttleBusSummary.dispose();
     _tabFade.dispose();
     super.dispose();
   }
@@ -1637,6 +1684,16 @@ class _HomePageState extends ConsumerState<HomePage>
         feed: _gradesFeed,
         onBack: _returnHome,
       ),
+      _HomeSection.shuttleBus => ShuttleBusPage(
+        session: widget.session,
+        onBack: _returnHome,
+        onOpenEcode: (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ? () {
+                _returnHome();
+                _selectTab(2);
+              }
+            : null,
+      ),
       _HomeSection.library => PluginRuntimePage(
         manifest: plugin!,
         session: widget.session,
@@ -1829,6 +1886,23 @@ class _HomePageState extends ConsumerState<HomePage>
             ),
           );
         }
+        if (id == shuttleBusPluginId) {
+          final activeCampus = ref.watch(activeCampusScheduleProvider);
+          final defaultDirection = activeCampus == CampusSchedule.nanhu
+              ? ShuttleBusDirection.nanhuToHunnan
+              : ShuttleBusDirection.hunnanToNanhu;
+          return ValueListenableBuilder<ShuttleBusSnapshot?>(
+            valueListenable: _shuttleBusSummary,
+            builder: (context, snapshot, _) => ShuttleBusCard(
+              size: size,
+              defaultDirection: defaultDirection,
+              snapshot: snapshot,
+              loading: _shuttleBusLoading && snapshot == null,
+              onOpen: () =>
+                  _openCardFeature(plugin.id, () => _openPlugin(plugin)),
+            ),
+          );
+        }
         return PluginCard(
           size: size,
           manifest: plugin,
@@ -1864,6 +1938,31 @@ class _HomePageState extends ConsumerState<HomePage>
       // 保留本地缓存结果，不影响首页其它卡片。
     } finally {
       _gradesLoading = false;
+    }
+  }
+
+  void _syncShuttleBusFromCache() {
+    if (!_isSessionActive()) return;
+    final latest = ShuttleBusCache.instance.snapshotFor(
+      widget.session.studentId,
+    );
+    if (latest != null) _shuttleBusSummary.value = latest;
+  }
+
+  Future<void> _loadShuttleBusSummary() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    if (_shuttleBusLoading || !_isSessionActive()) return;
+    _shuttleBusLoading = true;
+    final client = ShuttleBusClient(widget.session);
+    try {
+      final snapshot = await client.fetchSnapshot();
+      await ShuttleBusCache.instance.save(widget.session.studentId, snapshot);
+      if (_isSessionActive()) _shuttleBusSummary.value = snapshot;
+    } catch (_) {
+      // 保留本地缓存与常规发车倒计时，不影响首页其它卡片。
+    } finally {
+      client.close();
+      _shuttleBusLoading = false;
     }
   }
 
@@ -2074,6 +2173,8 @@ class _HomePageState extends ConsumerState<HomePage>
     );
     EcardBillClient.clearSessionCache(widget.session.studentId);
     unawaited(GradesCache.instance.clear(widget.session.studentId));
+    ShuttleBusClient.clearSessionCache(widget.session.studentId);
+    unawaited(ShuttleBusCache.instance.clear(widget.session.studentId));
     await ref.read(authControllerProvider.notifier).logout();
   }
 }
