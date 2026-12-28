@@ -85,6 +85,15 @@ class MainActivity : FlutterActivity() {
         campusWifi?.onPermissionResult(requestCode)
     }
 
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (::notificationBridge.isInitialized) {
+            notificationBridge.handleActivityResult(requestCode, resultCode)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
