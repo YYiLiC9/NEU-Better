@@ -405,6 +405,63 @@ void main() {
       }),
     );
 
+    testWidgets('ShuttleBusPage shows mandatory 10-second disclaimer on entry', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+
+      AppColors.setDesktop(false);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: ShuttleBusPage(
+              session: session,
+              cache: ShuttleBusCache(persistToDisk: false),
+              clientFactory: (s) =>
+                  _FakeShuttleBusClient(s, snapshot: sampleSnapshot),
+              now: () => DateTime(2026, 12, 28, 10, 0),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Immediately visible and locked at 10s.
+      expect(find.text('校车预约免责声明'), findsOneWidget);
+      final btnAtStart = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '我已知晓（10s）'),
+      );
+      expect(btnAtStart.onPressed, isNull);
+
+      // Tapping the disabled button or barrier does not close the dialog.
+      await tester.tap(find.text('我已知晓（10s）'));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
+      expect(find.text('校车预约免责声明'), findsOneWidget);
+
+      // After 5 seconds, countdown updates to 5s and button remains disabled.
+      await tester.pump(const Duration(seconds: 5));
+      final btnAt5s = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '我已知晓（5s）'),
+      );
+      expect(btnAt5s.onPressed, isNull);
+
+      // After the remaining 5 seconds, button becomes enabled and dismisses.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      final btnReady = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '我已知晓并同意'),
+      );
+      expect(btnReady.onPressed, isNotNull);
+
+      await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
+      await tester.pumpAndSettle();
+      expect(find.text('校车预约免责声明'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('ShuttleBusPage terms gating, payment launch, and e码通 visibility', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(412, 915);
@@ -433,6 +490,13 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+
+      // Dismiss mandatory 10s disclaimer before interacting with the page.
+      expect(find.text('校车预约免责声明'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
       await tester.pumpAndSettle();
 
       expect(find.text('校车预约'), findsOneWidget);

@@ -29,6 +29,7 @@ class NotificationBridge(private val activity: Activity) {
     private var pendingOpenDorm = false
     private var pendingOpenTab = -1
     private var pendingOpenMail = false
+    private var pendingPayResult: MethodChannel.Result? = null
 
     fun ensureChannels() {
         ensureElectricityAlertChannel()
@@ -132,7 +133,11 @@ class NotificationBridge(private val activity: Activity) {
                     try {
                         if (url.isNotEmpty()) {
                             val intent = if (url.startsWith("intent:", ignoreCase = true)) {
-                                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                                Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
+                                    addCategory(Intent.CATEGORY_BROWSABLE)
+                                    component = null
+                                    selector = null
+                                }
                             } else {
                                 Intent(Intent.ACTION_VIEW, Uri.parse(url))
                             }
@@ -157,6 +162,41 @@ class NotificationBridge(private val activity: Activity) {
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("open_url_failed", error.message, null)
+                    }
+                }
+                "openPaymentWebView" -> {
+                    val url = call.argument<String>("url")?.trim().orEmpty()
+                    if (url.isEmpty()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        pendingPayResult?.success(false)
+                        pendingPayResult = result
+                        val intent = Intent(activity, ShuttleBusPayActivity::class.java).apply {
+                            putExtra(ShuttleBusPayActivity.EXTRA_URL, url)
+                            call.argument<Number>("bgColor")?.toInt()?.let {
+                                putExtra(ShuttleBusPayActivity.EXTRA_BG_COLOR, it)
+                            }
+                            call.argument<Number>("surfaceColor")?.toInt()?.let {
+                                putExtra(ShuttleBusPayActivity.EXTRA_SURFACE_COLOR, it)
+                            }
+                            call.argument<Number>("inkColor")?.toInt()?.let {
+                                putExtra(ShuttleBusPayActivity.EXTRA_INK_COLOR, it)
+                            }
+                            call.argument<Number>("accentColor")?.toInt()?.let {
+                                putExtra(ShuttleBusPayActivity.EXTRA_ACCENT_COLOR, it)
+                            }
+                            putExtra(
+                                ShuttleBusPayActivity.EXTRA_IS_DARK,
+                                call.argument<Boolean>("isDark") ?: false,
+                            )
+                        }
+                        @Suppress("DEPRECATION")
+                        activity.startActivityForResult(intent, REQUEST_CODE_SHUTTLE_PAY)
+                    } catch (error: Exception) {
+                        pendingPayResult = null
+                        result.error("open_pay_failed", error.message, null)
                     }
                 }
                 "showPluginNotification" -> {
@@ -200,7 +240,16 @@ class NotificationBridge(private val activity: Activity) {
         }
     }
 
+    fun handleActivityResult(requestCode: Int, resultCode: Int) {
+        if (requestCode != REQUEST_CODE_SHUTTLE_PAY) return
+        val callback = pendingPayResult ?: return
+        pendingPayResult = null
+        callback.success(resultCode == Activity.RESULT_OK)
+    }
+
     fun close() {
+        pendingPayResult?.success(false)
+        pendingPayResult = null
         channel = null
     }
 
@@ -312,6 +361,7 @@ class NotificationBridge(private val activity: Activity) {
         const val CHANNEL_NAME = "neu_better/notifications"
         const val EXTRA_OPEN_TAB = "openTab"
         private const val PERMISSION_REQUEST_CODE = 4201
+        private const val REQUEST_CODE_SHUTTLE_PAY = 4202
         private const val ALERT_CHANNEL_ID = "electricity_alert_v2"
         private const val PLUGIN_CHANNEL_ID = "plugin_notify_v1"
         private const val ALERT_NOTIFICATION_ID = 0xE1EC

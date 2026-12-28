@@ -29,6 +29,7 @@ class ShuttleBusPage extends ConsumerStatefulWidget {
     this.cache,
     this.now,
     this.openPayment,
+    this.disclaimerDuration = const Duration(seconds: 10),
   });
 
   final AuthSession session;
@@ -38,6 +39,7 @@ class ShuttleBusPage extends ConsumerStatefulWidget {
   final ShuttleBusCache? cache;
   final DateTime Function()? now;
   final Future<bool> Function(BuildContext context, String payUrl)? openPayment;
+  final Duration disclaimerDuration;
 
   @override
   ConsumerState<ShuttleBusPage> createState() => _ShuttleBusPageState();
@@ -78,6 +80,20 @@ class _ShuttleBusPageState extends ConsumerState<ShuttleBusPage> {
       });
     }
     unawaited(_bootstrap());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_showDisclaimerDialog());
+    });
+  }
+
+  Future<void> _showDisclaimerDialog() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ShuttleBusDisclaimerDialog(
+        countdownSeconds: widget.disclaimerDuration.inSeconds,
+      ),
+    );
   }
 
   @override
@@ -1061,6 +1077,132 @@ class _BookingTermsDialogState extends State<_BookingTermsDialog> {
           child: Text(widget.requiresPay ? '去支付' : '确认预约'),
         ),
       ],
+    );
+  }
+}
+
+class _ShuttleBusDisclaimerDialog extends StatefulWidget {
+  const _ShuttleBusDisclaimerDialog({required this.countdownSeconds});
+
+  final int countdownSeconds;
+
+  @override
+  State<_ShuttleBusDisclaimerDialog> createState() =>
+      _ShuttleBusDisclaimerDialogState();
+}
+
+class _ShuttleBusDisclaimerDialogState
+    extends State<_ShuttleBusDisclaimerDialog> {
+  Timer? _timer;
+  late int _remainingSeconds = widget.countdownSeconds > 0
+      ? widget.countdownSeconds
+      : 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_remainingSeconds > 0) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        setState(() {
+          _remainingSeconds = _remainingSeconds > 0 ? _remainingSeconds - 1 : 0;
+        });
+        if (_remainingSeconds <= 0) {
+          timer.cancel();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final locked = _remainingSeconds > 0;
+    return PopScope(
+      canPop: !locked,
+      child: AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppColors.danger,
+              size: 22,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '校车预约免责声明',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '1. 非官方客户端声明\n'
+                  'NEU Better 为第三方开源工具，仅调用学校预约平台（book.neu.edu.cn）与校园统一支付平台（pay.neu.edu.cn）接口，不代表东北大学官方立场。\n\n'
+                  '2. 支付与资金安全\n'
+                  '所有支付操作均在学校官方支付网关及支付宝、微信、银联、中国银行等官方应用内完成，本软件不接触、不存储您的支付密码或账户资金信息。\n\n'
+                  '3. 预约与退改风险\n'
+                  '学生班车需至少提前 12 小时填报，下单后需在 20 分钟内完成支付，支付完成后不支持退款。因网络波动、接口变动、支付延迟、错选班次或未按时核销等产生的风险及后果由使用者自行承担；如遇页面或状态异常，请以「智慧东大」或学校官方平台为准。\n\n'
+                  '4. 使用确认\n'
+                  '继续使用本功能即表示您已充分阅读、理解并同意承担上述相关风险。',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.muted,
+                    height: 1.55,
+                  ),
+                ),
+              ),
+              if (locked) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '请阅读免责声明，$_remainingSeconds 秒后可关闭',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.campusBlue,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: locked ? null : () => Navigator.of(context).pop(),
+              child: Text(locked ? '我已知晓（${_remainingSeconds}s）' : '我已知晓并同意'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
