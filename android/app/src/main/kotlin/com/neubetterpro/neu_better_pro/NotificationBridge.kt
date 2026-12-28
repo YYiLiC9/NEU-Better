@@ -131,9 +131,28 @@ class NotificationBridge(private val activity: Activity) {
                     val url = call.argument<String>("url") ?: ""
                     try {
                         if (url.isNotEmpty()) {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            val intent = if (url.startsWith("intent:", ignoreCase = true)) {
+                                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                            } else {
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            }
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            activity.startActivity(intent)
+                            try {
+                                activity.startActivity(intent)
+                            } catch (notFound: Exception) {
+                                val fallback = if (url.startsWith("intent:", ignoreCase = true)) {
+                                    intent.getStringExtra("browser_fallback_url")
+                                } else {
+                                    null
+                                }
+                                if (!fallback.isNullOrEmpty()) {
+                                    val fbIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallback))
+                                    fbIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    activity.startActivity(fbIntent)
+                                } else {
+                                    throw notFound
+                                }
+                            }
                         }
                         result.success(true)
                     } catch (error: Exception) {

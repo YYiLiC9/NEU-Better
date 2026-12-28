@@ -14,6 +14,7 @@ import 'campus_network_plugin.dart';
 import 'grades_plugin.dart';
 import 'plugin_models.dart';
 import 'plugin_registry.dart';
+import 'shuttle_bus_plugin.dart';
 
 /// 插件目录 / 安装包读写的业务层。
 ///
@@ -88,9 +89,11 @@ class PluginService {
       plugins: [
         if (_supportsCampusNetwork) campusNetworkPlugin,
         if (_supportsCampusNetwork) gradesPlugin,
+        if (_supportsCampusNetwork) shuttleBusPlugin,
         for (final manifest in catalog.plugins)
           if (manifest.id != campusNetworkPluginId &&
-              manifest.id != gradesPluginId)
+              manifest.id != gradesPluginId &&
+              manifest.id != shuttleBusPluginId)
             manifest,
       ],
     );
@@ -208,6 +211,10 @@ class PluginService {
         if (_supportsCampusNetwork) result.add(gradesPlugin);
         continue;
       }
+      if (id == shuttleBusPluginId) {
+        if (_supportsCampusNetwork) result.add(shuttleBusPlugin);
+        continue;
+      }
       final manifest = await _readInstalledManifest(id);
       if (manifest != null) result.add(manifest);
     }
@@ -258,6 +265,11 @@ class PluginService {
     if (manifest.id == gradesPluginId) {
       if (!_supportsCampusNetwork) throw PluginException('课程成绩仅支持 Windows 和 Android');
       await _registry.install(gradesPluginId, gradesPlugin.version);
+      return;
+    }
+    if (manifest.id == shuttleBusPluginId) {
+      if (!_supportsCampusNetwork) throw PluginException('校车预约仅支持 Windows 和 Android');
+      await _registry.install(shuttleBusPluginId, shuttleBusPlugin.version);
       return;
     }
     final payload = jsonEncode(manifest.toJson());
