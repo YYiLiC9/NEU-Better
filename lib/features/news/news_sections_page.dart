@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../../app/theme/app_theme.dart';
+import '../../app/widgets/m3_surfaces.dart';
+import '../../app/widgets/secondary_page_header.dart';
+import '../../app/widgets/windows_title_bar.dart';
 import '../../core/models/news_models.dart';
-import 'news_theme.dart';
 
 /// 板块选择页：校内通知固定必选且禁用，其余可搜索、分组多选。
 ///
@@ -23,6 +24,8 @@ class NewsSectionsPage extends StatefulWidget {
 }
 
 class _NewsSectionsPageState extends State<NewsSectionsPage> {
+  static const double _maxContentWidth = 720;
+
   late final TextEditingController _search;
   late Set<String> _selected;
   String _query = '';
@@ -80,141 +83,247 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
     Navigator.of(context).pop(ids);
   }
 
+  bool get _compact => MediaQuery.sizeOf(context).width < 760;
+
   @override
   Widget build(BuildContext context) {
     final groups = _grouped;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
-      child: Scaffold(
-        backgroundColor: NewsPalette.paper,
-        appBar: AppBar(
-          backgroundColor: NewsPalette.paper,
-          foregroundColor: NewsPalette.ink,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          systemOverlayStyle: AppTheme.edgeToEdgeOverlayStyle(isDark: false),
-        title: Text('选择板块', style: newsSerif(fontSize: 19)),
-        actions: [
-          TextButton(
-            key: const Key('news-sections-done'),
-            onPressed: _done,
-            child: Text(
-              '完成 · 已选 ${_selected.length}',
-              style: newsSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: NewsPalette.blue,
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: TextField(
-              key: const Key('news-sections-search'),
-              controller: _search,
-              style: newsSans(fontSize: 14),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: '搜索板块',
-                hintStyle: newsSans(
-                  fontSize: 13,
-                  color: NewsPalette.inkSoft,
-                ),
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  size: 18,
-                  color: NewsPalette.inkSoft,
-                ),
-                filled: true,
-                fillColor: Colors.white,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                enabledBorder: const OutlineInputBorder(
-                  borderSide: BorderSide(color: NewsPalette.hairline),
-                  borderRadius: BorderRadius.zero,
-                ),
-                focusedBorder: const OutlineInputBorder(
-                  borderSide: BorderSide(color: NewsPalette.blue),
-                  borderRadius: BorderRadius.zero,
-                ),
-              ),
-              onChanged: (value) => setState(() => _query = value),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                0,
-                16,
-                24 + MediaQuery.paddingOf(context).bottom,
-              ),
-              children: [
-                for (final entry in groups.entries) ...[
-                  if (entry.key.trim().isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12, bottom: 6),
-                    child: Text(
-                      entry.key,
-                      style: newsSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: NewsPalette.inkSoft,
-                      ),
+    final horizontalPad = _compact ? 16.0 : 24.0;
+    return Scaffold(
+      backgroundColor: AppColors.canvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (showWindowsTitleBar) const WindowsTitleBar(),
+            SecondaryPageHeader(
+              title: '选择板块',
+              onBack: () => Navigator.of(context).maybePop(),
+              actions: [
+                FilledButton.tonal(
+                  key: const Key('news-sections-done'),
+                  onPressed: _done,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  for (final section in entry.value)
-                    Builder(builder: (_) {
-                      final locked =
-                          section.id == NewsPrefs.internalNoticeId;
-                      final tile = CheckboxListTile(
-                        key: ValueKey('news-section-${section.id}'),
-                        value: locked ? true : _selected.contains(section.id),
-                        onChanged: locked ? null : (_) => _toggle(section.id),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        activeColor:
-                            locked ? NewsPalette.inkSoft : NewsPalette.blue,
-                        title: Text(
-                          section.name,
-                          style: newsSans(
-                            fontSize: 14,
-                            color: locked
-                                ? NewsPalette.inkSoft
-                                : NewsPalette.ink,
-                          ),
-                        ),
-                      );
-                      return locked
-                          ? Opacity(opacity: 0.55, child: tile)
-                          : tile;
-                    }),
-                ],
-                if (groups.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 40),
-                    child: Center(
-                      child: Text(
-                        '没有匹配的板块',
-                        style: newsSans(
-                          fontSize: 13,
-                          color: NewsPalette.inkSoft,
-                        ),
-                      ),
-                    ),
-                  ),
+                  child: Text('完成 · 已选 ${_selected.length}'),
+                ),
               ],
             ),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: _maxContentWidth,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPad,
+                          6,
+                          horizontalPad,
+                          10,
+                        ),
+                        child: TextField(
+                          key: const Key('news-sections-search'),
+                          controller: _search,
+                          style: TextStyle(fontSize: 14, color: AppColors.ink),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: '搜索板块',
+                            hintStyle: TextStyle(
+                              fontSize: 13.5,
+                              color: AppColors.faint,
+                            ),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 19,
+                              color: AppColors.muted,
+                            ),
+                            suffixIcon: _query.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: '清空搜索',
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      size: 18,
+                                      color: AppColors.muted,
+                                    ),
+                                    onPressed: () {
+                                      _search.clear();
+                                      setState(() => _query = '');
+                                    },
+                                  ),
+                            filled: true,
+                            fillColor: AppColors.surface,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide(
+                                color: AppColors.campusBlue,
+                                width: 1.2,
+                              ),
+                            ),
+                          ),
+                          onChanged: (value) => setState(() => _query = value),
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            0,
+                            horizontalPad,
+                            28 + MediaQuery.paddingOf(context).bottom,
+                          ),
+                          children: [
+                            for (final entry in groups.entries) ...[
+                              if (entry.key.trim().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    4,
+                                    10,
+                                    4,
+                                    8,
+                                  ),
+                                  child: Text(
+                                    entry.key,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                ),
+                              M3SurfaceCard(
+                                radius: 18,
+                                color: AppColors.surface,
+                                child: Column(
+                                  children: [
+                                    for (
+                                      var i = 0;
+                                      i < entry.value.length;
+                                      i++
+                                    ) ...[
+                                      if (i > 0)
+                                        Divider(
+                                          height: 1,
+                                          thickness: 0.6,
+                                          indent: 52,
+                                          color: AppColors.lineSoft,
+                                        ),
+                                      _buildSectionTile(entry.value[i]),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            if (groups.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 24),
+                                child: M3SurfaceCard(
+                                  radius: 20,
+                                  color: AppColors.surface,
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      M3IconBadge(
+                                        icon: Icons.search_off_rounded,
+                                        color: AppColors.muted,
+                                        size: 46,
+                                        iconSize: 22,
+                                        radius: 14,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        '没有匹配的板块',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionTile(NewsSection section) {
+    final locked = section.id == NewsPrefs.internalNoticeId;
+    final tile = CheckboxListTile(
+      key: ValueKey('news-section-${section.id}'),
+      value: locked ? true : _selected.contains(section.id),
+      onChanged: locked ? null : (_) => _toggle(section.id),
+      controlAffinity: ListTileControlAffinity.leading,
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      activeColor: AppColors.campusBlue,
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              section.name,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w500,
+                color: locked ? AppColors.muted : AppColors.ink,
+              ),
+            ),
           ),
+          if (locked)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: ShapeDecoration(
+                color: AppColors.blueWash,
+                shape: const StadiumBorder(),
+              ),
+              child: Text(
+                '必选',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.campusBlueDeep,
+                ),
+              ),
+            ),
         ],
       ),
-    ),
     );
+    return locked ? Opacity(opacity: 0.72, child: tile) : tile;
   }
 }

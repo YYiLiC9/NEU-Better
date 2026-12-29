@@ -192,11 +192,13 @@ abstract final class DynamicPalette {
   }
 }
 
-/// 内置主题色预设：首项为小米蓝（HyperOS / MIUIX），次项为东大蓝，
+/// 默认主题种子色：东大蓝 `#0057B8`。
+const Color kDefaultThemeSeed = Color(0xFF0057B8);
+
+/// 内置主题色预设：首项为东大蓝，
 /// 其余 19 项完整移植自 PiliPlus `colorThemeTypes`。
 const List<({Color color, String label})> kThemeColorPresets = [
-  (color: Color(0xFF3482FF), label: '小米蓝'),
-  (color: Color(0xFF0057B8), label: '东大蓝'),
+  (color: kDefaultThemeSeed, label: '东大蓝'),
   (color: Color(0xFF5CB67B), label: '默认绿'),
   (color: Color(0xFFFF7299), label: '粉红色'),
   (color: Colors.red, label: '红色'),
@@ -357,19 +359,15 @@ ColorScheme applyMiuixNeutralSurfaces(
       ),
     );
   } else {
-    final isDefaultMiuix =
-        themeColorValue == 0 && variant == FlexSchemeVariant.tonalSpot;
     final seed = resolveSeedColor(themeColorValue);
     resolved = (
       light: applyMiuixNeutralSurfaces(
         buildSeedColorScheme(seed, variant, Brightness.light),
         Brightness.light,
-        primaryOverride: isDefaultMiuix ? const Color(0xFF3482FF) : null,
       ),
       dark: applyMiuixNeutralSurfaces(
         buildSeedColorScheme(seed, variant, Brightness.dark),
         Brightness.dark,
-        primaryOverride: isDefaultMiuix ? const Color(0xFF277AF7) : null,
       ),
     );
   }

@@ -67,7 +67,7 @@ class AppSettings {
 
   final ThemePreference themePreference;
 
-  /// 移动端是否启用 Android 12+ 系统动态取色（默认关闭，使用小米蓝强调色）。
+  /// 移动端是否启用 Android 12+ 系统动态取色（默认关闭，使用东大蓝强调色）。
   final bool dynamicColor;
 
   /// 移动端调色板生成风格（与 PiliPlus 一致的 [FlexSchemeVariant]）。
@@ -279,7 +279,11 @@ class AppSettings {
   }
 
   static int _parseThemeColorValue(Object? value) {
-    if (value is int && value >= 0) return value;
+    if (value is int && value >= 0) {
+      if (value == 20) return 19;
+      if (value > 20 && value < 256) return 0;
+      return value;
+    }
     return 0;
   }
 

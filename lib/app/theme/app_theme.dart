@@ -1,8 +1,10 @@
+import 'package:flex_seed_scheme/flex_seed_scheme.dart' show FlexSchemeVariant;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'theme_palette.dart' show applyMiuixNeutralSurfaces;
+import 'theme_palette.dart'
+    show applyMiuixNeutralSurfaces, buildSeedColorScheme, kDefaultThemeSeed;
 
 /// 浅色 / 深色两套令牌值。界面只通过 [AppColors] 取色，
 /// 由 `AppColors.setDark` 在应用根部统一切换。
@@ -44,27 +46,22 @@ class _Palette {
 }
 
 /// 深色 / 浅色双端统一采用 HyperOS / MIUIX 中性表面令牌与 10 色柔和粉彩课程色板。
-/// 强调色默认小米蓝 `#3482FF`（浅）/ `#277AF7`（深），支持通过调色板实时切换。
-/// MIUIX / HyperOS 默认强调色（小米蓝）。
-const Color _miuixLightPrimary = Color(0xFF3482FF);
-const Color _miuixDarkPrimary = Color(0xFF277AF7);
-
-/// MIUIX / HyperOS 默认浅色 / 深色 ColorScheme。
+/// 强调色默认东大蓝 `#0057B8`（经 tonalSpot 调色板生成），支持通过调色板实时切换。
 final ColorScheme _defaultM3LightScheme = applyMiuixNeutralSurfaces(
-  ColorScheme.fromSeed(
-    seedColor: _miuixLightPrimary,
-    brightness: Brightness.light,
+  buildSeedColorScheme(
+    kDefaultThemeSeed,
+    FlexSchemeVariant.tonalSpot,
+    Brightness.light,
   ),
   Brightness.light,
-  primaryOverride: _miuixLightPrimary,
 );
 final ColorScheme _defaultM3DarkScheme = applyMiuixNeutralSurfaces(
-  ColorScheme.fromSeed(
-    seedColor: _miuixDarkPrimary,
-    brightness: Brightness.dark,
+  buildSeedColorScheme(
+    kDefaultThemeSeed,
+    FlexSchemeVariant.tonalSpot,
+    Brightness.dark,
   ),
   Brightness.dark,
-  primaryOverride: _miuixDarkPrimary,
 );
 
 ColorScheme _m3LightScheme = _defaultM3LightScheme;

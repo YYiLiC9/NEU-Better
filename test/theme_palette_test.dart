@@ -148,6 +148,11 @@ void main() {
     expect(fallback.dynamicColor, isFalse);
     expect(fallback.paletteVariant, FlexSchemeVariant.tonalSpot);
     expect(fallback.themeColorValue, 0);
+
+    final legacyLastPreset = AppSettings.fromJson(const {
+      'themeColorValue': 20,
+    });
+    expect(legacyLastPreset.themeColorValue, 19);
   });
 
   test('CorePalettesExt converts 65-int CorePalette into M3 ColorSchemes', () {
@@ -160,21 +165,21 @@ void main() {
     expect(dark.brightness, Brightness.dark);
     expect(light.primary, isNot(equals(dark.primary)));
     expect(light.surface, isNot(equals(dark.surface)));
-    expect(kThemeColorPresets.length, 21);
-    expect(kThemeColorPresets.first.label, '小米蓝');
-    expect(kThemeColorPresets[1].label, '东大蓝');
-    expect(kThemeColorPresets[2].label, '默认绿');
-    expect(kThemeColorPresets[3].label, '粉红色');
+    expect(kThemeColorPresets.length, 20);
+    expect(kThemeColorPresets.first.label, '东大蓝');
+    expect(kThemeColorPresets[1].label, '默认绿');
+    expect(kThemeColorPresets[2].label, '粉红色');
+    expect(kThemeColorPresets.any((p) => p.label == '小米蓝'), isFalse);
   });
 
   test('buildSeedColorScheme memoizes identical inputs', () {
     final first = buildSeedColorScheme(
-      const Color(0xFF3482FF),
+      kDefaultThemeSeed,
       FlexSchemeVariant.tonalSpot,
       Brightness.light,
     );
     final second = buildSeedColorScheme(
-      const Color(0xFF3482FF),
+      kDefaultThemeSeed,
       FlexSchemeVariant.tonalSpot,
       Brightness.light,
     );
@@ -287,15 +292,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 默认关闭动态取色，使用小米蓝强调色 + 纯净 MIUIX 中性背景。
+      // 默认关闭动态取色，使用东大蓝强调色 + 纯净 MIUIX 中性背景。
+      final expectedDefaultLight = applyMiuixNeutralSurfaces(
+        buildSeedColorScheme(
+          kDefaultThemeSeed,
+          FlexSchemeVariant.tonalSpot,
+          Brightness.light,
+        ),
+        Brightness.light,
+      );
       final navContext = tester.element(find.byType(MiuixBottomNavBar));
-      expect(Theme.of(navContext).colorScheme.primary, const Color(0xFF3482FF));
+      expect(
+        Theme.of(navContext).colorScheme.primary,
+        expectedDefaultLight.primary,
+      );
       expect(Theme.of(navContext).colorScheme.surface, const Color(0xFFF7F7F7));
       expect(
         Theme.of(navContext).colorScheme.surfaceContainerLow,
         const Color(0xFFFFFFFF),
       );
-      expect(AppColors.campusBlue, const Color(0xFF3482FF));
+      expect(AppColors.campusBlue, expectedDefaultLight.primary);
 
       // 进入「设置」页，验证开关初始关闭，且可开启壁纸动态取色（仅改强调色）。
       await tester.tap(find.text('设置'));
@@ -321,7 +337,7 @@ void main() {
       await tester.tap(find.text('动态取色'));
       await tester.pumpAndSettle();
       expect(controller.dynamicColor, isFalse);
-      expect(find.text('小米蓝'), findsOneWidget);
+      expect(find.text('小米蓝'), findsNothing);
       expect(find.text('东大蓝'), findsOneWidget);
       expect(find.text('默认绿'), findsOneWidget);
       expect(find.text('粉红色'), findsOneWidget);
@@ -343,7 +359,7 @@ void main() {
       await tester.pumpAndSettle();
       final expectedPink = applyMiuixNeutralSurfaces(
         buildSeedColorScheme(
-          kThemeColorPresets[3].color,
+          kThemeColorPresets[2].color,
           FlexSchemeVariant.vibrant,
           Brightness.light,
         ),
