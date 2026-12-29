@@ -313,6 +313,7 @@ class _NewsPageState extends State<NewsPage> {
   @override
   Widget build(BuildContext context) {
     final embedded = widget.onBack != null;
+    final pageBackground = Theme.of(context).scaffoldBackgroundColor;
     final hasItems = _visibleItems.isNotEmpty;
     final header = SecondaryPageHeader(
       title: '新闻',
@@ -370,11 +371,11 @@ class _NewsPageState extends State<NewsPage> {
     );
 
     if (embedded) {
-      return ColoredBox(color: AppColors.canvas, child: content);
+      return ColoredBox(color: pageBackground, child: content);
     }
 
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: pageBackground,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -413,7 +414,7 @@ class _NewsPageState extends State<NewsPage> {
                 color: Colors.transparent,
                 child: InkWell(
                   key: ValueKey<String>('news-tab-${tab.key}'),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
                   onTap: () {
                     if (_activeTab == tab.key) return;
                     setState(() => _activeTab = tab.key);
@@ -422,17 +423,23 @@ class _NewsPageState extends State<NewsPage> {
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 7,
+                    ),
                     decoration: BoxDecoration(
-                      color: active ? AppColors.campusBlue : AppColors.surface,
-                      borderRadius: BorderRadius.circular(20),
+                      color: active
+                          ? scheme.primaryContainer
+                          : AppColors.surface,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
                     ),
                     child: Text(
                       tab.value,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                        color: active ? scheme.onPrimary : AppColors.muted,
+                        color: active ? scheme.primary : AppColors.muted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
@@ -486,7 +493,7 @@ class _NewsPageState extends State<NewsPage> {
               28 + MediaQuery.paddingOf(context).bottom,
             ),
             itemCount: items.length + 1,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               if (index == items.length) {
                 return Padding(
@@ -531,7 +538,7 @@ class _NewsPageState extends State<NewsPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: M3SurfaceCard(
-              radius: 20,
+              radius: AppRadii.card,
               color: AppColors.surface,
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -542,7 +549,7 @@ class _NewsPageState extends State<NewsPage> {
                     color: AppColors.danger,
                     size: 48,
                     iconSize: 24,
-                    radius: 14,
+                    radius: AppRadii.small,
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -584,7 +591,7 @@ class _NewsPageState extends State<NewsPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: M3SurfaceCard(
-              radius: 20,
+              radius: AppRadii.card,
               color: AppColors.surface,
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -595,7 +602,7 @@ class _NewsPageState extends State<NewsPage> {
                     color: AppColors.campusBlue,
                     size: 48,
                     iconSize: 24,
-                    radius: 14,
+                    radius: AppRadii.small,
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -631,7 +638,7 @@ class _NewsPageState extends State<NewsPage> {
     final sectionLabel = item.cname.isEmpty ? _sectionName(item.cid) : item.cname;
     return M3SurfaceCard(
       key: ValueKey<String>('news-item-${item.id}'),
-      radius: 20,
+      radius: AppRadii.card,
       color: AppColors.surface,
       onTap: () => _openItem(item),
       child: Column(
@@ -710,7 +717,11 @@ class _NewsPageState extends State<NewsPage> {
                     if (item.shortDate.isNotEmpty)
                       Text(
                         item.shortDate,
-                        style: TextStyle(fontSize: 11.5, color: AppColors.faint),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.faint,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                   ],
                 ),
@@ -720,8 +731,8 @@ class _NewsPageState extends State<NewsPage> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 17.5,
-                    height: 1.38,
+                    fontSize: 16,
+                    height: 1.35,
                     fontWeight: read ? FontWeight.w600 : FontWeight.w700,
                     color: AppColors.ink,
                   ),
@@ -733,8 +744,8 @@ class _NewsPageState extends State<NewsPage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
+                      fontSize: 12.5,
+                      height: 1.4,
                       color: AppColors.muted,
                     ),
                   ),
@@ -753,7 +764,7 @@ class _NewsPageState extends State<NewsPage> {
     final hasThumb = item.firstPic != null;
     return M3SurfaceCard(
       key: ValueKey<String>('news-item-${item.id}'),
-      radius: 18,
+      radius: AppRadii.card,
       color: AppColors.surface,
       padding: const EdgeInsets.all(14),
       onTap: () => _openItem(item),
@@ -786,8 +797,8 @@ class _NewsPageState extends State<NewsPage> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 15,
-                          height: 1.42,
+                          fontSize: 14,
+                          height: 1.35,
                           fontWeight: read ? FontWeight.w500 : FontWeight.w700,
                           color: AppColors.ink,
                         ),
@@ -816,26 +827,30 @@ class _NewsPageState extends State<NewsPage> {
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
+                        horizontal: 8,
+                        vertical: 2.5,
                       ),
                       decoration: ShapeDecoration(
-                        color: AppColors.surfaceAlt,
+                        color: AppColors.blueWash,
                         shape: const StadiumBorder(),
                       ),
                       child: Text(
                         sectionLabel,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
+                          color: AppColors.campusBlueDeep,
                         ),
                       ),
                     ),
                     if (item.shortDate.isNotEmpty)
                       Text(
                         item.shortDate,
-                        style: TextStyle(fontSize: 11.5, color: AppColors.faint),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.faint,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                   ],
                 ),
@@ -845,7 +860,7 @@ class _NewsPageState extends State<NewsPage> {
           if (hasThumb) ...[
             const SizedBox(width: 12),
             ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppRadii.small),
               child: _newsThumbnail(
                 context,
                 item.firstPic!,
