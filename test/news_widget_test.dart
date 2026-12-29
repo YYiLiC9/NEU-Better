@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:neu_better_pro/app/theme/app_theme.dart';
 import 'package:neu_better_pro/core/models/news_models.dart';
 import 'package:neu_better_pro/core/network/news_client.dart';
 import 'package:neu_better_pro/features/home/home_card_layout.dart';
 import 'package:neu_better_pro/features/home/widgets/home_feed_card.dart';
 import 'package:neu_better_pro/features/home/widgets/news_card.dart';
 import 'package:neu_better_pro/features/news/news_detail_page.dart';
+import 'package:neu_better_pro/features/news/news_page.dart';
 import 'package:neu_better_pro/features/news/news_sections_page.dart';
+import 'package:neu_better_pro/features/news/news_store.dart';
 
 void main() {
   testWidgets('板块选择：校内通知必选且不可关闭，选板块后返回', (tester) async {
@@ -441,6 +444,154 @@ void main() {
       'http://www.graduate.neu.edu.cn/_s238/2026/0301/c9469a450457/page.psp',
     ]);
   });
+
+  testWidgets('新闻列表页：板块标签切换、未读圆点与清除未读', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 915);
+    addTearDown(tester.view.reset);
+    addTearDown(() {
+      AppColors.setDark(false);
+      AppColors.setDesktop(false);
+    });
+    AppColors.setDark(false);
+    AppColors.setDesktop(false);
+
+    final store = _MemoryNewsStore(
+      prefs: const NewsPrefs(
+        selectedCids: <String>[NewsPrefs.internalNoticeId, 'c1'],
+      ),
+    );
+    final client = _FakeNewsClient(
+      sectionsData: const <NewsSection>[
+        NewsSection(
+          id: NewsPrefs.internalNoticeId,
+          name: '校内通知',
+          group: '新闻资讯',
+        ),
+        NewsSection(id: 'c1', name: '东大要闻', group: '新闻资讯'),
+      ],
+      itemsByCid: <String, List<NewsItem>>{
+        NewsPrefs.internalNoticeId: const <NewsItem>[
+          NewsItem(
+            id: 'h1',
+            title: '头条通知标题',
+            desc: '这是头条通知的摘要内容',
+            picurls: <String>[],
+            publishTime: '2026-12-28 10:00',
+            cname: '校内通知',
+            author: '',
+            reader: 0,
+            hasRead: false,
+            url: '',
+            cid: NewsPrefs.internalNoticeId,
+          ),
+        ],
+        'c1': const <NewsItem>[
+          NewsItem(
+            id: 'r1',
+            title: '东大要闻标题',
+            desc: '要闻摘要',
+            picurls: <String>[],
+            publishTime: '2026-12-27 09:00',
+            cname: '东大要闻',
+            author: '',
+            reader: 0,
+            hasRead: false,
+            url: '',
+            cid: 'c1',
+          ),
+        ],
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: NewsPage(client: client, store: store, onBack: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('新闻'), findsOneWidget);
+    expect(find.text('全部'), findsOneWidget);
+    expect(find.byKey(const ValueKey('news-tab-__all__')), findsOneWidget);
+    expect(find.byKey(const ValueKey('news-tab-c1')), findsOneWidget);
+    expect(find.text('头条通知标题'), findsOneWidget);
+    expect(find.text('东大要闻标题'), findsOneWidget);
+    expect(find.byKey(const ValueKey('news-unread-h1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('news-unread-r1')), findsOneWidget);
+
+    // 清除未读后未读圆点消失。
+    await tester.tap(find.text('清除未读'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('news-unread-h1')), findsNothing);
+    expect(find.byKey(const ValueKey('news-unread-r1')), findsNothing);
+    expect(store.readIds, containsAll(<String>['h1', 'r1']));
+
+    // 切换到「东大要闻」仅显示该板块新闻。
+    await tester.tap(find.byKey(const ValueKey('news-tab-c1')));
+    await tester.pumpAndSettle();
+    expect(find.text('东大要闻标题'), findsOneWidget);
+    expect(find.text('头条通知标题'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final dark in <bool>[false, true]) {
+    for (final (label, size, desktop) in <(String, Size, bool)>[
+      ('Android', const Size(412, 915), false),
+      ('Windows', const Size(1200, 800), true),
+    ]) {
+      testWidgets(
+        '新闻列表页适配 ${dark ? "深色" : "浅色"} / $label 视口无溢出',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = size;
+          addTearDown(tester.view.reset);
+          addTearDown(() {
+            AppColors.setDark(false);
+            AppColors.setDesktop(false);
+          });
+          AppColors.setDark(dark);
+          AppColors.setDesktop(desktop);
+
+          final store = _MemoryNewsStore(
+            prefs: const NewsPrefs(
+              selectedCids: <String>[NewsPrefs.internalNoticeId, 'c1'],
+            ),
+          );
+          final client = _FakeNewsClient(
+            sectionsData: const <NewsSection>[
+              NewsSection(
+                id: NewsPrefs.internalNoticeId,
+                name: '校内通知',
+                group: '新闻资讯',
+              ),
+              NewsSection(id: 'c1', name: '东大要闻', group: '新闻资讯'),
+            ],
+            itemsByCid: const <String, List<NewsItem>>{
+              NewsPrefs.internalNoticeId: _sampleNewsItems,
+              'c1': <NewsItem>[],
+            },
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: dark ? AppTheme.dark : AppTheme.light,
+              home: NewsPage(client: client, store: store, onBack: () {}),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('新闻'), findsOneWidget);
+          expect(find.text('新闻标题一'), findsOneWidget);
+          expect(find.text('新闻标题二'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
 }
 
 const List<NewsItem> _sampleNewsItems = <NewsItem>[
@@ -505,12 +656,67 @@ NewsDetail _detail({
   attachments: attachments,
 );
 
+class _MemoryNewsStore extends NewsStore {
+  _MemoryNewsStore({NewsPrefs? prefs})
+    : prefs = prefs ?? NewsPrefs.defaults();
+
+  NewsPrefs prefs;
+  Set<String> readIds = <String>{};
+  NewsSectionsCache? cache;
+
+  @override
+  Future<NewsPrefs> readPrefs() async => prefs;
+
+  @override
+  Future<void> savePrefs(NewsPrefs prefs) async {
+    this.prefs = prefs;
+  }
+
+  @override
+  Future<Set<String>> readReadIds() async => Set<String>.from(readIds);
+
+  @override
+  Future<void> saveReadIds(Set<String> ids) async {
+    readIds = Set<String>.from(ids);
+  }
+
+  @override
+  Future<NewsSectionsCache?> readSectionsCache() async => cache;
+
+  @override
+  Future<void> saveSectionsCache(List<NewsSection> sections) async {
+    cache = NewsSectionsCache(sections: sections, fetchedAt: DateTime.now());
+  }
+}
+
 class _FakeNewsClient extends NewsClient {
-  _FakeNewsClient({this.article, this.detailError});
+  _FakeNewsClient({
+    this.article,
+    this.detailError,
+    this.sectionsData = const <NewsSection>[],
+    this.itemsByCid = const <String, List<NewsItem>>{},
+  });
 
   final NewsExternalArticle? article;
   final Object? detailError;
+  final List<NewsSection> sectionsData;
+  final Map<String, List<NewsItem>> itemsByCid;
   final List<String> fetchedUrls = <String>[];
+
+  @override
+  Future<List<NewsSection>> sections() async => sectionsData;
+
+  @override
+  Future<NewsListResult> list(
+    String cid, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final items = page == 1
+        ? (itemsByCid[cid] ?? const <NewsItem>[])
+        : const <NewsItem>[];
+    return NewsListResult(items: items, total: items.length);
+  }
 
   @override
   Future<NewsDetail> detail(String id) async {
