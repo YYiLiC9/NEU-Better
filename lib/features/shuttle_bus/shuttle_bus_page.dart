@@ -29,7 +29,7 @@ class ShuttleBusPage extends ConsumerStatefulWidget {
     this.cache,
     this.now,
     this.openPayment,
-    this.disclaimerDuration = const Duration(seconds: 10),
+    this.disclaimerDuration = const Duration(seconds: 5),
     this.disclaimerPrefs,
   });
 
