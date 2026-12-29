@@ -646,18 +646,23 @@ class MailClient {
 /// 把 HTML 粗转为纯文本：去脚本/样式、块级标签转换行、去余标签、解实体、规整空白。
 String stripHtmlToText(String html) {
   var text = html;
+  text = text.replaceAll(RegExp(r'<!--[\s\S]*?-->'), ' ');
   text = text.replaceAll(
-    RegExp(r'<style[^>]*>[\s\S]*?</style>', caseSensitive: false),
-    ' ',
-  );
-  text = text.replaceAll(
-    RegExp(r'<script[^>]*>[\s\S]*?</script>', caseSensitive: false),
+    RegExp(
+      r'<(style|script|head|title|noscript)[^>]*>[\s\S]*?</\1\s*>',
+      caseSensitive: false,
+    ),
     ' ',
   );
   text = text.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
   text = text.replaceAll(
+    RegExp(r'</?(td|th)\b[^>]*>', caseSensitive: false),
+    ' ',
+  );
+  text = text.replaceAll(RegExp(r'<li\b[^>]*>', caseSensitive: false), '\n• ');
+  text = text.replaceAll(
     RegExp(
-      r'</(p|div|tr|li|h[1-6]|table|blockquote|section|article)>',
+      r'</(p|div|tr|li|h[1-6]|table|blockquote|section|article|ul|ol)>',
       caseSensitive: false,
     ),
     '\n',

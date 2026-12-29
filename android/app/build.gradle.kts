@@ -17,6 +17,24 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.neubetterpro.neu_better_pro"
+        // 传 -PbranchTag=xxx 时生成独立包名与应用名后缀，使分支测试包可与其它包并存。
+        val branchTag = ((project.findProperty("branchTag") as String?)
+            ?: System.getProperty("branchTag")).orEmpty().trim()
+        val branchSuffix = branchTag.lowercase()
+            .replace(Regex("[^a-z0-9_]"), "_")
+            .trim('_')
+        val customAppLabel = ((project.findProperty("appLabel") as String?)
+            ?: System.getProperty("appLabel"))?.trim().orEmpty()
+        manifestPlaceholders["appLabel"] = if (customAppLabel.isNotEmpty()) {
+            customAppLabel
+        } else if (branchTag.isNotEmpty()) {
+            "NEU Better [$branchTag]"
+        } else {
+            "NEU Better"
+        }
+        if (branchSuffix.isNotEmpty()) {
+            applicationIdSuffix = ".b_$branchSuffix"
+        }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
