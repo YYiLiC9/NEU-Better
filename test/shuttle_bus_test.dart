@@ -421,49 +421,45 @@ void main() {
       var state = await prefs1.loadFor('2600001');
       expect(state.ackCount, 0);
       expect(state.shouldShow, isTrue);
-      expect(state.allowDontRemind, isFalse);
+      expect(state.allowDontRemind, isTrue);
 
-      // Even if caller passes dontRemind=true on entries 1 & 2, it must be ignored.
-      state = await prefs1.recordAck('2600001', dontRemind: true);
+      // Dismissing without opting out increments ackCount and keeps showing.
+      state = await prefs1.recordAck('2600001', dontRemind: false);
       expect(state.ackCount, 1);
       expect(state.dismissedForever, isFalse);
-      expect(state.allowDontRemind, isFalse);
+      expect(state.shouldShow, isTrue);
+      expect(state.allowDontRemind, isTrue);
 
+      // Opting out immediately persists dismissedForever.
       state = await prefs1.recordAck('2600001', dontRemind: true);
       expect(state.ackCount, 2);
-      expect(state.dismissedForever, isFalse);
-      expect(state.allowDontRemind, isTrue);
+      expect(state.dismissedForever, isTrue);
+      expect(state.shouldShow, isFalse);
 
       // Clearing snapshot cache must not delete disclaimer preferences.
       await ShuttleBusCache().clear('2600001');
 
-      // Fresh instance reloads persisted count from disk and allows opt-out on 3rd ack.
+      // Fresh instance confirms dismissedForever persisted.
       final prefs2 = ShuttleBusDisclaimerPrefs();
-      state = await prefs2.loadFor('2600001');
-      expect(state.ackCount, 2);
-      expect(state.allowDontRemind, isTrue);
-      expect(state.shouldShow, isTrue);
-
-      state = await prefs2.recordAck('2600001', dontRemind: true);
-      expect(state.ackCount, 3);
-      expect(state.dismissedForever, isTrue);
-      expect(state.shouldShow, isFalse);
-
-      // Separate fresh instance confirms dismissedForever persisted.
-      final prefs3 = ShuttleBusDisclaimerPrefs();
-      final reloaded = await prefs3.loadFor('2600001');
-      expect(reloaded.ackCount, 3);
+      final reloaded = await prefs2.loadFor('2600001');
+      expect(reloaded.ackCount, 2);
       expect(reloaded.dismissedForever, isTrue);
       expect(reloaded.shouldShow, isFalse);
 
-      // Other account remains unaffected.
-      final other = await prefs3.loadFor('2600002');
-      expect(other.ackCount, 0);
-      expect(other.shouldShow, isTrue);
+      // Other account remains unaffected and can opt out on its very first ack.
+      final otherInitial = await prefs2.loadFor('2600002');
+      expect(otherInitial.ackCount, 0);
+      expect(otherInitial.shouldShow, isTrue);
+      expect(otherInitial.allowDontRemind, isTrue);
+
+      final otherOptOut = await prefs2.recordAck('2600002', dontRemind: true);
+      expect(otherOptOut.ackCount, 1);
+      expect(otherOptOut.dismissedForever, isTrue);
+      expect(otherOptOut.shouldShow, isFalse);
     });
 
     testWidgets(
-      'ShuttleBusPage shows mandatory disclaimer twice and allows opt-out on 3rd entry',
+      'ShuttleBusPage shows 5-second disclaimer with opt-out on first entry',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(412, 915);
@@ -491,24 +487,10 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        // Entry 1: mandatory, no opt-out checkbox, locked for 10s.
+        // Entry 1: starts locked at 5s with checkbox visible but disabled.
         await pumpEntry(1);
         expect(find.text('校车预约免责声明'), findsOneWidget);
-        expect(find.text('以后进入不再提醒'), findsNothing);
-        expect(
-          tester
-              .widget<FilledButton>(
-                find.widgetWithText(FilledButton, '我已知晓（10s）'),
-              )
-              .onPressed,
-          isNull,
-        );
-        await tester.tap(find.text('我已知晓（10s）'));
-        await tester.tapAt(const Offset(10, 10));
-        await tester.pump();
-        expect(find.text('校车预约免责声明'), findsOneWidget);
-
-        await tester.pump(const Duration(seconds: 5));
+        expect(find.text('以后进入不再提醒'), findsOneWidget);
         expect(
           tester
               .widget<FilledButton>(
@@ -517,41 +499,37 @@ void main() {
               .onPressed,
           isNull,
         );
-        await tester.pump(const Duration(seconds: 5));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
-        await tester.pumpAndSettle();
-        expect(find.text('校车预约免责声明'), findsNothing);
-
-        // Entry 2: still mandatory with no opt-out checkbox.
-        await pumpEntry(2);
-        expect(find.text('校车预约免责声明'), findsOneWidget);
-        expect(find.text('以后进入不再提醒'), findsNothing);
-        await tester.pump(const Duration(seconds: 10));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
-        await tester.pumpAndSettle();
-        expect(find.text('校车预约免责声明'), findsNothing);
-
-        // Entry 3: checkbox shown but disabled until 10s elapses.
-        await pumpEntry(3);
-        expect(find.text('校车预约免责声明'), findsOneWidget);
-        expect(find.text('以后进入不再提醒'), findsOneWidget);
         final checkboxBefore = tester.widget<Checkbox>(find.byType(Checkbox));
         expect(checkboxBefore.onChanged, isNull);
         expect(checkboxBefore.value, isFalse);
 
-        // Tapping before 10s does not toggle checkbox.
+        // Tapping disabled button, barrier, or checkbox before 5s has no effect.
+        await tester.tap(find.text('我已知晓（5s）'));
         await tester.tap(find.text('以后进入不再提醒'));
+        await tester.tapAt(const Offset(10, 10));
         await tester.pump();
+        expect(find.text('校车预约免责声明'), findsOneWidget);
         expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
 
-        // After 10s, checkbox and confirm button unlock.
-        await tester.pump(const Duration(seconds: 10));
-        await tester.pumpAndSettle();
-        final checkboxAfter = tester.widget<Checkbox>(find.byType(Checkbox));
-        expect(checkboxAfter.onChanged, isNotNull);
+        // Still locked at 2s elapsed.
+        await tester.pump(const Duration(seconds: 2));
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, '我已知晓（3s）'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(tester.widget<Checkbox>(find.byType(Checkbox)).onChanged, isNull);
 
+        // After full 5s, checkbox and confirm button both unlock.
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<Checkbox>(find.byType(Checkbox)).onChanged,
+          isNotNull,
+        );
         await tester.tap(find.text('以后进入不再提醒'));
         await tester.pump();
         expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
@@ -560,8 +538,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('校车预约免责声明'), findsNothing);
 
-        // Entry 4: dismissed forever, dialog no longer appears.
-        await pumpEntry(4);
+        // Entry 2: dismissed forever, dialog no longer appears.
+        await pumpEntry(2);
         expect(find.text('校车预约免责声明'), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -598,9 +576,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Dismiss mandatory 10s disclaimer before interacting with the page.
+      // Dismiss mandatory 5s disclaimer before interacting with the page.
       expect(find.text('校车预约免责声明'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '我已知晓并同意'));
       await tester.pumpAndSettle();
