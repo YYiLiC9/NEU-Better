@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/m3_surfaces.dart';
+import '../../app/widgets/miuix_widgets.dart';
 import '../../app/widgets/secondary_page_header.dart';
 import '../../app/widgets/windows_title_bar.dart';
 import '../../core/models/news_models.dart';
@@ -24,7 +25,7 @@ class NewsSectionsPage extends StatefulWidget {
 }
 
 class _NewsSectionsPageState extends State<NewsSectionsPage> {
-  static const double _maxContentWidth = 720;
+  static const double _maxContentWidth = 820;
 
   late final TextEditingController _search;
   late Set<String> _selected;
@@ -88,9 +89,10 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
   @override
   Widget build(BuildContext context) {
     final groups = _grouped;
+    final pageBackground = Theme.of(context).scaffoldBackgroundColor;
     final horizontalPad = _compact ? 16.0 : 24.0;
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: pageBackground,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -138,12 +140,7 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
                           controller: _search,
                           style: TextStyle(fontSize: 14, color: AppColors.ink),
                           decoration: InputDecoration(
-                            isDense: true,
                             hintText: '搜索板块',
-                            hintStyle: TextStyle(
-                              fontSize: 13.5,
-                              color: AppColors.faint,
-                            ),
                             prefixIcon: Icon(
                               Icons.search_rounded,
                               size: 19,
@@ -163,27 +160,6 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
                                       setState(() => _query = '');
                                     },
                                   ),
-                            filled: true,
-                            fillColor: AppColors.surface,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide.none,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(
-                                color: AppColors.campusBlue,
-                                width: 1.2,
-                              ),
-                            ),
                           ),
                           onChanged: (value) => setState(() => _query = value),
                         ),
@@ -200,23 +176,11 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
                             for (final entry in groups.entries) ...[
                               if (entry.key.trim().isNotEmpty)
                                 Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    4,
-                                    10,
-                                    4,
-                                    8,
-                                  ),
-                                  child: Text(
-                                    entry.key,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: MiuixSectionTitle(entry.key),
                                 ),
                               M3SurfaceCard(
-                                radius: 18,
+                                radius: AppRadii.card,
                                 color: AppColors.surface,
                                 child: Column(
                                   children: [
@@ -243,7 +207,7 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
                               Padding(
                                 padding: const EdgeInsets.only(top: 24),
                                 child: M3SurfaceCard(
-                                  radius: 20,
+                                  radius: AppRadii.card,
                                   color: AppColors.surface,
                                   padding: const EdgeInsets.all(24),
                                   child: Column(
@@ -254,7 +218,7 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
                                         color: AppColors.muted,
                                         size: 46,
                                         iconSize: 22,
-                                        radius: 14,
+                                        radius: AppRadii.small,
                                       ),
                                       const SizedBox(height: 10),
                                       Text(

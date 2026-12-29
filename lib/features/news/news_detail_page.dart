@@ -205,9 +205,10 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
   Widget build(BuildContext context) {
     final detail = _detail;
     final articleUrl = _articleUrl;
-    final horizontalPad = _compact ? 16.0 : 28.0;
+    final pageBackground = Theme.of(context).scaffoldBackgroundColor;
+    final horizontalPad = _compact ? 16.0 : 24.0;
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: pageBackground,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -253,7 +254,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
                       ],
                       if (_loading)
                         M3SurfaceCard(
-                          radius: 20,
+                          radius: AppRadii.card,
                           color: AppColors.surface,
                           padding: const EdgeInsets.symmetric(vertical: 48),
                           child: Center(
@@ -267,7 +268,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
                         _buildError()
                       else if (_blocks.isNotEmpty)
                         M3SurfaceCard(
-                          radius: 20,
+                          radius: AppRadii.card,
                           color: AppColors.surface,
                           padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
                           child: NewsArticleBody(
@@ -282,7 +283,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
                         _buildExternalFallback()
                       else
                         M3SurfaceCard(
-                          radius: 20,
+                          radius: AppRadii.card,
                           color: AppColors.surface,
                           padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
                           child: NewsArticleBody(
@@ -329,7 +330,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
       if (detail.publishTime.isNotEmpty) detail.publishTime,
     ].join(' · ');
     return M3SurfaceCard(
-      radius: 20,
+      radius: AppRadii.card,
       color: AppColors.surface,
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -356,8 +357,8 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
           Text(
             detail.title.isEmpty ? widget.item.title : detail.title,
             style: TextStyle(
-              fontSize: 20,
-              height: 1.38,
+              fontSize: 19,
+              height: 1.35,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
             ),
@@ -366,7 +367,11 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             const SizedBox(height: 8),
             Text(
               meta,
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.faint,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ],
         ],
@@ -376,7 +381,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
 
   Widget _buildError() {
     return M3SurfaceCard(
-      radius: 20,
+      radius: AppRadii.card,
       color: AppColors.surface,
       padding: const EdgeInsets.all(22),
       child: Column(
@@ -386,7 +391,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             color: AppColors.danger,
             size: 46,
             iconSize: 22,
-            radius: 14,
+            radius: AppRadii.small,
           ),
           const SizedBox(height: 12),
           Text(
@@ -427,7 +432,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
 
   Widget _buildExternalLoading() {
     return M3SurfaceCard(
-      radius: 20,
+      radius: AppRadii.card,
       color: AppColors.surface,
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 34),
       child: Column(
@@ -452,7 +457,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
 
   Widget _buildExternalFallback() {
     return M3SurfaceCard(
-      radius: 20,
+      radius: AppRadii.card,
       color: AppColors.surface,
       padding: const EdgeInsets.all(22),
       child: Column(
@@ -462,7 +467,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             color: AppColors.campusBlue,
             size: 46,
             iconSize: 22,
-            radius: 14,
+            radius: AppRadii.small,
           ),
           const SizedBox(height: 12),
           Text(
@@ -506,7 +511,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
     }
     if (urls.isEmpty) return const SizedBox.shrink();
     return M3SurfaceCard(
-      radius: 20,
+      radius: AppRadii.card,
       color: AppColors.surface,
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -625,7 +630,7 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadii.small),
             child: GestureDetector(
               key: const Key('news-image'),
               behavior: HitTestBehavior.opaque,
@@ -710,7 +715,7 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
               children: _spans(block, fontWeight: FontWeight.w700),
             ),
             style: TextStyle(
-              fontSize: block.level <= 2 ? 17.5 : 16,
+              fontSize: block.level <= 2 ? 16 : 15,
               height: 1.4,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
@@ -726,8 +731,8 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
               Text(
                 '· ',
                 style: TextStyle(
-                  fontSize: 15,
-                  height: 1.85,
+                  fontSize: 14.5,
+                  height: 1.65,
                   fontWeight: FontWeight.w700,
                   color: AppColors.campusBlue,
                 ),
@@ -736,8 +741,8 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
                 child: Text.rich(
                   TextSpan(children: _spans(block)),
                   style: TextStyle(
-                    fontSize: 15,
-                    height: 1.85,
+                    fontSize: 14.5,
+                    height: 1.65,
                     color: AppColors.ink,
                   ),
                 ),
@@ -751,8 +756,8 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
           child: Text.rich(
             TextSpan(children: _spans(block)),
             style: TextStyle(
-              fontSize: 15,
-              height: 1.85,
+              fontSize: 14.5,
+              height: 1.65,
               color: AppColors.ink,
             ),
           ),
@@ -854,7 +859,7 @@ class _NewsLinkCard extends StatelessWidget {
     final sub = subtitle?.trim() ?? '';
     return Material(
       color: AppColors.surfaceAlt,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppRadii.small),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -867,7 +872,7 @@ class _NewsLinkCard extends StatelessWidget {
                 color: AppColors.campusBlue,
                 size: 38,
                 iconSize: 20,
-                radius: 11,
+                radius: AppRadii.small,
               ),
               const SizedBox(width: 12),
               Expanded(
