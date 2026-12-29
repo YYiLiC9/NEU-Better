@@ -20,7 +20,8 @@ env:
 jobs:
   verify:
     name: 检查与测试
-    runs-on: ubuntu-latest
+    # 测试包含 Windows 平台用例（标题栏、字体、安装目录识别等），需在 Windows runner 上执行。
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,29 +34,33 @@ jobs:
           channel: stable
           cache: true
       - name: 版本与 tag 一致性
+        shell: pwsh
         run: |
-          set -euo pipefail
-          version_line=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
-          version=${version_line%%+*}
-          build=${version_line##*+}
-          echo "pubspec: version=$version build=$build"
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME 与 pubspec 版本 v$version 不一致"
+          $versionLine = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          $version, $build = $versionLine.Split('+')
+          Write-Host "pubspec: version=$version build=$build"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            Write-Error "tag $($env:GITHUB_REF_NAME) 与 pubspec 版本 v$version 不一致"
             exit 1
-          fi
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ -n "${GITHUB_TOKEN:-}" ]; then
-            latest=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" \
-              | jq -r '.tag_name // empty') || latest=""
-            if [ -n "$latest" ]; then
-              newest=$(printf '%s\n%s\n' "$latest" "v$version" | sort -V | tail -1)
-              if [ "$newest" != "v$version" ] || [ "$latest" = "v$version" ]; then
-                echo "::error::新版本 v$version 必须高于最新发布 $latest"
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_TOKEN) {
+            $headers = @{ Authorization = "Bearer $($env:GITHUB_TOKEN)"; Accept = 'application/vnd.github+json' }
+            $latest = ''
+            try {
+              $latest = (Invoke-RestMethod -Uri "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/releases/latest" -Headers $headers).tag_name
+            } catch {
+              Write-Host "latest release lookup failed: $($_.Exception.Message)"
+            }
+            if ($latest) {
+              $latestVersion = [version]($latest.TrimStart('v'))
+              $newVersion = [version]$version
+              if ($newVersion -le $latestVersion) {
+                Write-Error "新版本 v$version 必须高于最新发布 $latest"
                 exit 1
-              fi
-            fi
-            echo "latest release: ${latest:-none}"
-          fi
+              }
+              Write-Host "latest release: $latest"
+            }
+          }
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: flutter pub get
