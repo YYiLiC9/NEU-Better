@@ -24,6 +24,7 @@
 - 插件清单 `enabled`：`0` 表示禁用/不上架/不可下载，缺省按 `1`。字段说明见 [plugins/README.md](plugins/README.md)。
 
 ## 发布流程
+- 正式包必须由 CI（`.github/workflows/release.yml`）使用固定 release 密钥构建，禁止用调试密钥分发；签名证书指纹与密钥管理见 [docs/updates.md](docs/updates.md)。更换证书会让老用户无法覆盖升级。
 - 版本号在 `pubspec.yaml` 的 `version: X.Y.Z+构建号`，Android 构建号需递增；同时更新 `README.md` 当前版本。
 - 发布前必须 `analyze`、`test` 全绿，并构建 Windows / Android 发布包。
 - Tag 使用 `vX.Y.Z`，Release 附件命名与步骤见 [docs/updates.md](docs/updates.md)；发布后 `dev` 与 `master` 保持一致。

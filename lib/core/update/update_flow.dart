@@ -254,8 +254,34 @@ Future<void> installUpdate(
     }
     return;
   }
+  if (status.contains('签名') && status.contains('不匹配')) {
+    await _showSignatureMismatch(context);
+    return;
+  }
   _message(context, '更新失败：$status');
 }
+
+Future<void> _showSignatureMismatch(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (dialogContext) => AlertDialog(
+    title: const Text('需要卸载旧版本后安装'),
+    content: const Text(
+      '新版本更换了正式签名证书，Android 不允许覆盖安装签名不一致的应用。\n\n'
+      '请卸载当前版本后，再从发布页安装新版本。卸载会清除本机数据，'
+      '登录状态与设置需要重新配置。',
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(dialogContext).pop(),
+        child: const Text('稍后'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.of(dialogContext).pop(),
+        child: const Text('知道了'),
+      ),
+    ],
+  ),
+);
 
 void showWindowsUpdateResult(BuildContext context, String message) =>
     _message(context, message);
