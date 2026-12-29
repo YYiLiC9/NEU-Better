@@ -10,33 +10,43 @@
 
 > `mirrors.json` 与 `plugins/index.json` 均固定读取 `master` 分支，功能分支上的修改需合并进 master 并推送后才会生效。
 
+## 签名管理（重要）
+
+正式包必须始终使用同一把签名证书，否则已安装用户无法覆盖升级。
+
+- 证书指纹（SHA-256）：`543C3CEF62969DC570FB2895552A95D1B7BFFD583B7F452889081F241EA7033A`
+- 本机密钥位置：`.tools/keys/neubetter-release.jks`（工程内，`.tools/` 已被忽略），别名 `neubetter`；密码记录在 `.tools/keys/credentials.txt`，**必须转存到团队密码库或离线介质**，丢失后无法恢复。
+- CI 使用仓库 Secrets：`ANDROID_KEYSTORE_BASE64`（密钥文件 base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`；仓库 Variable：`ANDROID_SIGNING_SHA256`（上面的指纹，用于构建后校验）。
+- `android/key.properties` 只在本机存在（已忽略），模板见 `android/key.properties.example`。缺失时本地 `flutter build apk --release` 会回落到调试密钥并打印警告；CI 通过 `ORG_GRADLE_PROJECT_requireReleaseSigning=true` 强制要求正式密钥，缺少即失败。
+- 历史上 0.5.3 及更早版本使用已丢失的调试密钥（`735B50F9…AB9E2A76`）签名，因此从下一版起是一次性换钥：老用户需要卸载后重装（应用内更新会给出明确提示）。
+- 今后不得再更换证书；确需更换应放到 1.0 之类的大版本，并提前公告。
+
 ## 发布步骤
 
 1. 确认待发布改动已合并进 `master`，并同步更新 `README.md` / 文档中的版本与功能说明。
 2. 在 `pubspec.yaml` 中提高版本号和 Android 构建号（例如 `0.5.3+10`，构建号必须严格递增）。
-3. 运行静态检查与测试，必须全部通过：
+3. 推送形如 `v0.5.4` 的 tag，由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 自动完成：
+   - 校验 tag 与 `pubspec.yaml` 版本一致、版本高于最新发布；
+   - `flutter analyze` 与 `flutter test`；
+   - 用仓库密钥构建 Android APK，`apksigner` 校验签名指纹与 `ANDROID_SIGNING_SHA256` 一致；
+   - 构建 Windows 便携包并压缩为 ZIP；
+   - 上传附件并创建正式 Release。
+4. 需要本地验证时：
    ```powershell
    .\tools\flutter.cmd analyze
    .\tools\flutter.cmd test
-   ```
-4. 构建分发安装包（Android APK 需与历史发布包使用同一签名证书；本机构建默认使用 `.tools/android-home/debug.keystore`，换机器发版需注意签名一致性）：
-   ```powershell
    .\tools\flutter.cmd build apk --release
    .\tools\flutter.cmd build windows --release
    ```
-5. 准备 Release 附件（命名保持规范，客户端按扩展名与名称识别）：
-   - Android：将 `build/app/outputs/flutter-apk/app-release.apk` 重命名为 `NEU-Better-<版本>-android.apk`。
-   - Windows 便携包：把 `build/windows/x64/runner/Release/` 目录下的文件（`NEUBetterPro.exe`、根目录各 `.dll`、`native_assets.json` 与整个 `data/` 目录）直接压进 ZIP 根目录（不要多套一层外层文件夹），命名为 `NEU-Better-<版本>-windows-x64.zip`。可用一行命令生成：
-     ```powershell
-     Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "dist/NEU-Better-0.5.3-windows-x64.zip" -Force
-     ```
-   - Windows 安装器（安装 Inno Setup 6 后运行，脚本会自动读取 `pubspec.yaml` 版本或通过 `-Version` 指定）：
-     ```powershell
-     .\tools\build_windows_installer.ps1 -Version 0.5.3 -NoBuild
-     ```
-     产物在 `dist/NEU-Better-<版本>-x64-installer.exe`。
-6. 在 GitHub 仓库 `YYiLiC9/NEU-Better` 创建正式 Release：
-   - Tag 格式为 `v<版本号>`，例如 `v0.5.3`（客户端从 tag 解析版本号，请严格使用 `vX.Y.Z`）。
-   - 上传上述 3 个附件，填写中文更新说明，保存并发布为正式 Release（不要勾选 Pre-release）。
-   - 发布后可用 `gh release view v<版本号>` 核对附件齐全且 GitHub 已生成 `sha256` 摘要。
-   - 客户端启动时或点击「设置 → 检查更新」即可发现并下载新版本。
+   产物为 `build/app/outputs/flutter-apk/app-release.apk` 与 `build/windows/x64/runner/Release/`。
+5. 附件命名（客户端按扩展名与名称识别）：
+   - Android：`NEU-Better-<版本>-android.apk`
+   - Windows 便携包：`NEU-Better-<版本>-windows-x64.zip`（把 `build/windows/x64/runner/Release/` 下的文件直接压进 ZIP 根目录，不要多套一层外层文件夹）
+   - Windows 安装器（可选，安装 Inno Setup 6 后）：`.\tools\build_windows_installer.ps1 -Version 0.5.4 -NoBuild`，产物在 `dist/NEU-Better-<版本>-x64-installer.exe`
+6. 发布后核对：`gh release view v<版本号>` 确认附件齐全、GitHub 已生成 `sha256` 摘要；用上一版安装包做一次覆盖安装演练（见下）。
+
+## 发布后回归
+
+- 在真机或模拟器安装**上一版正式包**，再走应用内「检查更新」升级到新版本，确认能下载、校验并安装成功。
+- Windows 至少验证一次便携包启动与更新安装器路径。
+- 发现更新异常时保留上一版附件，修复后以更高构建号重新发布，不要覆盖已有 tag。

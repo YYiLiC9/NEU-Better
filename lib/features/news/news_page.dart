@@ -1,15 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/m3_surfaces.dart';
 import '../../app/widgets/secondary_page_header.dart';
-import '../../app/widgets/windows_title_bar.dart';
 import '../../core/models/news_models.dart';
 import '../../core/network/news_client.dart';
 import 'news_detail_page.dart';
 import 'news_sections_page.dart';
 import 'news_store.dart';
 
+/// 新闻主页面：杂志式刊头 + 封面头条 + 开放式资讯流。
+///
+/// 页面底色跟随应用画布，头条用大图渐变遮罩承载，其余新闻按时间流排布，
+/// 以粉彩分类色、无衬线粗标题和留白建立层次；支持下拉刷新与上拉分页。
 Image _newsThumbnail(
   BuildContext context,
   String url,
@@ -50,10 +56,77 @@ String? _originOfUrl(String url) {
   return '${uri.scheme}://${uri.host}';
 }
 
-/// 新闻主页面：与通知、邮件、成绩与校车模块一致的 M3 / HyperOS 卡片布局。
-///
-/// 统一头部 + 横向胶囊板块标签（全部 / 已选板块）+ 新闻卡片列表（首条头条大图卡 + 其余图文行卡）。
-/// 支持下拉刷新、上拉分页、未读标记与清除、板块订阅筛选。
+class _NewsTag extends StatelessWidget {
+  const _NewsTag({required this.label, this.background, this.foreground});
+
+  final String label;
+  final Color? background;
+  final Color? foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: background ?? AppColors.blueWash,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11,
+          height: 1.2,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+          color: foreground ?? AppColors.campusBlueDeep,
+        ),
+      ),
+    );
+  }
+}
+
+class _UnreadPill extends StatelessWidget {
+  const _UnreadPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0x7A000000),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: const Color(0x33FFFFFF), width: 0.8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 5),
+          const Text(
+            '未读',
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.1,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class NewsPage extends StatefulWidget {
   const NewsPage({super.key, this.client, this.store, this.onBack});
 
@@ -87,6 +160,7 @@ class _NewsPageState extends State<NewsPage> {
 
   bool _bootstrapping = true;
   bool _loading = false;
+  bool _sectionsDirty = false;
   String? _error;
 
   @override
@@ -255,30 +329,38 @@ class _NewsPageState extends State<NewsPage> {
     setState(() => _readIds = ids);
     await _store.saveReadIds(ids);
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(const SnackBar(content: Text('已清除未读')));
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(const SnackBar(content: Text('已清除未读')));
   }
 
   Future<void> _openSections() async {
-    final result = await Navigator.of(context).push<List<String>>(
-      MaterialPageRoute<List<String>>(
-        builder: (_) =>
-            NewsSectionsPage(sections: _sections, initialSelected: _selected),
+    _sectionsDirty = false;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => NewsSectionsPage(
+          sections: _sections,
+          initialSelected: _selected,
+          onChanged: _onSectionsChanged,
+        ),
       ),
     );
-    if (result == null) return;
+    if (!mounted || !_sectionsDirty) return;
+    _sectionsDirty = false;
+    await _loadActive(reset: true);
+  }
+
+  void _onSectionsChanged(List<String> ids) {
     final normalized = NewsPrefs(
-      selectedCids: result,
+      selectedCids: ids,
     ).normalized(_sections.map((s) => s.id));
-    await _store.savePrefs(NewsPrefs(selectedCids: normalized));
     setState(() {
       _selected = normalized;
+      _sectionsDirty = true;
       if (_activeTab != _allTab && !normalized.contains(_activeTab)) {
         _activeTab = _allTab;
       }
     });
-    await _loadActive(reset: true);
+    unawaited(_store.savePrefs(NewsPrefs(selectedCids: normalized)));
   }
 
   String _sectionName(String id) {
@@ -308,139 +390,110 @@ class _NewsPageState extends State<NewsPage> {
     }
   }
 
-  bool get _compact => MediaQuery.sizeOf(context).width < 760;
-
   @override
   Widget build(BuildContext context) {
-    final embedded = widget.onBack != null;
-    final pageBackground = Theme.of(context).scaffoldBackgroundColor;
-    final hasItems = _visibleItems.isNotEmpty;
-    final header = SecondaryPageHeader(
-      title: '新闻',
-      onBack: widget.onBack,
-      actions: [
-        TextButton(
-          onPressed: _clearUnread,
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.muted,
-            minimumSize: const Size(0, 32),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape: const StadiumBorder(),
-            backgroundColor: AppColors.surfaceAlt,
-            textStyle: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.edgeToEdgeOverlayStyle(isDark: isDark),
+      child: Scaffold(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(),
+              _buildTabs(),
+              const SizedBox(height: AppSpacing.xxs),
+              Expanded(child: _buildBody()),
+            ],
           ),
-          child: const Text('清除未读'),
-        ),
-        const SizedBox(width: 2),
-        IconButton(
-          onPressed: _openSections,
-          tooltip: '选择板块',
-          color: AppColors.muted,
-          icon: const Icon(Icons.tune_rounded, size: 20),
-        ),
-        IconButton(
-          onPressed: _loading ? null : () => _loadActive(reset: true),
-          tooltip: '刷新新闻',
-          color: AppColors.muted,
-          icon: _loading && hasItems
-              ? SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.campusBlue,
-                  ),
-                )
-              : const Icon(Icons.refresh_rounded, size: 20),
-        ),
-      ],
-    );
-
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        _buildTabs(),
-        const SizedBox(height: 6),
-        Expanded(child: _buildBody()),
-      ],
-    );
-
-    if (embedded) {
-      return ColoredBox(color: pageBackground, child: content);
-    }
-
-    return Scaffold(
-      backgroundColor: pageBackground,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (showWindowsTitleBar) const WindowsTitleBar(),
-            Expanded(child: content),
-          ],
         ),
       ),
     );
   }
 
+  Widget _buildHeader() {
+    return SecondaryPageHeader(
+      title: '东大校刊',
+      onBack: widget.onBack ?? () => Navigator.of(context).maybePop(),
+      actions: [
+        IconButton(
+          tooltip: '清除未读',
+          onPressed: _clearUnread,
+          icon: const Icon(Icons.done_all_rounded, size: 20),
+          color: AppColors.ink,
+        ),
+        IconButton(
+          tooltip: '选择板块',
+          onPressed: _openSections,
+          icon: const Icon(Icons.tune_rounded, size: 20),
+          color: AppColors.ink,
+        ),
+      ],
+    );
+  }
+
   Widget _buildTabs() {
-    final scheme = Theme.of(context).colorScheme;
-    final horizontalPad = _compact ? 16.0 : 24.0;
     final tabs = <MapEntry<String, String>>[
       const MapEntry<String, String>(_allTab, '全部'),
       for (final id in _selected)
         MapEntry<String, String>(id, _sectionName(id)),
     ];
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-        child: SizedBox(
-          height: 44,
+    return SizedBox(
+      height: 46,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _maxContentWidth),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: horizontalPad, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             itemCount: tabs.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.lg),
             itemBuilder: (context, index) {
               final tab = tabs[index];
               final active = tab.key == _activeTab;
               return Material(
+                key: ValueKey<String>('news-tab-${tab.key}'),
                 color: Colors.transparent,
                 child: InkWell(
-                  key: ValueKey<String>('news-tab-${tab.key}'),
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  borderRadius: BorderRadius.circular(AppRadii.small),
                   onTap: () {
                     if (_activeTab == tab.key) return;
                     setState(() => _activeTab = tab.key);
                     _loadActive(reset: true);
                   },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: active
-                          ? scheme.primaryContainer
-                          : AppColors.surface,
-                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                    ),
-                    child: Text(
-                      tab.value,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                        color: active ? scheme.primary : AppColors.muted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          tab.value,
+                          style: TextStyle(
+                            fontSize: active ? 15 : 14.5,
+                            height: 1.2,
+                            fontWeight: active
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: active ? AppColors.ink : AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOut,
+                          width: active ? 18 : 0,
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? AppColors.campusBlue
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -456,7 +509,7 @@ class _NewsPageState extends State<NewsPage> {
     if (_bootstrapping) {
       return Center(
         child: CircularProgressIndicator(
-          strokeWidth: 2.2,
+          strokeWidth: 2,
           color: AppColors.campusBlue,
         ),
       );
@@ -466,291 +519,201 @@ class _NewsPageState extends State<NewsPage> {
       if (_loading) {
         return Center(
           child: CircularProgressIndicator(
-            strokeWidth: 2.2,
+            strokeWidth: 2,
             color: AppColors.campusBlue,
           ),
         );
       }
-      if (_error != null) {
-        return _buildError();
-      }
+      if (_error != null) return _buildError();
       return _buildEmpty();
     }
-    final horizontalPad = _compact ? 16.0 : 24.0;
     return RefreshIndicator(
       color: AppColors.campusBlue,
+      backgroundColor: AppColors.surface,
       onRefresh: () => _loadActive(reset: true),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-          child: ListView.separated(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontalPadding =
+              constraints.maxWidth > _maxContentWidth + AppSpacing.md * 2
+              ? (constraints.maxWidth - _maxContentWidth) / 2
+              : AppSpacing.md;
+          return ListView.builder(
             controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(
-              horizontalPad,
-              4,
-              horizontalPad,
-              28 + MediaQuery.paddingOf(context).bottom,
+              horizontalPadding,
+              AppSpacing.xs,
+              horizontalPadding,
+              AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
             ),
-            itemCount: items.length + 1,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemCount: items.length + 2,
             itemBuilder: (context, index) {
-              if (index == items.length) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Center(
-                    child: _loading
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.campusBlue,
-                            ),
-                          )
-                        : Text(
-                            _activeCids.every(_exhaustedCid.contains)
-                                ? '已加载全部'
-                                : '',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.faint,
-                            ),
-                          ),
-                  ),
-                );
+              if (index == 0) return _buildHeadline(items.first);
+              if (index == 1) {
+                return items.length > 1
+                    ? _buildFeedHeader(items.length - 1)
+                    : const SizedBox.shrink();
               }
-              final item = items[index];
-              return index == 0 ? _buildHeadline(item) : _buildRow(item);
+              if (index == items.length + 1) return _buildFooter();
+              final itemIndex = index - 1;
+              return _buildRow(
+                items[itemIndex],
+                isLast: itemIndex == items.length - 1,
+              );
             },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildState({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    Widget? action,
+  }) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+      children: [
+        const SizedBox(height: 84),
+        Center(
+          child: Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: AppColors.blueWash,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 30, color: AppColors.campusBlue),
           ),
         ),
-      ),
+        const SizedBox(height: 18),
+        Center(
+          child: Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Center(
+          child: Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: AppColors.muted,
+            ),
+          ),
+        ),
+        if (action != null) ...[
+          const SizedBox(height: 16),
+          Center(child: action),
+        ],
+      ],
     );
   }
 
   Widget _buildError() {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
-      children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: M3SurfaceCard(
-              radius: AppRadii.card,
-              color: AppColors.surface,
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  M3IconBadge(
-                    icon: Icons.cloud_off_rounded,
-                    color: AppColors.danger,
-                    size: 48,
-                    iconSize: 24,
-                    radius: AppRadii.small,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '加载失败',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  if ((_error ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      _error!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  FilledButton.tonal(
-                    onPressed: () => _loadActive(reset: true),
-                    child: const Text('重试'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+    return _buildState(
+      icon: Icons.cloud_off_rounded,
+      title: '加载失败',
+      subtitle: _error ?? '',
+      action: FilledButton.tonal(
+        onPressed: () => _loadActive(reset: true),
+        child: const Text('重试'),
+      ),
     );
   }
 
   Widget _buildEmpty() {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 48, 16, 24),
-      children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: M3SurfaceCard(
-              radius: AppRadii.card,
-              color: AppColors.surface,
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  M3IconBadge(
-                    icon: Icons.article_outlined,
-                    color: AppColors.campusBlue,
-                    size: 48,
-                    iconSize: 24,
-                    radius: AppRadii.small,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '暂无内容',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '下拉刷新或选择更多板块',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.tonal(
-                    onPressed: _openSections,
-                    child: const Text('选择板块'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+    return _buildState(
+      icon: Icons.auto_stories_outlined,
+      title: '暂无内容',
+      subtitle: '下拉刷新或选择更多板块',
     );
   }
 
-  Widget _buildHeadline(NewsItem item) {
-    final read = _isRead(item);
-    final sectionLabel = item.cname.isEmpty ? _sectionName(item.cid) : item.cname;
-    return M3SurfaceCard(
-      key: ValueKey<String>('news-item-${item.id}'),
-      radius: AppRadii.card,
-      color: AppColors.surface,
-      onTap: () => _openItem(item),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildFooter() {
+    final Widget content;
+    if (_loading) {
+      content = SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: AppColors.campusBlue,
+        ),
+      );
+    } else if (_activeCids.every(_exhaustedCid.contains)) {
+      content = Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          if (item.firstPic != null)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final maxHeight = _compact ? 220.0 : 260.0;
-                final height = (width * 9 / 16).clamp(140.0, maxHeight);
-                return SizedBox(
-                  width: width,
-                  height: height,
-                  child: _newsThumbnail(
-                    context,
-                    item.firstPic!,
-                    width,
-                    height,
-                    frameBuilder: (context, child, frame, wasSynchronous) {
-                      if (wasSynchronous || frame != null) return child;
-                      return ColoredBox(color: AppColors.surfaceAlt);
-                    },
-                    errorBuilder: (context, error, stack) => ColoredBox(
-                      color: AppColors.surfaceAlt,
-                      child: Center(
-                        child: Icon(
-                          Icons.image_not_supported_outlined,
-                          size: 26,
-                          color: AppColors.faint,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
+          Container(width: 24, height: 1, color: AppColors.line),
+          const SizedBox(width: 10),
+          Text(
+            '已加载全部',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.2,
+              fontWeight: FontWeight.w500,
+              letterSpacing: 0.4,
+              color: AppColors.faint,
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2.5,
-                      ),
-                      decoration: ShapeDecoration(
-                        color: AppColors.blueWash,
-                        shape: const StadiumBorder(),
-                      ),
-                      child: Text(
-                        sectionLabel,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.campusBlueDeep,
-                        ),
-                      ),
-                    ),
-                    if (!read) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        key: ValueKey<String>('news-unread-${item.id}'),
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: AppColors.campusBlue,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                    const Spacer(),
-                    if (item.shortDate.isNotEmpty)
-                      Text(
-                        item.shortDate,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.faint,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  item.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    height: 1.35,
-                    fontWeight: read ? FontWeight.w600 : FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
-                ),
-                if (item.desc.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    item.desc,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.4,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ],
-              ],
+          ),
+          const SizedBox(width: 10),
+          Container(width: 24, height: 1, color: AppColors.line),
+        ],
+      );
+    } else {
+      content = const SizedBox(height: 18);
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 26),
+      child: Center(child: content),
+    );
+  }
+
+  Widget _buildFeedHeader(int count) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, AppSpacing.xs, 4, 6),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 17,
+            decoration: BoxDecoration(
+              color: AppColors.campusBlue,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '最新动态',
+            style: TextStyle(
+              fontSize: 16.5,
+              height: 1.2,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.1,
+              color: AppColors.ink,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            '共 $count 则',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.2,
+              fontWeight: FontWeight.w500,
+              color: AppColors.faint,
             ),
           ),
         ],
@@ -758,128 +721,341 @@ class _NewsPageState extends State<NewsPage> {
     );
   }
 
-  Widget _buildRow(NewsItem item) {
-    final read = _isRead(item);
-    final sectionLabel = item.cname.isEmpty ? _sectionName(item.cid) : item.cname;
-    final hasThumb = item.firstPic != null;
-    return M3SurfaceCard(
-      key: ValueKey<String>('news-item-${item.id}'),
-      radius: AppRadii.card,
-      color: AppColors.surface,
-      padding: const EdgeInsets.all(14),
-      onTap: () => _openItem(item),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!read)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 7, right: 7),
-                        child: Container(
-                          key: ValueKey<String>('news-unread-${item.id}'),
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: AppColors.campusBlue,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.35,
-                          fontWeight: read ? FontWeight.w500 : FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
+  Widget _buildHeadline(NewsItem item) {
+    final category = item.cname.isEmpty ? _sectionName(item.cid) : item.cname;
+    final unread = !_isRead(item);
+    final pigment = AppColors.pigmentFor(category);
+    final pic = item.firstPic;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fallbackStart = isDark
+        ? Color.alphaBlend(
+            Colors.black.withValues(alpha: 0.32),
+            AppColors.blueWash,
+          )
+        : AppColors.campusBlueDeep;
+    final fallbackEnd = isDark
+        ? Color.alphaBlend(
+            AppColors.campusBlue.withValues(alpha: 0.36),
+            AppColors.blueWash,
+          )
+        : AppColors.campusBlue;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: M3SurfaceCard(
+        key: ValueKey<String>('news-item-${item.id}'),
+        radius: AppRadii.overlay,
+        onTap: () => _openItem(item),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final height = (width * 0.62).clamp(222.0, 340.0).toDouble();
+            return SizedBox(
+              width: width,
+              height: height,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [fallbackStart, fallbackEnd],
                       ),
                     ),
-                  ],
-                ),
-                if (item.desc.isNotEmpty && !hasThumb) ...[
-                  const SizedBox(height: 5),
-                  Text(
-                    item.desc,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.4,
-                      color: AppColors.muted,
+                  ),
+                  if (pic != null)
+                    _newsThumbnail(
+                      context,
+                      pic,
+                      width,
+                      height,
+                      frameBuilder: (context, child, frame, wasSynchronous) {
+                        if (wasSynchronous || frame != null) return child;
+                        return const SizedBox.shrink();
+                      },
+                      errorBuilder: (context, error, stack) =>
+                          const SizedBox.shrink(),
+                    )
+                  else
+                    Positioned(
+                      right: -18,
+                      top: 12,
+                      child: Icon(
+                        Icons.auto_stories_rounded,
+                        size: 188,
+                        color: Colors.white.withValues(alpha: 0.10),
+                      ),
+                    ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, 0.34, 0.58, 1.0],
+                        colors: [
+                          Colors.transparent,
+                          Color(0x0F000000),
+                          Color(0x8A000000),
+                          Color(0xDB000000),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    top: 16,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _NewsTag(
+                              label: category,
+                              background: pigment.$1,
+                              foreground: pigment.$2,
+                            ),
+                          ),
+                        ),
+                        if (unread) ...[
+                          const SizedBox(width: 10),
+                          _UnreadPill(
+                            key: ValueKey<String>('news-unread-${item.id}'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    left: 18,
+                    right: 18,
+                    bottom: 18,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '本期头条',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            height: 1.2,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                            color: Colors.white.withValues(alpha: 0.78),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          item.title,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 22,
+                            height: 1.3,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.1,
+                            color: Colors.white,
+                            shadows: const [
+                              Shadow(
+                                color: Color(0x59000000),
+                                blurRadius: 10,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              item.shortDate,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.2,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.4,
+                                color: Colors.white.withValues(alpha: 0.82),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ],
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2.5,
-                      ),
-                      decoration: ShapeDecoration(
-                        color: AppColors.blueWash,
-                        shape: const StadiumBorder(),
-                      ),
-                      child: Text(
-                        sectionLabel,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.campusBlueDeep,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(NewsItem item, {required bool isLast}) {
+    final category = item.cname.isEmpty ? _sectionName(item.cid) : item.cname;
+    final unread = !_isRead(item);
+    final pigment = AppColors.pigmentFor(category);
+    final pic = item.firstPic;
+    final desc = item.desc.trim();
+    final showSummary = pic == null && desc.isNotEmpty;
+    return Column(
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: ValueKey<String>('news-item-${item.id}'),
+            borderRadius: BorderRadius.circular(AppRadii.small),
+            onTap: () => _openItem(item),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 16, 4, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (unread) ...[
+                              Container(
+                                key: ValueKey<String>('news-unread-${item.id}'),
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: AppColors.campusBlue,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: Text(
+                                category,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.25,
+                                  color: pigment.$2,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 2.5,
+                              height: 2.5,
+                              decoration: BoxDecoration(
+                                color: AppColors.faint.withValues(alpha: 0.7),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              item.shortDate,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.25,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.2,
+                                color: AppColors.faint,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
+                        const SizedBox(height: 7),
+                        Text(
+                          item.title,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            height: 1.42,
+                            fontWeight: unread
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        if (showSummary) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            desc,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.55,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    if (item.shortDate.isNotEmpty)
-                      Text(
-                        item.shortDate,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.faint,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          if (hasThumb) ...[
-            const SizedBox(width: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadii.small),
-              child: _newsThumbnail(
-                context,
-                item.firstPic!,
-                96,
-                72,
-                errorBuilder: (context, error, stack) => Container(
-                  width: 96,
-                  height: 72,
-                  color: AppColors.surfaceAlt,
-                  child: Icon(
-                    Icons.image_not_supported_outlined,
-                    size: 20,
-                    color: AppColors.faint,
                   ),
-                ),
+                  if (pic != null) ...[
+                    const SizedBox(width: 14),
+                    _buildFeedThumb(context, pic),
+                  ],
+                ],
               ),
             ),
-          ],
-        ],
+          ),
+        ),
+        if (!isLast)
+          Divider(
+            height: 1,
+            thickness: 1,
+            indent: 4,
+            endIndent: 4,
+            color: AppColors.lineSoft,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildFeedThumb(BuildContext context, String url) {
+    const width = 108.0;
+    const height = 82.0;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: _newsThumbnail(
+        context,
+        url,
+        width,
+        height,
+        frameBuilder: (context, child, frame, wasSynchronous) {
+          if (wasSynchronous || frame != null) return child;
+          return Container(
+            width: width,
+            height: height,
+            color: AppColors.surfaceAlt,
+          );
+        },
+        errorBuilder: (context, error, stack) => Container(
+          width: width,
+          height: height,
+          color: AppColors.surfaceAlt,
+          child: Center(
+            child: Icon(
+              Icons.image_not_supported_outlined,
+              size: 22,
+              color: AppColors.faint,
+            ),
+          ),
+        ),
       ),
     );
   }

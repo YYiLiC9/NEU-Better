@@ -1,8 +1,30 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+val releaseStoreFile = keystoreProperties.getProperty("storeFile")?.let { path ->
+    val candidate = File(path)
+    if (candidate.isAbsolute) candidate else rootProject.file(path)
+}
+
+val releaseSigningReady =
+    releaseStoreFile?.isFile == true &&
+        !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyPassword").isNullOrBlank()
+
+// CI 出包时通过 ORG_GRADLE_PROJECT_requireReleaseSigning=true 强制要求正式密钥。
+val requireReleaseSigning = project.hasProperty("requireReleaseSigning")
 
 android {
     namespace = "com.neubetterpro.neu_better_pro"
@@ -15,7 +37,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.neubetterpro.neu_better_pro"
         // 传 -PbranchTag=xxx 时生成独立包名与应用名后缀，使分支测试包可与其它包并存。
         val branchTag = ((project.findProperty("branchTag") as String?)
@@ -35,8 +56,6 @@ android {
         if (branchSuffix.isNotEmpty()) {
             applicationIdSuffix = ".b_$branchSuffix"
         }
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
@@ -47,11 +66,33 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseSigningReady) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseSigningReady) {
+                signingConfigs.getByName("release")
+            } else if (requireReleaseSigning) {
+                throw GradleException(
+                    "缺少正式签名配置：请在 android/key.properties 中填写 storeFile/storePassword/" +
+                        "keyAlias/keyPassword（模板见 android/key.properties.example）。",
+                )
+            } else {
+                logger.warn(
+                    "未配置正式签名（android/key.properties），release 包将临时使用调试密钥，" +
+                        "不能用于分发。",
+                )
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

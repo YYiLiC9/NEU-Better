@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      skip_windows:
+        description: 跳过 Windows 打包（仅用于 Windows 构建环境故障时应急）
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.47.9'
+
+jobs:
+  verify:
+    name: 检查与测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: 版本与 tag 一致性
+        run: |
+          set -euo pipefail
+          version_line=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
+          version=${version_line%%+*}
+          build=${version_line##*+}
+          echo "pubspec: version=$version build=$build"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME 与 pubspec 版本 v$version 不一致"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ -n "${GITHUB_TOKEN:-}" ]; then
+            latest=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" \
+              | jq -r '.tag_name // empty') || latest=""
+            if [ -n "$latest" ]; then
+              newest=$(printf '%s\n%s\n' "$latest" "v$version" | sort -V | tail -1)
+              if [ "$newest" != "v$version" ] || [ "$latest" = "v$version" ]; then
+                echo "::error::新版本 v$version 必须高于最新发布 $latest"
+                exit 1
+              fi
+            fi
+            echo "latest release: ${latest:-none}"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    name: Android APK
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: 写入正式签名配置
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::缺少 ANDROID_KEYSTORE_BASE64 仓库密钥"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/keystore.jks
+          {
+            echo 'storeFile=keystore.jks'
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+      - name: 构建 APK
+        env:
+          ORG_GRADLE_PROJECT_requireReleaseSigning: 'true'
+        run: flutter build apk --release
+      - name: 校验签名指纹
+        env:
+          EXPECTED_SHA256: ${{ vars.ANDROID_SIGNING_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$EXPECTED_SHA256" ]; then
+            echo "::error::缺少 ANDROID_SIGNING_SHA256 仓库变量"
+            exit 1
+          fi
+          apksigner=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -1)
+          actual=$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'A-F' 'a-f')
+          echo "expected=$EXPECTED_SHA256"
+          echo "actual=$actual"
+          if [ "$actual" != "$(echo "$EXPECTED_SHA256" | tr 'A-F' 'a-f')" ]; then
+            echo "::error::APK 签名证书与仓库记录的指纹不一致"
+            exit 1
+          fi
+      - name: 重命名并准备摘要
+        run: |
+          set -euo pipefail
+          version=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//' | cut -d+ -f1)
+          mv build/app/outputs/flutter-apk/app-release.apk "NEU-Better-$version-android.apk"
+          sha256sum "NEU-Better-$version-android.apk" > "NEU-Better-$version-android.apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: |
+            NEU-Better-*-android.apk
+            NEU-Better-*-android.apk.sha256
+
+  windows:
+    name: Windows 便携包
+    needs: verify
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_windows) }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: 打包 ZIP
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Split('+')[0]
+          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "NEU-Better-$version-windows-x64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: NEU-Better-*-windows-x64.zip
+
+  publish:
+    name: 发布 Release
+    needs: [android, windows]
+    if: ${{ always() && github.ref_type == 'tag' && needs.android.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-release'
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          prerelease: false
+          files: |
+            NEU-Better-*
+          body: |
+            自动构建自 `${{ github.sha }}`。
+
+            - Android：`NEU-Better-<版本>-android.apk`（与历史正式包同一签名证书）
+            - Windows：`NEU-Better-<版本>-windows-x64.zip`

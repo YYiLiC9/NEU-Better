@@ -1,44 +1,43 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/m3_surfaces.dart';
-import '../../app/widgets/miuix_widgets.dart';
 import '../../app/widgets/secondary_page_header.dart';
-import '../../app/widgets/windows_title_bar.dart';
 import '../../core/models/news_models.dart';
 
-/// 板块选择页：校内通知固定必选且禁用，其余可搜索、分组多选。
+/// 板块选择页：可搜索、分组多选；已选板块可长按拖动排序。
 ///
-/// 完成后通过 [Navigator.pop] 返回 `List<String>`（始终包含校内通知）。
+/// 每次勾选或排序都会通过 [onChanged] 即时回传最新的板块顺序。
 class NewsSectionsPage extends StatefulWidget {
   const NewsSectionsPage({
     super.key,
     required this.sections,
     required this.initialSelected,
+    required this.onChanged,
   });
 
   final List<NewsSection> sections;
   final List<String> initialSelected;
+  final ValueChanged<List<String>> onChanged;
 
   @override
   State<NewsSectionsPage> createState() => _NewsSectionsPageState();
 }
 
 class _NewsSectionsPageState extends State<NewsSectionsPage> {
-  static const double _maxContentWidth = 820;
-
   late final TextEditingController _search;
-  late Set<String> _selected;
+  late final List<String> _selected;
   String _query = '';
 
   @override
   void initState() {
     super.initState();
     _search = TextEditingController();
-    _selected = <String>{
-      NewsPrefs.internalNoticeId,
-      ...widget.initialSelected,
-    }..removeWhere((id) => id.isEmpty);
+    _selected = <String>[];
+    for (final id in widget.initialSelected) {
+      if (id.isNotEmpty && !_selected.contains(id)) _selected.add(id);
+    }
   }
 
   @override
@@ -63,125 +62,86 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
     return groups;
   }
 
+  NewsSection? _sectionOf(String id) {
+    for (final section in widget.sections) {
+      if (section.id == id) return section;
+    }
+    return null;
+  }
+
   void _toggle(String id) {
     setState(() {
-      if (_selected.contains(id)) {
-        _selected.remove(id);
+      final index = _selected.indexOf(id);
+      if (index >= 0) {
+        _selected.removeAt(index);
       } else {
         _selected.add(id);
       }
     });
+    _emit();
   }
 
-  void _done() {
-    final ids = <String>[
-      NewsPrefs.internalNoticeId,
-      for (final section in widget.sections)
-        if (section.id != NewsPrefs.internalNoticeId &&
-            _selected.contains(section.id))
-          section.id,
-    ];
-    Navigator.of(context).pop(ids);
+  void _reorder(int oldIndex, int newIndex) {
+    setState(() {
+      final id = _selected.removeAt(oldIndex);
+      _selected.insert(newIndex, id);
+    });
+    _emit();
   }
 
-  bool get _compact => MediaQuery.sizeOf(context).width < 760;
+  void _emit() {
+    final valid = widget.sections.map((section) => section.id).toSet();
+    widget.onChanged(<String>[
+      for (final id in _selected)
+        if (valid.contains(id)) id,
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
     final groups = _grouped;
-    final pageBackground = Theme.of(context).scaffoldBackgroundColor;
-    final horizontalPad = _compact ? 16.0 : 24.0;
-    return Scaffold(
-      backgroundColor: pageBackground,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (showWindowsTitleBar) const WindowsTitleBar(),
-            SecondaryPageHeader(
-              title: '选择板块',
-              onBack: () => Navigator.of(context).maybePop(),
-              actions: [
-                FilledButton.tonal(
-                  key: const Key('news-sections-done'),
-                  onPressed: _done,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 34),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  child: Text('完成 · 已选 ${_selected.length}'),
-                ),
-              ],
-            ),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: _maxContentWidth,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPad,
-                          6,
-                          horizontalPad,
-                          10,
-                        ),
-                        child: TextField(
-                          key: const Key('news-sections-search'),
-                          controller: _search,
-                          style: TextStyle(fontSize: 14, color: AppColors.ink),
-                          decoration: InputDecoration(
-                            hintText: '搜索板块',
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              size: 19,
-                              color: AppColors.muted,
-                            ),
-                            suffixIcon: _query.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: '清空搜索',
-                                    icon: Icon(
-                                      Icons.close_rounded,
-                                      size: 18,
-                                      color: AppColors.muted,
-                                    ),
-                                    onPressed: () {
-                                      _search.clear();
-                                      setState(() => _query = '');
-                                    },
-                                  ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.edgeToEdgeOverlayStyle(isDark: isDark),
+      child: Scaffold(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SecondaryPageHeader(
+                title: '选择板块',
+                onBack: () => Navigator.of(context).maybePop(),
+              ),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                            child: _buildSearchField(),
                           ),
-                          onChanged: (value) => setState(() => _query = value),
                         ),
-                      ),
-                      Expanded(
-                        child: ListView(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPad,
-                            0,
-                            horizontalPad,
-                            28 + MediaQuery.paddingOf(context).bottom,
+                        if (_selected.isNotEmpty) ...[
+                          SliverToBoxAdapter(child: _buildSelectedHeader()),
+                          SliverReorderableList(
+                            itemCount: _selected.length,
+                            onReorderItem: _reorder,
+                            itemBuilder: _buildSelectedRow,
                           ),
-                          children: [
-                            for (final entry in groups.entries) ...[
-                              if (entry.key.trim().isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 10),
-                                  child: MiuixSectionTitle(entry.key),
-                                ),
-                              M3SurfaceCard(
+                          const SliverToBoxAdapter(child: SizedBox(height: 10)),
+                        ],
+                        for (final entry in groups.entries) ...[
+                          SliverToBoxAdapter(child: _buildGroupHeader(entry.key)),
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                              child: M3SurfaceCard(
                                 radius: AppRadii.card,
-                                color: AppColors.surface,
                                 child: Column(
                                   children: [
                                     for (
@@ -192,102 +152,278 @@ class _NewsSectionsPageState extends State<NewsSectionsPage> {
                                       if (i > 0)
                                         Divider(
                                           height: 1,
-                                          thickness: 0.6,
-                                          indent: 52,
+                                          thickness: 1,
+                                          indent: 12,
+                                          endIndent: 12,
                                           color: AppColors.lineSoft,
                                         ),
-                                      _buildSectionTile(entry.value[i]),
+                                      _buildTile(entry.value[i]),
                                     ],
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 10),
-                            ],
-                            if (groups.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 24),
-                                child: M3SurfaceCard(
-                                  radius: AppRadii.card,
-                                  color: AppColors.surface,
-                                  padding: const EdgeInsets.all(24),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      M3IconBadge(
-                                        icon: Icons.search_off_rounded,
-                                        color: AppColors.muted,
-                                        size: 46,
-                                        iconSize: 22,
-                                        radius: AppRadii.small,
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Text(
-                                        '没有匹配的板块',
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
+                            ),
+                          ),
+                        ],
+                        if (groups.isEmpty)
+                          SliverToBoxAdapter(child: _buildEmptyResult()),
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: 28 + MediaQuery.paddingOf(context).bottom,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildSectionTile(NewsSection section) {
-    final locked = section.id == NewsPrefs.internalNoticeId;
-    final tile = CheckboxListTile(
-      key: ValueKey('news-section-${section.id}'),
-      value: locked ? true : _selected.contains(section.id),
-      onChanged: locked ? null : (_) => _toggle(section.id),
-      controlAffinity: ListTileControlAffinity.leading,
-      dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-      activeColor: AppColors.campusBlue,
-      title: Row(
+  Widget _buildSearchField() {
+    return TextField(
+      key: const Key('news-sections-search'),
+      controller: _search,
+      cursorColor: AppColors.campusBlue,
+      style: TextStyle(fontSize: 14.5, height: 1.3, color: AppColors.ink),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: '搜索板块',
+        hintStyle: TextStyle(
+          fontSize: 13.5,
+          height: 1.3,
+          fontWeight: FontWeight.w500,
+          color: AppColors.faint,
+        ),
+        prefixIcon: Icon(Icons.search_rounded, size: 19, color: AppColors.muted),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 42,
+          minHeight: 42,
+        ),
+        filled: true,
+        fillColor: AppColors.surface,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          borderSide: BorderSide(color: AppColors.campusBlue, width: 1.2),
+        ),
+      ),
+      onChanged: (value) => setState(() => _query = value),
+    );
+  }
+
+  Widget _buildSelectedHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Row(
         children: [
+          Text(
+            '已选 ${_selected.length}',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.2,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+              color: AppColors.muted,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Icon(
+            Icons.drag_indicator_rounded,
+            size: 14,
+            color: AppColors.faint,
+          ),
+          const SizedBox(width: 3),
           Expanded(
             child: Text(
-              section.name,
+              '长按能够拖动已选选项进行排序',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
               style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w500,
-                color: locked ? AppColors.muted : AppColors.ink,
+                fontSize: 11.5,
+                height: 1.2,
+                color: AppColors.faint,
               ),
             ),
           ),
-          if (locked)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: ShapeDecoration(
-                color: AppColors.blueWash,
-                shape: const StadiumBorder(),
-              ),
-              child: Text(
-                '必选',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.campusBlueDeep,
-                ),
-              ),
-            ),
         ],
       ),
     );
-    return locked ? Opacity(opacity: 0.72, child: tile) : tile;
+  }
+
+  Widget _buildSelectedRow(BuildContext context, int index) {
+    final id = _selected[index];
+    final section = _sectionOf(id);
+    final name = section?.name ?? '板块';
+    final pigment = AppColors.pigmentFor(section?.group ?? name);
+    return Padding(
+      key: ValueKey<String>('news-selected-$id'),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: ReorderableDelayedDragStartListener(
+        index: index,
+        child: Material(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadii.small),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            height: 46,
+            child: Row(
+              children: [
+                const SizedBox(width: 12),
+                Container(
+                  width: 3,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: pigment.$2,
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.3,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+                ReorderableDragStartListener(
+                  index: index,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    child: Icon(
+                      Icons.drag_handle_rounded,
+                      size: 20,
+                      color: AppColors.faint,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTile(NewsSection section) {
+    final selected = _selected.contains(section.id);
+    return CheckboxListTile(
+      key: ValueKey('news-section-${section.id}'),
+      value: selected,
+      onChanged: (_) => _toggle(section.id),
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.small),
+      ),
+      activeColor: AppColors.campusBlue,
+      checkColor: Theme.of(context).colorScheme.onPrimary,
+      title: Text(
+        section.name,
+        style: TextStyle(
+          fontSize: 14.5,
+          height: 1.35,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          color: AppColors.ink,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGroupHeader(String name) {
+    if (name.trim().isEmpty) return const SizedBox(height: 14);
+    final pigment = AppColors.pigmentFor(name);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 12,
+            decoration: BoxDecoration(
+              color: pigment.$2,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+                color: pigment.$2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyResult() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 56, 20, 0),
+      child: Column(
+        children: [
+          Container(
+            width: 68,
+            height: 68,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.blueWash,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.search_off_rounded,
+              size: 28,
+              color: AppColors.campusBlue,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            '没有匹配的板块',
+            style: TextStyle(
+              fontSize: 15,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '换个关键词试试',
+            style: TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
   }
 }

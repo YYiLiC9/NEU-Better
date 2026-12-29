@@ -12,30 +12,29 @@ import 'package:neu_better_pro/features/news/news_sections_page.dart';
 import 'package:neu_better_pro/features/news/news_store.dart';
 
 void main() {
-  testWidgets('板块选择：校内通知必选且不可关闭，选板块后返回', (tester) async {
+  testWidgets('板块选择：即时生效、取消必选、已选可排序', (tester) async {
     const sections = <NewsSection>[
-      NewsSection(
-        id: NewsPrefs.internalNoticeId,
-        name: '校内通知',
-        group: '新闻资讯',
-      ),
+      NewsSection(id: NewsPrefs.internalNoticeId, name: '校内通知', group: '新闻资讯'),
       NewsSection(id: 'c1', name: '东大要闻', group: '新闻资讯'),
       NewsSection(id: 'c2', name: '媒体东大', group: '新闻资讯'),
       NewsSection(id: 'c3', name: '通知公告', group: '通知公告'),
     ];
-    List<String>? result;
+    var latest = <String>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
             body: Center(
               child: ElevatedButton(
-                onPressed: () async {
-                  result = await Navigator.of(context).push<List<String>>(
-                    MaterialPageRoute<List<String>>(
-                      builder: (_) => const NewsSectionsPage(
+                onPressed: () {
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NewsSectionsPage(
                         sections: sections,
-                        initialSelected: <String>[NewsPrefs.internalNoticeId],
+                        initialSelected: const <String>[
+                          NewsPrefs.internalNoticeId,
+                        ],
+                        onChanged: (ids) => latest = ids,
                       ),
                     ),
                   );
@@ -50,27 +49,64 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    // 校内通知与其它板块同列表，默认选中且不可取消。
-    expect(find.text('校内通知'), findsOneWidget);
-    final lockedTile = tester.widget<CheckboxListTile>(
-      find.byKey(
-        ValueKey('news-section-${NewsPrefs.internalNoticeId}'),
-      ),
+    // 校内通知默认选中，但不再是必选；没有确认按钮。
+    final noticeTile = tester.widget<CheckboxListTile>(
+      find.byKey(ValueKey('news-section-${NewsPrefs.internalNoticeId}')),
     );
-    expect(lockedTile.value, isTrue);
-    expect(lockedTile.onChanged, isNull);
+    expect(noticeTile.value, isTrue);
+    expect(noticeTile.onChanged, isNotNull);
+    expect(find.text('必选'), findsNothing);
+    expect(find.byKey(const Key('news-sections-done')), findsNothing);
+    expect(find.text('保存'), findsNothing);
 
-    // 选中一个板块。
+    // 取消校内通知，再按 c2、c1 的顺序选中。
+    await tester.tap(
+      find.byKey(ValueKey('news-section-${NewsPrefs.internalNoticeId}')),
+    );
+    await tester.pumpAndSettle();
+    expect(latest, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('news-section-c2')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('news-section-c1')));
     await tester.pumpAndSettle();
+    expect(latest, <String>['c2', 'c1']);
 
-    await tester.tap(find.byKey(const Key('news-sections-done')));
+    expect(find.text('长按能够拖动已选选项进行排序'), findsOneWidget);
+    final c2Before = tester
+        .getTopLeft(find.byKey(const ValueKey('news-selected-c2')))
+        .dy;
+    final c1Before = tester
+        .getTopLeft(find.byKey(const ValueKey('news-selected-c1')))
+        .dy;
+    expect(c2Before, lessThan(c1Before));
+
+    // 拖动 c1 的把手到最前（长按整行亦可拖动，这里用把手保证测试稳定）。
+    final c1Handle = find.descendant(
+      of: find.byKey(const ValueKey('news-selected-c1')),
+      matching: find.byIcon(Icons.drag_handle_rounded),
+    );
+    final gesture = await tester.startGesture(tester.getCenter(c1Handle));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 3; i++) {
+      await gesture.moveBy(const Offset(0, -30));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(result, isNotNull);
-    expect(result, contains(NewsPrefs.internalNoticeId));
-    expect(result, contains('c1'));
-    expect(result, isNot(contains('c2')));
+    expect(latest, <String>['c1', 'c2']);
+    final c1After = tester
+        .getTopLeft(find.byKey(const ValueKey('news-selected-c1')))
+        .dy;
+    final c2After = tester
+        .getTopLeft(find.byKey(const ValueKey('news-selected-c2')))
+        .dy;
+    expect(c1After, lessThan(c2After));
+
+    // 返回即可，无需确认。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
   });
 
   testWidgets('新闻详情渲染标题与正文段落', (tester) async {
@@ -325,7 +361,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: NewsDetailPage(
-          item: _item(url: 'http://xsc.neu.edu.cn/2026/0423/c9288a452951/page.htm'),
+          item: _item(
+            url: 'http://xsc.neu.edu.cn/2026/0423/c9288a452951/page.htm',
+          ),
           initialDetail: _detail(
             url: 'http://xsc.neu.edu.cn/2026/0423/c9288a452951/page.htm',
           ),
@@ -346,7 +384,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: NewsDetailPage(
-          item: _item(url: 'http://xsc.neu.edu.cn/2026/0423/c9288a452951/page.htm'),
+          item: _item(
+            url: 'http://xsc.neu.edu.cn/2026/0423/c9288a452951/page.htm',
+          ),
           initialDetail: _detail(
             url: 'http://xsc.neu.edu.cn/2026/0423/c9288a452951/page.htm',
           ),
@@ -418,6 +458,34 @@ void main() {
     await tester.tap(find.byKey(const Key('news-open-original-error')));
     await tester.pumpAndSettle();
     expect(opened, <String>['https://aao.neu.edu.cn/x']);
+  });
+
+  testWidgets('研究生院官网条目在门户详情失败时自动抓取官网原文', (tester) async {
+    final client = _FakeNewsClient(
+      article: const NewsExternalArticle(
+        html: '<p>研究生院官网正文</p>',
+        finalUrl:
+            'http://www.graduate.neu.edu.cn/2026/1202/c9469a483956/page.htm',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NewsDetailPage(
+          item: _item(
+            id: 'graduate-c9469a483956',
+            url: 'http://www.graduate.neu.edu.cn/2026/1202/c9469a483956/page.htm',
+          ),
+          client: client,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('研究生院官网正文'), findsOneWidget);
+    expect(find.text('详情加载失败'), findsNothing);
+    expect(client.fetchedUrls, <String>[
+      'http://www.graduate.neu.edu.cn/2026/1202/c9469a483956/page.htm',
+    ]);
   });
 
   testWidgets('相对 detail.url 按栏目 baseUrl 解析原文地址', (tester) async {
@@ -514,7 +582,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('新闻'), findsOneWidget);
+    expect(find.text('东大校刊'), findsOneWidget);
     expect(find.text('全部'), findsOneWidget);
     expect(find.byKey(const ValueKey('news-tab-__all__')), findsOneWidget);
     expect(find.byKey(const ValueKey('news-tab-c1')), findsOneWidget);
@@ -523,8 +591,8 @@ void main() {
     expect(find.byKey(const ValueKey('news-unread-h1')), findsOneWidget);
     expect(find.byKey(const ValueKey('news-unread-r1')), findsOneWidget);
 
-    // 清除未读后未读圆点消失。
-    await tester.tap(find.text('清除未读'));
+    // 清除未读后未读标记消失。
+    await tester.tap(find.byTooltip('清除未读'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('news-unread-h1')), findsNothing);
     expect(find.byKey(const ValueKey('news-unread-r1')), findsNothing);
@@ -535,6 +603,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('东大要闻标题'), findsOneWidget);
     expect(find.text('头条通知标题'), findsNothing);
+
+    // 板块选择页改动即时保存，返回后标签与列表立即同步。
+    await tester.tap(find.byTooltip('选择板块'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('news-section-c1')));
+    await tester.pumpAndSettle();
+    expect(store.prefs.selectedCids, <String>[NewsPrefs.internalNoticeId]);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('news-tab-c1')), findsNothing);
+    expect(find.text('头条通知标题'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -543,53 +622,52 @@ void main() {
       ('Android', const Size(412, 915), false),
       ('Windows', const Size(1200, 800), true),
     ]) {
-      testWidgets(
-        '新闻列表页适配 ${dark ? "深色" : "浅色"} / $label 视口无溢出',
-        (tester) async {
-          tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = size;
-          addTearDown(tester.view.reset);
-          addTearDown(() {
-            AppColors.setDark(false);
-            AppColors.setDesktop(false);
-          });
-          AppColors.setDark(dark);
-          AppColors.setDesktop(desktop);
+      testWidgets('新闻列表页适配 ${dark ? "深色" : "浅色"} / $label 视口无溢出', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        addTearDown(() {
+          AppColors.setDark(false);
+          AppColors.setDesktop(false);
+        });
+        AppColors.setDark(dark);
+        AppColors.setDesktop(desktop);
 
-          final store = _MemoryNewsStore(
-            prefs: const NewsPrefs(
-              selectedCids: <String>[NewsPrefs.internalNoticeId, 'c1'],
+        final store = _MemoryNewsStore(
+          prefs: const NewsPrefs(
+            selectedCids: <String>[NewsPrefs.internalNoticeId, 'c1'],
+          ),
+        );
+        final client = _FakeNewsClient(
+          sectionsData: const <NewsSection>[
+            NewsSection(
+              id: NewsPrefs.internalNoticeId,
+              name: '校内通知',
+              group: '新闻资讯',
             ),
-          );
-          final client = _FakeNewsClient(
-            sectionsData: const <NewsSection>[
-              NewsSection(
-                id: NewsPrefs.internalNoticeId,
-                name: '校内通知',
-                group: '新闻资讯',
-              ),
-              NewsSection(id: 'c1', name: '东大要闻', group: '新闻资讯'),
-            ],
-            itemsByCid: const <String, List<NewsItem>>{
-              NewsPrefs.internalNoticeId: _sampleNewsItems,
-              'c1': <NewsItem>[],
-            },
-          );
+            NewsSection(id: 'c1', name: '东大要闻', group: '新闻资讯'),
+          ],
+          itemsByCid: const <String, List<NewsItem>>{
+            NewsPrefs.internalNoticeId: _sampleNewsItems,
+            'c1': <NewsItem>[],
+          },
+        );
 
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: dark ? AppTheme.dark : AppTheme.light,
-              home: NewsPage(client: client, store: store, onBack: () {}),
-            ),
-          );
-          await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: dark ? AppTheme.dark : AppTheme.light,
+            home: NewsPage(client: client, store: store, onBack: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-          expect(find.text('新闻'), findsOneWidget);
-          expect(find.text('新闻标题一'), findsOneWidget);
-          expect(find.text('新闻标题二'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-        },
-      );
+        expect(find.text('东大校刊'), findsOneWidget);
+        expect(find.text('新闻标题一'), findsOneWidget);
+        expect(find.text('新闻标题二'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
     }
   }
 }
@@ -657,8 +735,7 @@ NewsDetail _detail({
 );
 
 class _MemoryNewsStore extends NewsStore {
-  _MemoryNewsStore({NewsPrefs? prefs})
-    : prefs = prefs ?? NewsPrefs.defaults();
+  _MemoryNewsStore({NewsPrefs? prefs}) : prefs = prefs ?? NewsPrefs.defaults();
 
   NewsPrefs prefs;
   Set<String> readIds = <String>{};
