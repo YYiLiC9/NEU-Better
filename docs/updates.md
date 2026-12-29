@@ -14,7 +14,8 @@
 
 正式包必须始终使用同一把签名证书，否则已安装用户无法覆盖升级。
 
-- 证书指纹（SHA-256）：`543C3CEF62969DC570FB2895552A95D1B7BFFD583B7F452889081F241EA7033A`
+- 证书指纹（SHA-256）：`8887585C9E84E4067C3DAC537483C69C84F9BCDE2126586732008FF7EFA288CF`
+- 证书有效期：2026-12-29 至 3025-12-29（999 年），RSA 4096 / SHA384withRSA，DN `CN=NEU Better, OU=Release, O=NEU Better, L=Shenyang, ST=Liaoning, C=CN`。
 - 本机密钥位置：`.tools/keys/neubetter-release.jks`（工程内，`.tools/` 已被忽略），别名 `neubetter`；密码记录在 `.tools/keys/credentials.txt`，**必须转存到团队密码库或离线介质**，丢失后无法恢复。
 - CI 使用仓库 Secrets：`ANDROID_KEYSTORE_BASE64`（密钥文件 base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`；仓库 Variable：`ANDROID_SIGNING_SHA256`（上面的指纹，用于构建后校验）。
 - `android/key.properties` 只在本机存在（已忽略），模板见 `android/key.properties.example`。缺失时本地 `flutter build apk --release` 会回落到调试密钥并打印警告；CI 通过 `ORG_GRADLE_PROJECT_requireReleaseSigning=true` 强制要求正式密钥，缺少即失败。
