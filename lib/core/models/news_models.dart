@@ -142,17 +142,14 @@ class NewsPrefs {
     );
   }
 
-  /// 动态校正：去掉失效栏目、去重、并保证「校内通知」始终在列。
+  /// 动态校正：去掉失效栏目、去重，保留用户排定的顺序（可为空）。
   List<String> normalized(Iterable<String> validIds) {
     final valid = validIds.toSet();
     final result = <String>[];
-    void add(String id) {
-      if (!result.contains(id)) result.add(id);
-    }
-
-    add(internalNoticeId);
     for (final id in selectedCids) {
-      if (valid.isEmpty || valid.contains(id)) add(id);
+      if (result.contains(id)) continue;
+      if (valid.isNotEmpty && !valid.contains(id)) continue;
+      result.add(id);
     }
     return result;
   }

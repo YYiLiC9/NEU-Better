@@ -130,12 +130,17 @@ void main() {
       expect(prefs.selectedCids, <String>[NewsPrefs.internalNoticeId]);
     });
 
-    test('normalized 保证校内通知且过滤失效栏目', () {
+    test('normalized 过滤失效栏目、去重并保留顺序', () {
       const prefs = NewsPrefs(
-        selectedCids: <String>['officia1', 'stale', 'officia1'],
+        selectedCids: <String>['officia1', 'stale', 'officia1', 'a'],
       );
-      final normalized = prefs.normalized(<String>['officia1']);
-      expect(normalized, <String>[NewsPrefs.internalNoticeId, 'officia1']);
+      final normalized = prefs.normalized(<String>['officia1', 'a']);
+      expect(normalized, <String>['officia1', 'a']);
+    });
+
+    test('normalized 允许全部取消', () {
+      const prefs = NewsPrefs(selectedCids: <String>[]);
+      expect(prefs.normalized(<String>['officia1']), isEmpty);
     });
 
     test('toJson / fromJson 往返', () {
