@@ -106,20 +106,38 @@ jobs:
           ORG_GRADLE_PROJECT_requireReleaseSigning: 'true'
         run: flutter build apk --release
       - name: 校验签名指纹
+        shell: bash
         env:
           EXPECTED_SHA256: ${{ vars.ANDROID_SIGNING_SHA256 }}
         run: |
           set -euo pipefail
-          if [ -z "$EXPECTED_SHA256" ]; then
+          expected=$(echo "$EXPECTED_SHA256" | tr 'A-F' 'a-f' | tr -d ' \r')
+          if [ -z "$expected" ]; then
             echo "::error::缺少 ANDROID_SIGNING_SHA256 仓库变量"
             exit 1
           fi
-          apksigner=$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -1)
-          actual=$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'A-F' 'a-f')
-          echo "expected=$EXPECTED_SHA256"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          apksigner=$(find "$sdk_root/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          echo "sdk_root=$sdk_root"
+          echo "apksigner=$apksigner"
+          if [ -z "$apksigner" ]; then
+            echo "::error::未找到 apksigner 可执行文件"
+            exit 1
+          fi
+          out_file=$(mktemp)
+          set +e
+          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk > "$out_file" 2>&1
+          rc=$?
+          set -e
+          cat "$out_file"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::apksigner 校验退出码 $rc"
+            exit "$rc"
+          fi
+          actual=$(sed -n 's/^.*certificate SHA-256 digest: //p' "$out_file" | head -1 | tr 'A-F' 'a-f' | tr -d ' \r')
+          echo "expected=$expected"
           echo "actual=$actual"
-          if [ "$actual" != "$(echo "$EXPECTED_SHA256" | tr 'A-F' 'a-f')" ]; then
+          if [ -z "$actual" ] || [ "$actual" != "$expected" ]; then
             echo "::error::APK 签名证书与仓库记录的指纹不一致"
             exit 1
           fi
@@ -180,5 +198,7 @@ jobs:
           body: |
             自动构建自 `${{ github.sha }}`。
 
-            - Android：`NEU-Better-<版本>-android.apk`（与历史正式包同一签名证书）
+            - Android：`NEU-Better-<版本>-android.apk`
             - Windows：`NEU-Better-<版本>-windows-x64.zip`
+
+            > 签名证书说明：0.5.3 及更早版本使用旧的调试签名，本版本起使用正式签名证书。老版本用户请先备份好需要保留的数据（如已同步云端账号数据），卸载旧版后再安装本 APK；此后版本均可正常覆盖更新。
