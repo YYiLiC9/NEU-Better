@@ -1,8 +1,10 @@
+import 'package:flex_seed_scheme/flex_seed_scheme.dart' show FlexSchemeVariant;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/app/app.dart';
 import 'package:neu_better_pro/app/theme/app_theme.dart';
+import 'package:neu_better_pro/app/theme/theme_palette.dart';
 import 'package:neu_better_pro/core/auth/auth_session.dart';
 import 'package:neu_better_pro/core/settings/app_settings.dart';
 import 'package:neu_better_pro/features/auth/auth_controller.dart';
@@ -57,17 +59,25 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // MIUIX 浅色令牌 + 默认小米蓝，且 PC 端不显示 e码通
+      // MIUIX 浅色令牌 + 默认东大蓝，且 PC 端不显示 e码通
+      final expectedDefaultPrimary = applyMiuixNeutralSurfaces(
+        buildSeedColorScheme(
+          kDefaultThemeSeed,
+          FlexSchemeVariant.tonalSpot,
+          Brightness.light,
+        ),
+        Brightness.light,
+      ).primary;
       expect(AppColors.isDesktop, isTrue);
       expect(AppColors.canvas, const Color(0xFFF7F7F7));
       expect(AppColors.surface, const Color(0xFFFFFFFF));
-      expect(AppColors.campusBlue, const Color(0xFF3482FF));
+      expect(AppColors.campusBlue, expectedDefaultPrimary);
       expect(find.text('e码通'), findsNothing);
       expect(find.text('首页'), findsWidgets);
       expect(find.text('课表'), findsWidgets);
       expect(tester.takeException(), isNull);
 
-      // 打开 PC 两栏设置弹窗：显示调色板、主题色、字体设置，不显示动态取色
+      // 打开 PC 两栏设置弹窗：显示调色板、主题色、字体设置，不显示动态取色与小米蓝
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       expect(find.text('调色板'), findsOneWidget);
@@ -75,12 +85,13 @@ void main() {
       expect(find.text('界面字体'), findsOneWidget);
       expect(find.text('字体大小'), findsOneWidget);
       expect(find.text('动态取色'), findsNothing);
+      expect(find.text('小米蓝'), findsNothing);
 
-      // 切换主题色预设（东大蓝 = 索引 1）
-      await tester.tap(find.text('东大蓝'));
+      // 切换主题色预设（默认绿 = 索引 1）
+      await tester.tap(find.text('默认绿'));
       await tester.pumpAndSettle();
       expect(controller.themeColorValue, 1);
-      expect(AppColors.campusBlue, isNot(const Color(0xFF3482FF)));
+      expect(AppColors.campusBlue, isNot(expectedDefaultPrimary));
 
       // 切换深色模式：验证纯黑 OLED 画布 #000000 与深灰卡片 #1C1C1E
       await tester.tap(find.text('深色'));
