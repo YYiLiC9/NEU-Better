@@ -2,18 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/m3_surfaces.dart';
-import '../../app/widgets/secondary_page_header.dart';
-import '../../app/widgets/windows_title_bar.dart';
 import '../../core/models/news_models.dart';
-import '../../core/network/news_client.dart';
 import '../../core/platform/external_url.dart';
+import '../../core/network/news_client.dart';
 import 'news_html.dart';
 
-/// 原生新闻详情：统一 M3 卡片布局（标题元信息卡 + 正文卡 + 附件卡）。
+/// 原生新闻详情：杂志式标题区 + 圆角阅读卡片 + HTML 转块渲染（段落/图片/标题/列表）。
 ///
+/// 标题直接排在应用画布上，正文收进抬升的阅读面；分类色标与列表页共用粉彩色板。
 /// 内容不使用 WebView；正文为空且存在原文地址时自动抓取外部原文，
 /// 失败后提示在原网页查看；「查看原文」在必要时打开原文网页。
 class NewsDetailPage extends StatefulWidget {
@@ -41,8 +41,6 @@ class NewsDetailPage extends StatefulWidget {
 }
 
 class _NewsDetailPageState extends State<NewsDetailPage> {
-  static const double _maxContentWidth = 760;
-
   late final NewsClient _client;
   NewsDetail? _detail;
   List<NewsBlock> _blocks = const <NewsBlock>[];
@@ -87,6 +85,15 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
       if (blocks.isEmpty) _startExternalFetch();
     } catch (error) {
       if (!mounted) return;
+      if (NewsClient.isGraduateArticleId(widget.item.id) &&
+          _articleUrl != null) {
+        setState(() {
+          _loading = false;
+          _error = null;
+        });
+        _startExternalFetch();
+        return;
+      }
       setState(() {
         _error = error.toString();
         _loading = false;
@@ -199,67 +206,82 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
     _client.markRead(widget.item.id).catchError((_) {});
   }
 
-  bool get _compact => MediaQuery.sizeOf(context).width < 760;
-
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
     final articleUrl = _articleUrl;
-    final pageBackground = Theme.of(context).scaffoldBackgroundColor;
-    final horizontalPad = _compact ? 16.0 : 24.0;
-    return Scaffold(
-      backgroundColor: pageBackground,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (showWindowsTitleBar) const WindowsTitleBar(),
-            SecondaryPageHeader(
-              title: '新闻详情',
-              onBack: () => Navigator.of(context).maybePop(),
-              actions: [
-                if (articleUrl != null)
-                  TextButton(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.edgeToEdgeOverlayStyle(isDark: isDark),
+      child: Scaffold(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          foregroundColor: AppColors.ink,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+          systemOverlayStyle: AppTheme.edgeToEdgeOverlayStyle(isDark: isDark),
+          automaticallyImplyLeading: false,
+          leadingWidth: 62,
+          leading: Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Center(
+              child: _NewsBackButton(
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+          ),
+          actions: [
+            if (articleUrl != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 14),
+                child: Center(
+                  child: TextButton(
                     key: const Key('news-open-original'),
                     onPressed: _openOriginal,
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.campusBlue,
+                      backgroundColor: AppColors.surface,
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: const StadiumBorder(),
                       textStyle: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     child: const Text('查看原文'),
                   ),
-              ],
-            ),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: _maxContentWidth,
-                  ),
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      horizontalPad,
-                      6,
-                      horizontalPad,
-                      36 + MediaQuery.paddingOf(context).bottom,
-                    ),
+                ),
+              ),
+          ],
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                2,
+                20,
+                40 + MediaQuery.paddingOf(context).bottom,
+              ),
+              children: [
+                _buildArticleHeader(detail),
+                M3SurfaceCard(
+                  radius: AppRadii.overlay,
+                  padding: const EdgeInsets.fromLTRB(22, 24, 22, 26),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (detail != null) ...[
-                        _buildMetaCard(detail),
-                        const SizedBox(height: 12),
-                      ],
                       if (_loading)
-                        M3SurfaceCard(
-                          radius: AppRadii.card,
-                          color: AppColors.surface,
+                        Padding(
                           padding: const EdgeInsets.symmetric(vertical: 48),
                           child: Center(
                             child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
+                              strokeWidth: 2,
                               color: AppColors.campusBlue,
                             ),
                           ),
@@ -267,188 +289,220 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
                       else if (_error != null)
                         _buildError()
                       else if (_blocks.isNotEmpty)
-                        M3SurfaceCard(
-                          radius: AppRadii.card,
-                          color: AppColors.surface,
-                          padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-                          child: NewsArticleBody(
-                            blocks: _blocks,
-                            baseItem: widget.item,
-                            onOpenUrl: widget.openUrl,
-                          ),
+                        NewsArticleBody(
+                          blocks: _blocks,
+                          baseItem: widget.item,
+                          onOpenUrl: widget.openUrl,
                         )
                       else if (_externalLoading)
                         _buildExternalLoading()
                       else if (articleUrl != null)
                         _buildExternalFallback()
                       else
-                        M3SurfaceCard(
-                          radius: AppRadii.card,
-                          color: AppColors.surface,
-                          padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-                          child: NewsArticleBody(
-                            blocks: const <NewsBlock>[],
-                            baseItem: widget.item,
-                            onOpenUrl: widget.openUrl,
-                          ),
+                        NewsArticleBody(
+                          blocks: const <NewsBlock>[],
+                          baseItem: widget.item,
+                          onOpenUrl: widget.openUrl,
                         ),
-                      if (detail != null && detail.attachments.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        _buildAttachmentsCard(detail),
-                      ],
-                      if (articleUrl != null) ...[
-                        const SizedBox(height: 16),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: FilledButton.tonalIcon(
-                            onPressed: _openOriginal,
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 17,
-                            ),
-                            label: const Text('查看原文'),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
-              ),
+                if (detail != null && detail.attachments.isNotEmpty)
+                  ..._buildAttachments(detail),
+                if (articleUrl != null) ...[
+                  const SizedBox(height: 20),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: _openOriginal,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.campusBlue,
+                        backgroundColor: AppColors.surface,
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        shape: const StadiumBorder(),
+                        textStyle: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: const Text('查看原文'),
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMetaCard(NewsDetail detail) {
-    final source = detail.cname.isEmpty ? widget.item.cname : detail.cname;
-    final author = detail.author.isEmpty ? widget.item.author : detail.author;
+  Widget _buildArticleHeader(NewsDetail? detail) {
+    final source = (detail != null && detail.cname.isNotEmpty)
+        ? detail.cname
+        : widget.item.cname;
+    final author = (detail != null && detail.author.isNotEmpty)
+        ? detail.author
+        : widget.item.author;
+    final time = (detail != null && detail.publishTime.isNotEmpty)
+        ? detail.publishTime
+        : widget.item.publishTime;
+    final title = (detail != null && detail.title.isNotEmpty)
+        ? detail.title
+        : widget.item.title;
     final meta = <String>[
-      if (source.isNotEmpty) source,
       if (author.isNotEmpty) author,
-      if (detail.publishTime.isNotEmpty) detail.publishTime,
+      if (time.isNotEmpty) time,
     ].join(' · ');
-    return M3SurfaceCard(
-      radius: AppRadii.card,
-      color: AppColors.surface,
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (source.isNotEmpty) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-              decoration: ShapeDecoration(
-                color: AppColors.blueWash,
-                shape: const StadiumBorder(),
-              ),
-              child: Text(
-                source,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.campusBlueDeep,
+    final pigment = AppColors.pigmentFor(source.isEmpty ? '东大校刊' : source);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (source.isNotEmpty) ...[
+          Row(
+            children: [
+              Container(
+                width: 3,
+                height: 13,
+                decoration: BoxDecoration(
+                  color: pigment.$2,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Text(
-            detail.title.isEmpty ? widget.item.title : detail.title,
-            style: TextStyle(
-              fontSize: 19,
-              height: 1.35,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
-            ),
-          ),
-          if (meta.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              meta,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: AppColors.faint,
-                fontFeatures: const [FontFeature.tabularFigures()],
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  source,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.3,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                    color: pigment.$2,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
+          const SizedBox(height: 14),
         ],
-      ),
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 26,
+            height: 1.28,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.2,
+            color: AppColors.ink,
+          ),
+        ),
+        if (meta.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Container(
+                  width: 5,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: AppColors.campusBlue,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  meta,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.5,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.1,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 20),
+      ],
     );
   }
 
   Widget _buildError() {
-    return M3SurfaceCard(
-      radius: AppRadii.card,
-      color: AppColors.surface,
-      padding: const EdgeInsets.all(22),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 36),
       child: Column(
         children: [
-          M3IconBadge(
-            icon: Icons.cloud_off_rounded,
-            color: AppColors.danger,
-            size: 46,
-            iconSize: 22,
-            radius: AppRadii.small,
+          Container(
+            width: 60,
+            height: 60,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.blueWash,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.cloud_off_rounded,
+              size: 26,
+              color: AppColors.campusBlue,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             '详情加载失败',
             style: TextStyle(
-              fontSize: 15,
+              fontSize: 15.5,
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
             ),
           ),
-          if ((_error ?? '').isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+          const SizedBox(height: 6),
+          Text(
+            _error ?? '',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: AppColors.muted,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.tonal(onPressed: _load, child: const Text('重试')),
+          if (_articleUrl != null) ...[
+            const SizedBox(height: 4),
+            TextButton(
+              key: const Key('news-open-original-error'),
+              onPressed: _openOriginal,
+              child: const Text('打开原文'),
             ),
           ],
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: [
-              FilledButton.tonal(onPressed: _load, child: const Text('重试')),
-              if (_articleUrl != null)
-                TextButton(
-                  key: const Key('news-open-original-error'),
-                  onPressed: _openOriginal,
-                  child: const Text('打开原文'),
-                ),
-            ],
-          ),
         ],
       ),
     );
   }
 
   Widget _buildExternalLoading() {
-    return M3SurfaceCard(
-      radius: AppRadii.card,
-      color: AppColors.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 34),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 40),
       child: Column(
         children: [
-          SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              color: AppColors.campusBlue,
-            ),
+          const SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(height: 12),
           Text(
             '正在加载原文…',
-            style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 13, color: AppColors.muted),
           ),
         ],
       ),
@@ -456,16 +510,14 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
   }
 
   Widget _buildExternalFallback() {
-    return M3SurfaceCard(
-      radius: AppRadii.card,
-      color: AppColors.surface,
-      padding: const EdgeInsets.all(22),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         children: [
           M3IconBadge(
             icon: Icons.open_in_new_rounded,
             color: AppColors.campusBlue,
-            size: 46,
+            size: 48,
             iconSize: 22,
             radius: AppRadii.small,
           ),
@@ -475,6 +527,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14.5,
+              height: 1.45,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
             ),
@@ -484,6 +537,7 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
             spacing: 10,
             runSpacing: 8,
             alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               FilledButton(
                 key: const Key('news-open-external'),
@@ -502,43 +556,52 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
     );
   }
 
-  Widget _buildAttachmentsCard(NewsDetail detail) {
+  List<Widget> _buildAttachments(NewsDetail detail) {
     final base = _effectiveBase(detail);
     final urls = <String>[];
     for (final raw in detail.attachments) {
       final resolved = _resolveAgainst(raw, base);
       if (resolved.isNotEmpty) urls.add(normalizeNewsUrl(resolved));
     }
-    if (urls.isEmpty) return const SizedBox.shrink();
-    return M3SurfaceCard(
-      radius: AppRadii.card,
-      color: AppColors.surface,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '附件',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.muted,
+    if (urls.isEmpty) return const <Widget>[];
+    return <Widget>[
+      const SizedBox(height: 24),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 16,
+              decoration: BoxDecoration(
+                color: AppColors.campusBlue,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          for (var i = 0; i < urls.length; i++) ...[
-            if (i > 0) const SizedBox(height: 8),
-            _NewsLinkCard(
-              icon: Icons.attach_file_rounded,
-              label: _urlFileName(urls[i]).isEmpty
-                  ? urls[i]
-                  : _urlFileName(urls[i]),
-              onTap: () => _openUrl(urls[i]),
+            const SizedBox(width: 8),
+            Text(
+              '附件',
+              style: TextStyle(
+                fontSize: 16,
+                height: 1.2,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.1,
+                color: AppColors.ink,
+              ),
             ),
           ],
-        ],
+        ),
       ),
-    );
+      for (final url in urls)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _NewsLinkCard(
+            icon: Icons.attach_file_rounded,
+            label: _urlFileName(url).isEmpty ? url : _urlFileName(url),
+            onTap: () => _openUrl(url),
+          ),
+        ),
+    ];
   }
 
   void _openOriginal() {
@@ -603,34 +666,46 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
   Widget build(BuildContext context) {
     if (widget.blocks.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
+        padding: const EdgeInsets.symmetric(vertical: 32),
         child: Center(
           child: Text(
             '（暂无正文）',
-            style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 13, color: AppColors.muted),
           ),
         ),
       );
     }
-    return SelectionArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final block in widget.blocks) _buildBlock(context, block),
-        ],
+    const maxWidth = 680.0;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: maxWidth),
+        child: SelectionArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final block in widget.blocks) _buildBlock(context, block),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildBlock(BuildContext context, NewsBlock block) {
+    final bodyStyle = TextStyle(
+      fontSize: 15,
+      height: 1.75,
+      letterSpacing: 0.1,
+      color: AppColors.ink,
+    );
     switch (block.kind) {
       case NewsBlockKind.image:
         final url = block.url;
         if (url == null || url.isEmpty) return const SizedBox.shrink();
         return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.only(bottom: 16),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadii.small),
+            borderRadius: BorderRadius.circular(AppRadii.card),
             child: GestureDetector(
               key: const Key('news-image'),
               behavior: HitTestBehavior.opaque,
@@ -644,14 +719,11 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
                   return Container(
                     height: 160,
                     color: AppColors.surfaceAlt,
-                    child: Center(
+                    child: const Center(
                       child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.campusBlue,
-                        ),
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
                     ),
                   );
@@ -662,7 +734,7 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
                   child: Center(
                     child: Text(
                       '图片加载失败',
-                      style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                   ),
                 ),
@@ -709,15 +781,14 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
         );
       case NewsBlockKind.heading:
         return Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 10),
+          padding: const EdgeInsets.only(top: 14, bottom: 8),
           child: Text.rich(
-            TextSpan(
-              children: _spans(block, fontWeight: FontWeight.w700),
-            ),
+            TextSpan(children: _spans(block, fontWeight: FontWeight.w700)),
             style: TextStyle(
-              fontSize: block.level <= 2 ? 16 : 15,
+              fontSize: block.level <= 2 ? 17.5 : 16,
               height: 1.4,
               fontWeight: FontWeight.w700,
+              letterSpacing: -0.1,
               color: AppColors.ink,
             ),
           ),
@@ -729,22 +800,13 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '· ',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  height: 1.65,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.campusBlue,
-                ),
+                '• ',
+                style: bodyStyle.copyWith(color: AppColors.campusBlue),
               ),
               Expanded(
                 child: Text.rich(
                   TextSpan(children: _spans(block)),
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    height: 1.65,
-                    color: AppColors.ink,
-                  ),
+                  style: bodyStyle,
                 ),
               ),
             ],
@@ -752,15 +814,8 @@ class _NewsArticleBodyState extends State<NewsArticleBody> {
         );
       case NewsBlockKind.paragraph:
         return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Text.rich(
-            TextSpan(children: _spans(block)),
-            style: TextStyle(
-              fontSize: 14.5,
-              height: 1.65,
-              color: AppColors.ink,
-            ),
-          ),
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Text.rich(TextSpan(children: _spans(block)), style: bodyStyle),
         );
     }
   }
@@ -840,6 +895,48 @@ bool _looksLikeVideo(String url) {
       path.endsWith('.flv');
 }
 
+class _NewsBackButton extends StatelessWidget {
+  const _NewsBackButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '返回',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.cardShadow,
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Material(
+          color: AppColors.surface,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: 38,
+              height: 38,
+              child: Icon(
+                Icons.arrow_back_ios_new_rounded,
+                size: 18,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _NewsLinkCard extends StatelessWidget {
   const _NewsLinkCard({
     super.key,
@@ -857,63 +954,71 @@ class _NewsLinkCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sub = subtitle?.trim() ?? '';
-    return Material(
-      color: AppColors.surfaceAlt,
-      borderRadius: BorderRadius.circular(AppRadii.small),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          child: Row(
-            children: [
-              M3IconBadge(
-                icon: icon,
-                color: AppColors.campusBlue,
-                size: 38,
-                iconSize: 20,
-                radius: AppRadii.small,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    if (sub.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
-                  ],
+    return M3SurfaceCard(
+      radius: AppRadii.card,
+      color: AppColors.blueWash,
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.cardShadow,
+                  blurRadius: 6,
+                  offset: const Offset(0, 1),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: AppColors.faint,
-              ),
-            ],
+              ],
+            ),
+            child: Icon(icon, size: 19, color: AppColors.campusBlue),
           ),
-        ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                if (sub.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    sub,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(
+            Icons.arrow_forward_rounded,
+            size: 18,
+            color: AppColors.campusBlue,
+          ),
+        ],
       ),
     );
   }
