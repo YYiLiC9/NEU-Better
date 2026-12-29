@@ -115,7 +115,7 @@ class ShuttleBusCache {
   }
 }
 
-/// 校车预约免责声明阅读状态：前两次强制展示（无不再提醒），第三次起倒计时结束后可选不再提醒。
+/// 校车预约免责声明阅读状态：首次进入展示 5 秒，倒计时结束后即可勾选不再提醒。
 class ShuttleBusDisclaimerState {
   const ShuttleBusDisclaimerState({
     this.ackCount = 0,
@@ -126,7 +126,7 @@ class ShuttleBusDisclaimerState {
   final bool dismissedForever;
 
   bool get shouldShow => !dismissedForever;
-  bool get allowDontRemind => ackCount >= 2;
+  bool get allowDontRemind => true;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'ackCount': ackCount,
