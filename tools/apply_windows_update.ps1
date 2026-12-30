@@ -7,12 +7,15 @@ $backup = Join-Path $PSScriptRoot 'backup'
 $prepared = Join-Path $PSScriptRoot 'prepared'
 $accepted = Join-Path $PSScriptRoot 'accepted'
 $prepareFailed = Join-Path $PSScriptRoot 'prepare-failed'
+$token = [string]$job.token
 $applied = [Collections.Generic.List[object]]::new()
 $restart = $false
 $keepRecovery = $false
+$appExited = $false
+$handedOff = $false
 
-function Write-Result([string]$message) {
-    [IO.File]::WriteAllText($resultFile, (@{ message = $message } | ConvertTo-Json -Compress))
+function Write-Result([string]$code, [string]$message) {
+    [IO.File]::WriteAllText($resultFile, (@{ code = $code; message = $message } | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
 }
 
 function Assert-RegularPath([string]$path) {
@@ -67,7 +70,19 @@ function Expand-ApplicationBundle {
     if (!(Test-Path -LiteralPath (Join-Path $stage 'data/flutter_assets') -PathType Container)) {
         throw 'Missing Flutter assets'
     }
-    return $files
+    return ,$files
+}
+
+function Copy-FileWithRetry([string]$source, [string]$target) {
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        try {
+            [IO.File]::Copy($source, $target, $true)
+            return
+        } catch {
+            if ($attempt -eq 4) { throw }
+            Start-Sleep -Milliseconds 400
+        }
+    }
 }
 
 function Install-ApplicationBundle($files) {
@@ -83,33 +98,80 @@ function Install-ApplicationBundle($files) {
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
         if ([IO.File]::Exists($target)) {
             [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($saved)) | Out-Null
-            [IO.File]::Copy($target, $saved)
+            Copy-FileWithRetry $target $saved
         }
         $incoming = Join-Path ([IO.Path]::GetDirectoryName($target)) ('.neu-update-' + [Guid]::NewGuid())
         try {
-            [IO.File]::Copy($source, $incoming)
-            if ([IO.File]::Exists($saved)) {
-                [IO.File]::Replace($incoming, $target, [System.Management.Automation.Language.NullString]::Value)
-            } else {
-                [IO.File]::Move($incoming, $target)
+            Copy-FileWithRetry $source $incoming
+            $replaced = $false
+            for ($attempt = 1; $attempt -le 4; $attempt++) {
+                try {
+                    if ([IO.File]::Exists($saved)) {
+                        [IO.File]::Replace($incoming, $target, [System.Management.Automation.Language.NullString]::Value)
+                    } else {
+                        [IO.File]::Move($incoming, $target)
+                    }
+                    $replaced = $true
+                    break
+                } catch {
+                    if ($attempt -eq 4) { throw }
+                    Start-Sleep -Milliseconds 400
+                }
             }
-            $applied.Add(@{ target = $target; saved = $saved })
+            if ($replaced) {
+                $applied.Add(@{ target = $target; saved = $saved })
+            }
         } finally {
             [IO.File]::Delete($incoming)
+        }
+    }
+    $assetsRoot = Join-Path $installDir 'data\flutter_assets'
+    if (Test-Path -LiteralPath $assetsRoot -PathType Container) {
+        foreach ($existing in (Get-ChildItem -LiteralPath $assetsRoot -Recurse -File -Force)) {
+            try {
+                if (($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+                $rel = $existing.FullName.Substring($assetsRoot.Length + 1).Replace('\', '/')
+                if (!$files.Contains("data/flutter_assets/$rel")) {
+                    Remove-Item -LiteralPath $existing.FullName -Force -ErrorAction Stop
+                }
+            } catch {}
+        }
+        foreach ($subDir in (Get-ChildItem -LiteralPath $assetsRoot -Recurse -Directory -Force | Sort-Object FullName -Descending)) {
+            try {
+                if (!(Get-ChildItem -LiteralPath $subDir.FullName -Force)) {
+                    Remove-Item -LiteralPath $subDir.FullName -Force -ErrorAction Stop
+                }
+            } catch {}
         }
     }
 }
 
 try {
+    if ($token.Length -ne 32) { throw 'Invalid update token' }
+    if ([string]$job.sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Update package has no valid SHA-256 digest' }
+    if (!$job.exe -or [IO.Path]::GetFileName($job.exe) -ine 'NEUBetterPro.exe') {
+        throw "Unexpected target executable: $($job.exe)"
+    }
+    if (![IO.File]::Exists($job.asset)) { throw 'Update package not found' }
     if ([IO.FileInfo]::new($job.asset).Length -ne $job.size -or
         (Get-PackageHash $job.asset) -ine $job.sha256) {
         throw 'Update package verification failed'
     }
-    if (!$job.setup) { $files = Expand-ApplicationBundle }
+    if ($job.setup) {
+        if ($job.asset -notlike '*.exe') { throw 'Setup update requires an installer exe package' }
+    } else {
+        if ($job.asset -notlike '*.zip') { throw 'Portable update requires a zip package' }
+        $files = Expand-ApplicationBundle
+    }
     if ($job.handshake) {
-        [IO.File]::WriteAllText($prepared, '')
+        [IO.File]::WriteAllText($prepared, $token, [Text.UTF8Encoding]::new($false))
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
-        while (!(Test-Path -LiteralPath $accepted)) {
+        while (!$handedOff) {
+            if ([IO.File]::Exists($accepted) -and
+                ([IO.File]::ReadAllText($accepted)).Trim() -eq $token) {
+                $handedOff = $true
+                break
+            }
             if ([DateTime]::UtcNow -ge $deadline) { throw 'Application did not complete update handoff.' }
             Start-Sleep -Milliseconds 100
         }
@@ -118,55 +180,66 @@ try {
         try {
             Wait-Process -Id $job.pid -Timeout 30 -ErrorAction Stop
         } catch {
-            $restart = $false
-            throw
+            throw 'Application process did not exit in time for update.'
         }
     }
+    $appExited = $true
     $restart = $true
     if ($job.setup) {
+        $logPath = Join-Path $PSScriptRoot 'installer.log'
         $installer = Start-Process -FilePath $job.asset -ArgumentList @(
-            '/NEUUPDATE', ('/DIR="' + $installDir + '"'), '/NORESTART'
-        ) -WindowStyle Normal -Wait -PassThru
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NOCANCEL', '/SP-',
+            '/NORESTART', '/NEUUPDATE', ('/DIR="' + $installDir + '"'),
+            ('/LOG="' + $logPath + '"')
+        ) -WindowStyle Hidden -Wait -PassThru
         if ($installer.ExitCode -eq 0) {
-            $restart = $false
+            Write-Result 'success' 'Windows update installed.'
         } elseif ($installer.ExitCode -eq 2) {
-            Write-Result 'Windows update was cancelled.'
+            Write-Result 'cancelled' 'Windows update was cancelled.'
         } else {
             throw "Installer exited with code $($installer.ExitCode)"
         }
     } else {
         Install-ApplicationBundle $files
-        Write-Result 'Windows update installed.'
+        Write-Result 'success' 'Windows update installed.'
     }
 } catch {
     $failure = $_.Exception.Message
-    $preparationFailed = $job.handshake -and !(Test-Path -LiteralPath $accepted)
+    $preparationFailed = $job.handshake -and !$handedOff
     if ($preparationFailed) {
-        [IO.File]::WriteAllText($prepareFailed, $failure)
+        [IO.File]::WriteAllText($prepareFailed, $failure, [Text.UTF8Encoding]::new($false))
     }
     for ($i = $applied.Count - 1; $i -ge 0; $i--) {
         $entry = $applied[$i]
         try {
             if ([IO.File]::Exists($entry.saved)) {
-                [IO.File]::Copy($entry.saved, $entry.target, $true)
-            } else {
+                Copy-FileWithRetry $entry.saved $entry.target
+            } elseif ([IO.File]::Exists($entry.target)) {
                 [IO.File]::Delete($entry.target)
             }
         } catch {
             $keepRecovery = $true
-            $restart = $false
         }
     }
-    if ($keepRecovery) { $failure += " Backup: $backup" }
-    if (!$preparationFailed) { Write-Result "Windows update failed: $failure" }
+    if ($keepRecovery) {
+        $failure += " Automatic rollback failed. Backup folder: $backup"
+    }
+    $restart = ($appExited -and !$keepRecovery)
+    if (!$preparationFailed) { Write-Result 'failed' "Windows update failed: $failure" }
 } finally {
-    if ($restart) { Start-Process -FilePath $job.exe -WorkingDirectory $installDir -WindowStyle Normal }
+    if ($restart) {
+        try {
+            Start-Process -FilePath $job.exe -WorkingDirectory $installDir -WindowStyle Normal
+        } catch {}
+    }
     if (!$keepRecovery) {
         foreach ($entry in @($stage, $backup)) {
             $path = [IO.Path]::GetFullPath($entry)
             if (!$path.StartsWith($PSScriptRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
-            Assert-RegularPath $path
-            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+            try {
+                Assert-RegularPath $path
+                if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+            } catch {}
         }
     }
 }

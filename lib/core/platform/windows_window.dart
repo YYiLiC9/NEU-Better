@@ -93,6 +93,14 @@ abstract final class WindowsWindow {
     }
   }
 
+  /// 为应用内更新立即退出进程并清理托盘图标（不受“最小化到托盘”设置影响）。
+  static Future<void> quitForUpdate() async {
+    if (!_canInvoke) {
+      return;
+    }
+    await _channel.invokeMethod<void>('quitForUpdate');
+  }
+
   /// 同步 DWM 窗口框架深色属性（影响系统圆角阴影与边框风格）。
   static Future<void> setDarkMode(bool isDark) async {
     if (!Platform.isWindows) {

@@ -1,12 +1,22 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../platform/windows_window.dart';
 import 'update_service.dart';
 
 abstract final class UpdateInstaller {
   static const _channel = MethodChannel('neu_better/updater');
+
+  @visibleForTesting
+  static Future<void> Function()? debugQuitForUpdate;
+
+  @visibleForTesting
+  static String? debugExecutablePath;
 
   static void onAndroidNotificationTap(Future<void> Function()? onTap) {
     if (!Platform.isAndroid) return;
@@ -25,12 +35,21 @@ abstract final class UpdateInstaller {
   static bool isSetupInstalledIn(String directory) {
     if (!Platform.isWindows) return false;
     try {
-      return Directory(directory).listSync().whereType<File>().any(
-        (file) => RegExp(
-          r'[\\/]unins\d{3}\.exe$',
-          caseSensitive: false,
-        ).hasMatch(file.path),
-      );
+      final dirPath = directory.endsWith('/') || directory.endsWith('\\')
+          ? directory
+          : '$directory/';
+      if (File('$dirPath.neu-setup-install').existsSync()) {
+        return true;
+      }
+      for (final file in Directory(directory).listSync().whereType<File>()) {
+        final name = file.path.split(Platform.pathSeparator).last.toLowerCase();
+        final match = RegExp(r'^unins(\d{3})\.exe$').firstMatch(name);
+        if (match != null &&
+            File('${dirPath}unins${match.group(1)}.dat').existsSync()) {
+          return true;
+        }
+      }
+      return false;
     } on FileSystemException {
       return false;
     }
@@ -73,11 +92,21 @@ abstract final class UpdateInstaller {
     UpdateAsset asset,
     UpdateTarget target,
   ) async {
-    final exe = File(Platform.resolvedExecutable);
+    if (!asset.hasValidSha256 || !await asset.verifies(package)) {
+      throw StateError('更新安装包校验失败，请重新下载');
+    }
+    if (target == UpdateTarget.android) {
+      throw ArgumentError.value(target, 'target', 'Windows 更新目标不能是 Android');
+    }
+    final exe = File(debugExecutablePath ?? Platform.resolvedExecutable);
     final dir = await package.parent.createTemp('apply_');
     final sep = Platform.pathSeparator;
     final script = File('${dir.path}${sep}apply_windows_update.ps1');
     final task = File('${dir.path}${sep}task.json');
+    final token = List<int>.generate(
+      16,
+      (_) => Random.secure().nextInt(256),
+    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     await script.writeAsString(
       await rootBundle.loadString('tools/apply_windows_update.ps1'),
       flush: true,
@@ -91,6 +120,7 @@ abstract final class UpdateInstaller {
         'sha256': asset.sha256,
         'setup': target == UpdateTarget.windowsSetup,
         'handshake': true,
+        'token': token,
       }),
       flush: true,
     );
@@ -107,21 +137,57 @@ abstract final class UpdateInstaller {
         '-File',
         script.path,
       ],
-      mode: ProcessStartMode.detached,
+      mode: ProcessStartMode.normal,
+    );
+    var processExited = false;
+    // Windows 子进程不随父进程退出；normal 模式才能读取 exitCode（detached 会同步抛异常）。
+    unawaited(
+      process.exitCode.then(
+        (_) => processExited = true,
+        onError: (Object _) => processExited = true,
+      ),
     );
     final prepared = File('${dir.path}${sep}prepared');
     final failed = File('${dir.path}${sep}prepare-failed');
     final timer = Stopwatch()..start();
-    while (!await prepared.exists()) {
-      if (await failed.exists()) throw StateError(await failed.readAsString());
+    while (true) {
+      if (await failed.exists()) {
+        final message = await failed.readAsString();
+        unawaited(_tryDeleteDir(dir));
+        throw StateError('Windows 更新准备失败：$message');
+      }
+      if (await prepared.exists() &&
+          (await prepared.readAsString()).trim() == token) {
+        break;
+      }
+      if (processExited) {
+        unawaited(_tryDeleteDir(dir));
+        throw StateError('Windows 更新辅助程序提前退出，更新已取消');
+      }
       if (timer.elapsed > const Duration(minutes: 3)) {
         process.kill();
+        unawaited(_tryDeleteDir(dir));
         throw StateError('Windows 更新准备超时，请重试');
       }
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
-    await File('${dir.path}${sep}accepted').create();
+    await File('${dir.path}${sep}accepted').writeAsString(token, flush: true);
+    final customQuit = debugQuitForUpdate;
+    if (customQuit != null) {
+      await customQuit();
+      return;
+    }
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    unawaited(WindowsWindow.quitForUpdate().catchError((Object _) {}));
+    await Future<void>.delayed(const Duration(seconds: 2));
     exit(0);
+  }
+
+  static Future<void> _tryDeleteDir(Directory dir) async {
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
   }
 
   static Future<String?> takeWindowsResult() async {
@@ -147,10 +213,12 @@ abstract final class UpdateInstaller {
       }
     }
     if (!await file.exists()) return null;
+    String? code;
     String? message;
     try {
       final result =
           jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      code = result['code'] as String?;
       message = result['message'] as String?;
     } catch (_) {
       // 损坏的回执直接丢弃，避免每次启动重复报错。
@@ -159,6 +227,14 @@ abstract final class UpdateInstaller {
         await file.delete();
       } catch (_) {}
     }
-    return message;
+    if (code == 'success' || message == 'Windows update installed.') {
+      return null;
+    }
+    if (code == 'cancelled' || message == 'Windows update was cancelled.') {
+      return '上次 Windows 更新已取消，已恢复并重新打开原版本。';
+    }
+    final detail = (message == null || message.isEmpty) ? '未知原因' : message;
+    final cleaned = detail.replaceFirst('Windows update failed: ', '').trim();
+    return '上次 Windows 更新未能完成：\n$cleaned';
   }
 }

@@ -45,7 +45,10 @@ final class UpdateAsset {
     return null;
   }
 
+  bool get hasValidSha256 => RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256);
+
   Future<bool> verifies(File file) async {
+    if (!hasValidSha256) return false;
     try {
       if (!await file.exists() || await file.length() != size) return false;
       if (size < 4) return false;
@@ -61,21 +64,19 @@ final class UpdateAsset {
             !(head[0] == 0x50 && head[1] == 0x4B)) {
           return false;
         }
-        if (sha256.isNotEmpty) {
-          await raf.setPosition(0);
-          final digest = SHA256Digest();
-          while (true) {
-            final chunk = await raf.read(256 * 1024);
-            if (chunk.isEmpty) break;
-            digest.update(chunk, 0, chunk.length);
-          }
-          final bytes = Uint8List(digest.digestSize);
-          digest.doFinal(bytes, 0);
-          final hex = bytes
-              .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-              .join();
-          if (hex != sha256.toLowerCase()) return false;
+        await raf.setPosition(0);
+        final digest = SHA256Digest();
+        while (true) {
+          final chunk = await raf.read(256 * 1024);
+          if (chunk.isEmpty) break;
+          digest.update(chunk, 0, chunk.length);
         }
+        final bytes = Uint8List(digest.digestSize);
+        digest.doFinal(bytes, 0);
+        final hex = bytes
+            .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+            .join();
+        if (hex != sha256.toLowerCase()) return false;
         return true;
       } finally {
         await raf.close();
@@ -84,6 +85,15 @@ final class UpdateAsset {
       return false;
     }
   }
+}
+
+bool isOfficialReleaseUrl(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https' || uri.host != 'github.com') {
+    return false;
+  }
+  return uri.pathSegments.contains('releases') &&
+      uri.pathSegments.contains('download');
 }
 
 final class UpdateManifest {
@@ -126,7 +136,7 @@ final class UpdateManifest {
       final name = chosen['name'] as String;
       final url = chosen['browser_download_url'] as String? ?? '';
       final size = (chosen['size'] as num?)?.toInt() ?? 0;
-      if (url.isEmpty || !url.startsWith('https://') || size <= 0) return null;
+      if (!isOfficialReleaseUrl(url) || size <= 0) return null;
       final digest = (chosen['digest'] as String? ?? '').trim().toLowerCase();
       final sha = digest.startsWith('sha256:') ? digest.substring(7) : '';
       String? sha256Url;
@@ -135,7 +145,7 @@ final class UpdateManifest {
         if (item is! Map) continue;
         final itemName = (item['name'] as String? ?? '').trim().toLowerCase();
         final itemUrl = item['browser_download_url'] as String? ?? '';
-        if (itemName == sidecarName && itemUrl.startsWith('https://')) {
+        if (itemName == sidecarName && isOfficialReleaseUrl(itemUrl)) {
           sha256Url = itemUrl;
           break;
         }
@@ -201,9 +211,12 @@ final class UpdateManifest {
     final assets = <UpdateTarget, UpdateAsset>{};
     final android = pickAndroid();
     if (android != null) assets[UpdateTarget.android] = android;
-    final setup = pick((n) => n.endsWith('.exe'));
+    final setup = pick((n) => n.startsWith('neu-better') && n.endsWith('.exe'));
     if (setup != null) assets[UpdateTarget.windowsSetup] = setup;
-    final portable = pick((n) => n.endsWith('.zip') && n.contains('win'));
+    final portable = pick(
+      (n) =>
+          n.startsWith('neu-better') && n.endsWith('.zip') && n.contains('win'),
+    );
     if (portable != null) assets[UpdateTarget.windowsPortable] = portable;
 
     return UpdateManifest(
@@ -275,16 +288,9 @@ class UpdateService {
   static List<String> downloadSources(String url) =>
       GitHubMirrorRegistry.instance.downloadUrls(url);
 
-  /// 按当前安装方式选包；Windows 缺少对应包时自动回退另一种可用包。
-  static UpdateAsset? assetFor(UpdateManifest manifest, UpdateTarget target) {
-    final preferred = manifest.assets[target];
-    if (preferred != null) return preferred;
-    if (target != UpdateTarget.android) {
-      return manifest.assets[UpdateTarget.windowsPortable] ??
-          manifest.assets[UpdateTarget.windowsSetup];
-    }
-    return null;
-  }
+  /// 严格按当前安装方式选包；便携包与安装器不能交叉覆盖安装目录。
+  static UpdateAsset? assetFor(UpdateManifest manifest, UpdateTarget target) =>
+      manifest.assets[target];
 
   Future<UpdateCheck> check(UpdateTarget target) async {
     await _mirrors.ensureLoaded();
@@ -303,31 +309,7 @@ class UpdateService {
     if (latest == null) {
       return (status: UpdateCheckStatus.failed, manifest: null);
     }
-    final androidAsset = latest.assets[UpdateTarget.android];
-    final sha256Url = androidAsset?.sha256Url;
-    if (androidAsset != null &&
-        androidAsset.sha256.isEmpty &&
-        sha256Url != null &&
-        sha256Url.isNotEmpty) {
-      final fetchedSha = await _fetchSha256(sha256Url);
-      if (fetchedSha != null) {
-        final updatedAssets = Map<UpdateTarget, UpdateAsset>.from(latest.assets)
-          ..[UpdateTarget.android] = UpdateAsset(
-            androidAsset.name,
-            androidAsset.url,
-            androidAsset.size,
-            fetchedSha,
-            sha256Url: androidAsset.sha256Url,
-          );
-        latest = UpdateManifest(
-          latest.version,
-          latest.androidBuild,
-          latest.notes,
-          updatedAssets,
-          tag: latest.tag,
-        );
-      }
-    }
+    latest = await _backfillSha256(latest, target);
     if (compareBuildVersions(
           latest.version,
           latest.androidBuild,
@@ -337,12 +319,14 @@ class UpdateService {
         0) {
       return (status: UpdateCheckStatus.upToDate, manifest: null);
     }
-    return (
-      status: assetFor(latest, target) != null
-          ? UpdateCheckStatus.available
-          : UpdateCheckStatus.noPackage,
-      manifest: latest,
-    );
+    final selected = assetFor(latest, target);
+    if (selected == null) {
+      return (status: UpdateCheckStatus.noPackage, manifest: latest);
+    }
+    if (!selected.hasValidSha256) {
+      return (status: UpdateCheckStatus.failed, manifest: latest);
+    }
+    return (status: UpdateCheckStatus.available, manifest: latest);
   }
 
   Future<List<String>> _resolveAndroidAbis() async {
@@ -358,6 +342,33 @@ class UpdateService {
       }
     }
     return const <String>[];
+  }
+
+  Future<UpdateManifest> _backfillSha256(
+    UpdateManifest manifest,
+    UpdateTarget target,
+  ) async {
+    final asset = manifest.assets[target];
+    if (asset == null || asset.hasValidSha256) return manifest;
+    final shaUrl = asset.sha256Url;
+    if (shaUrl == null || shaUrl.isEmpty) return manifest;
+    final fetchedSha = await _fetchSha256(shaUrl);
+    if (fetchedSha == null) return manifest;
+    final updatedAssets = Map<UpdateTarget, UpdateAsset>.from(manifest.assets)
+      ..[target] = UpdateAsset(
+        asset.name,
+        asset.url,
+        asset.size,
+        fetchedSha,
+        sha256Url: shaUrl,
+      );
+    return UpdateManifest(
+      manifest.version,
+      manifest.androidBuild,
+      manifest.notes,
+      updatedAssets,
+      tag: manifest.tag,
+    );
   }
 
   Future<String?> _fetchSha256(String url) async {
@@ -713,18 +724,25 @@ class UpdateService {
     return result;
   }
 
+  @visibleForTesting
+  static String? debugWindowsDownloadDirectory;
+
   static Directory windowsDownloadDirectory() => Directory(
-    '${Directory.systemTemp.path}${Platform.pathSeparator}neu_better_updates',
+    debugWindowsDownloadDirectory ??
+        '${Directory.systemTemp.path}${Platform.pathSeparator}neu_better_updates',
   );
 
   /// 下载并校验安装包到 [target]。已存在的完整包直接复用；半包支持跨镜像源
-  /// 断点续传，最终校验大小与 SHA-256（若来源提供）。
+  /// 断点续传，最终必须校验大小与 SHA-256 通过。
   Future<void> download(
     UpdateAsset asset,
     File target, {
     void Function(int received, int total)? onProgress,
     List<String>? sources,
   }) async {
+    if (!asset.hasValidSha256) {
+      throw StateError('更新包缺少有效的 SHA-256 校验值，已拒绝下载');
+    }
     await target.parent.create(recursive: true);
     if (await asset.verifies(target)) return;
     if (await target.exists()) await target.delete();

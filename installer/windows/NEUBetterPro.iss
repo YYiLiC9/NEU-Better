@@ -61,10 +61,22 @@ Name: "{autodesktop}\NEUBetterPro"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
+[UninstallDelete]
+Type: files; Name: "{app}\.neu-setup-install"
+
 [Code]
 var
   UpdatingExistingInstall: Boolean;
   UpdateDirectory: String;
+
+function NormalizeDir(Value: String): String;
+begin
+  Result := Value;
+  if (Length(Result) >= 2) and (Copy(Result, 1, 1) = '"') and
+     (Copy(Result, Length(Result), 1) = '"') then
+    Result := Copy(Result, 2, Length(Result) - 2);
+  Result := RemoveBackslashUnlessRoot(Result);
+end;
 
 function InitializeSetup(): Boolean;
 var
@@ -76,7 +88,7 @@ begin
     if CompareText(Argument, '/NEUUPDATE') = 0 then
       UpdatingExistingInstall := True;
     if CompareText(Copy(Argument, 1, 5), '/DIR=') = 0 then
-      UpdateDirectory := Copy(Argument, 6, Length(Argument));
+      UpdateDirectory := NormalizeDir(Copy(Argument, 6, Length(Argument)));
   end;
   Result := not UpdatingExistingInstall or
     ((UpdateDirectory <> '') and FileExists(AddBackslash(UpdateDirectory) + '{#MyAppExeName}'));
@@ -86,12 +98,23 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := UpdatingExistingInstall and (PageID = wpSelectDir);
+  Result := UpdatingExistingInstall and
+    ((PageID = wpSelectDir) or (PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if UpdatingExistingInstall and (CompareText(ExpandConstant('{app}'), UpdateDirectory) <> 0) then
-    Result := 'The update must use the existing NEUBetterPro installation directory.';
+  if UpdatingExistingInstall then begin
+    if CompareText(NormalizeDir(ExpandConstant('{app}')), UpdateDirectory) <> 0 then
+      Result := 'The update must use the existing NEUBetterPro installation directory.'
+    else if not FileExists(AddBackslash(ExpandConstant('{app}')) + '{#MyAppExeName}') then
+      Result := 'The existing NEUBetterPro executable was not found.';
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(AddBackslash(ExpandConstant('{app}')) + '.neu-setup-install', 'setup', False);
 end;

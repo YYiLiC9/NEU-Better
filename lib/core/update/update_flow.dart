@@ -403,8 +403,23 @@ Future<void> _showValidationIssue(BuildContext context, String code) {
   );
 }
 
-void showWindowsUpdateResult(BuildContext context, String message) =>
-    _message(context, message);
+void showWindowsUpdateResult(BuildContext context, String message) {
+  unawaited(
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Windows 更新结果'),
+        content: SingleChildScrollView(child: Text(message)),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
 void _message(BuildContext context, String message) =>
     ScaffoldMessenger.maybeOf(context)
