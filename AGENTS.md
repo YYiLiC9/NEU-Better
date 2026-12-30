@@ -28,9 +28,7 @@
 - 版本号在 `pubspec.yaml` 的 `version: X.Y.Z+构建号`，Android 构建号需递增；同时更新 `README.md` 当前版本。
 - 发布前必须 `analyze`、`test` 全绿，并构建 Windows / Android 发布包。
 - Tag 使用 `vX.Y.Z`，Release 附件命名与步骤见 [docs/updates.md](docs/updates.md)；发布后 `dev` 与 `master` 保持一致。
-- Tag 发布后 CI（`release.yml` 的 `publish-gitee`）会把同一个已签名的 Android APK（与 GitHub Release 字节一致、签名指纹一致）及其 `.sha256` 同步到根 `mirrors.json` 中 `giteeRepo` 指定的 Gitee Release；Gitee 代码 `master` 分支与 tags 由 `.github/workflows/sync-gitee.yml` 自动同步。
-- Gitee 同步需要 GitHub Secret `GITEE_TOKEN`（Gitee 个人访问令牌，需 `projects` 权限）；未配置 Token 或 `giteeRepo` 时自动跳过 Gitee 同步，不影响 GitHub 发布。
-- `mirrors.json` 中 `giteeRepo` 配置 Gitee 镜像仓库路径（`owner/repo`），`""` 表示关闭 Gitee 下载镜像与 CI Gitee 同步。
+- Android release 产物同时含 universal 通用包（`NEU-Better-<版本>-android.apk`）与 `arm64-v8a` 分包（`NEU-Better-<版本>-android-arm64-v8a.apk`）；手机更新优先下匹配的 arm64 小包，其余设备回退通用包。
 
 ## 其它约定
 - 提交信息用中文、动词开头（如 `feat: ...`、`fix: ...`）。
