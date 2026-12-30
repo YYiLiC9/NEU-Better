@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../core/auth/credential_store.dart';
+import '../../core/settings/app_settings.dart';
 import '../auth/auth_controller.dart';
 import 'campus_network_controller.dart';
 
@@ -14,9 +15,17 @@ final campusNetworkControllerProvider =
               state is AuthAuthenticated ? state.session.studentId : null,
         ),
       );
-      return CampusNetworkController.forPlatform(
+      final settings = ref.read(appSettingsProvider);
+      final controller = CampusNetworkController.forPlatform(
         readCredentials: ref.watch(credentialStoreProvider).read,
         account: account,
         platform: defaultTargetPlatform,
+        initialAutoReconnect: settings.campusAutoReconnect,
+        initialBindIp: settings.campusBindIp,
       );
+      ref.listen<AppSettingsController>(appSettingsProvider, (_, next) {
+        controller.configureAutoReconnect(next.campusAutoReconnect);
+        controller.configureBindIp(next.campusBindIp);
+      });
+      return controller;
     });

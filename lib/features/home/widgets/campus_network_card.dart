@@ -47,6 +47,7 @@ class _CampusNetworkDetails extends ConsumerWidget {
     final metrics = [
       ('网费余额', formatCampusBalance(network.balance)),
       ('网关已用', formatCampusTraffic(network.sumBytes)),
+      ('已用时长', formatCampusDuration(network.sumSeconds)),
     ];
     final labelStyle = TextStyle(
       fontSize: 12,

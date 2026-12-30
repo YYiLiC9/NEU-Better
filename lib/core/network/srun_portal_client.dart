@@ -9,6 +9,7 @@ class SrunStatus {
     required this.online,
     this.balance,
     this.sumBytes,
+    this.sumSeconds,
     this.clientIp,
     this.username,
     this.connectionKey,
@@ -17,6 +18,7 @@ class SrunStatus {
   final bool online;
   final double? balance;
   final int? sumBytes;
+  final int? sumSeconds;
   final String? clientIp;
   final String? username;
   final String? connectionKey;
@@ -27,9 +29,10 @@ class SrunUnavailable implements Exception {
 }
 
 class SrunRejected implements Exception {
-  const SrunRejected(this.message);
+  const SrunRejected(this.message, {this.errorCode});
 
   final String message;
+  final String? errorCode;
 }
 
 class SrunPortalClient {
@@ -39,7 +42,16 @@ class SrunPortalClient {
       _readResponse = readResponse;
 
   static const host = 'ipgw.neu.edu.cn';
+  static const int port = 443;
   static const _ssoPage = '/srun_portal_sso';
+
+  /// RFC 2544 benchmark range (`198.18.0.0/15`), widely used as synthetic
+  /// Fake-IP responses by Clash/Mihomo/sing-box TUN modes.
+  static bool isFakeIpV4(InternetAddress address) {
+    if (address.type != InternetAddressType.IPv4) return false;
+    final raw = address.rawAddress;
+    return raw.length == 4 && raw[0] == 198 && (raw[1] == 18 || raw[1] == 19);
+  }
   static const _ssoApi = '/v1/srun_portal_sso';
   static const ssoPageUrl = 'https://$host$_ssoPage?ac_id=$_acId';
   // CAS registers the HTTP service identifier even though the ticket itself
@@ -111,7 +123,10 @@ class SrunPortalClient {
       await _read(Uri.https(host, _ssoApi, {'ac_id': _acId, 'ticket': ticket})),
     );
     if (!_ok(result)) {
-      throw SrunRejected(_errorMessage(result, '学校网关拒绝了统一身份认证。'));
+      throw SrunRejected(
+        _errorMessage(result, '学校网关拒绝了统一身份认证。'),
+        errorCode: _errorCode(result),
+      );
     }
     if (_text(result['Redirect']) != null) {
       throw const SrunRejected('学校网关要求重新进行统一身份认证。');
@@ -135,7 +150,10 @@ class SrunPortalClient {
     if (!_ok(result) &&
         !_offline(result) &&
         !const {'E6503', 'E6504'}.contains(result['ecode'])) {
-      throw SrunRejected(_errorMessage(result, '学校网关拒绝注销。'));
+      throw SrunRejected(
+        _errorMessage(result, '学校网关拒绝注销。'),
+        errorCode: _errorCode(result),
+      );
     }
   }
 
@@ -201,10 +219,14 @@ class SrunPortalClient {
       return SrunStatus(online: false, clientIp: ip);
     }
     if (!_ok(data)) {
-      throw SrunRejected(_errorMessage(data, '网关未返回有效状态。'));
+      throw SrunRejected(
+        _errorMessage(data, '网关未返回有效状态。'),
+        errorCode: _errorCode(data),
+      );
     }
     final balance = double.tryParse(data['user_balance'].toString().trim());
     final sumBytes = int.tryParse(data['sum_bytes'].toString().trim());
+    final sumSeconds = int.tryParse(data['sum_seconds'].toString().trim());
     final name = _text(data['user_name']);
     final domain = _text(data['domain']);
     final username = name != null && !name.contains('@') && domain != null
@@ -214,6 +236,7 @@ class SrunPortalClient {
       online: true,
       balance: balance?.isFinite == true ? balance : null,
       sumBytes: sumBytes != null && sumBytes >= 0 ? sumBytes : null,
+      sumSeconds: sumSeconds != null && sumSeconds >= 0 ? sumSeconds : null,
       clientIp: ip,
       username: username,
       connectionKey: jsonEncode([username, ip, data['add_time']]),
@@ -251,6 +274,12 @@ class SrunPortalClient {
 
   static String? _text(Object? raw) =>
       raw is String && raw.trim().isNotEmpty ? raw.trim() : null;
+
+  static String? _errorCode(Map<String, dynamic> response) {
+    final code = _text(response['ecode']);
+    if (code != null && RegExp(r'^E\d{4}$').hasMatch(code)) return code;
+    return null;
+  }
 
   static String _errorMessage(Map<String, dynamic> response, String fallback) {
     const messages = {
