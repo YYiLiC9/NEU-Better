@@ -154,25 +154,27 @@ void main() {
     expect(fallback.tagName, 'v0.5.4');
   });
 
-  test(
-    'selects target package and falls back to available windows package',
-    () {
-      final both = UpdateManifest.fromRelease(releaseJson())!;
-      expect(
-        UpdateService.assetFor(both, UpdateTarget.windowsSetup)?.name,
-        contains('.exe'),
-      );
+  test('selects only the exact package for the installation target', () {
+    final both = UpdateManifest.fromRelease(releaseJson())!;
+    expect(
+      UpdateService.assetFor(both, UpdateTarget.windowsSetup)?.name,
+      contains('.exe'),
+    );
 
-      final zipOnly = UpdateManifest.fromRelease(
-        releaseJson(includeExe: false),
-      )!;
-      expect(
-        UpdateService.assetFor(zipOnly, UpdateTarget.windowsSetup)?.name,
-        contains('.zip'),
-      );
-      expect(UpdateService.assetFor(zipOnly, UpdateTarget.android), isNotNull);
-    },
-  );
+    final zipOnly = UpdateManifest.fromRelease(releaseJson(includeExe: false))!;
+    expect(UpdateService.assetFor(zipOnly, UpdateTarget.windowsSetup), isNull);
+    expect(
+      UpdateService.assetFor(zipOnly, UpdateTarget.windowsPortable)?.name,
+      contains('.zip'),
+    );
+
+    final exeOnly = UpdateManifest.fromRelease(releaseJson(includeZip: false))!;
+    expect(
+      UpdateService.assetFor(exeOnly, UpdateTarget.windowsPortable),
+      isNull,
+    );
+    expect(UpdateService.assetFor(zipOnly, UpdateTarget.android), isNotNull);
+  });
 
   test('checks release via GitHub API and mirror fallback', () async {
     final dio = Dio();

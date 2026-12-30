@@ -202,7 +202,7 @@ jobs:
             NEU-Better-*-android*.apk.sha256
 
   windows:
-    name: Windows 便携包
+    name: Windows 安装包与便携包
     needs: verify
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_windows) }}
     runs-on: windows-latest
@@ -215,15 +215,18 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release
-      - name: 打包 ZIP
+      - name: 打包便携 ZIP 与 Inno 安装器
         shell: pwsh
         run: |
           $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Split('+')[0]
           Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "NEU-Better-$version-windows-x64.zip" -Force
+          .\tools\build_windows_installer.ps1 -Version $version -NoBuild -OutputDirectory (Get-Location).Path
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
-          path: NEU-Better-*-windows-x64.zip
+          path: |
+            NEU-Better-*-windows-x64.zip
+            NEU-Better-*-x64-installer.exe
 
   publish:
     name: 发布 Release
@@ -247,6 +250,7 @@ jobs:
 
             - Android：`NEU-Better-<版本>-android.apk`
             - Android（arm64 小包）：`NEU-Better-<版本>-android-arm64-v8a.apk`
-            - Windows：`NEU-Better-<版本>-windows-x64.zip`
+            - Windows 便携包：`NEU-Better-<版本>-windows-x64.zip`
+            - Windows 安装器：`NEU-Better-<版本>-x64-installer.exe`
 
             > 签名证书说明：0.5.3 及更早版本使用旧的调试签名，本版本起使用正式签名证书。老版本用户请先备份好需要保留的数据（如已同步云端账号数据），卸载旧版后再安装本 APK；此后版本均可正常覆盖更新。
