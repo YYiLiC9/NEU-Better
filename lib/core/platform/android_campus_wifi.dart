@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
+import '../network/ipgw_dashboard_client.dart';
 import '../network/srun_portal_client.dart';
 import 'campus_wifi.dart';
 
@@ -40,6 +43,112 @@ class AndroidCampusWifi implements CampusWifi {
       // The platform bridge is unavailable.
     }
     throw const SrunUnavailable();
+  }
+
+  Future<IpgwDashboardHttpResponse> dashboardRequest({
+    required String method,
+    required Uri uri,
+    String? cookieHeader,
+    String? referer,
+    String? body,
+  }) async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'dashboardRequest',
+        <String, dynamic>{
+          'method': method,
+          'url': uri.toString(),
+          if (cookieHeader != null && cookieHeader.isNotEmpty)
+            'cookie': cookieHeader,
+          if (referer != null && referer.isNotEmpty) 'referer': referer,
+          'body': ?body,
+        },
+      );
+      if (raw != null) {
+        final statusCode = (raw['statusCode'] as num?)?.toInt() ?? 0;
+        final responseBody = raw['body'] as String? ?? '';
+        final location = raw['location'] as String?;
+        final rawCookies = raw['setCookies'];
+        final setCookies = rawCookies is List
+            ? rawCookies.whereType<String>().toList(growable: false)
+            : const <String>[];
+        return IpgwDashboardHttpResponse(
+          statusCode: statusCode,
+          body: responseBody,
+          location: location,
+          setCookies: setCookies,
+        );
+      }
+    } on PlatformException catch (error) {
+      if (error.code == 'no_campus_wifi') {
+        throw const IpgwDashboardException(
+          '未连接东北大学校园 Wi-Fi，请切换至校园网后重试',
+          unreachable: true,
+        );
+      }
+      throw IpgwDashboardException(
+        error.message ?? '无法访问校园网自助服务（:8800），请确认已连接校园网',
+        unreachable: true,
+      );
+    } on MissingPluginException {
+      // Fall through to unified unreachable error.
+    }
+    throw const IpgwDashboardException(
+      '无法访问校园网自助服务（:8800），请确认已连接校园网',
+      unreachable: true,
+    );
+  }
+
+  Future<List<InternetAddress>> lookupIpv4(String host) async {
+    try {
+      final raw = await _channel.invokeListMethod<String>(
+        'wifiLookupIpv4',
+        host,
+      );
+      if (raw == null) return const <InternetAddress>[];
+      return raw
+          .map(InternetAddress.tryParse)
+          .whereType<InternetAddress>()
+          .toList(growable: false);
+    } on PlatformException catch (error) {
+      if (error.code == 'no_campus_wifi') {
+        throw const CampusWifiException('未连接东北大学校园 Wi-Fi，无法通过 Wi-Fi 网卡执行诊断。');
+      }
+      return const <InternetAddress>[];
+    } on MissingPluginException {
+      throw const CampusWifiException('Android Wi-Fi 诊断服务暂不可用。');
+    }
+  }
+
+  Future<int> probeTcp(InternetAddress address, int port) async {
+    try {
+      final ms = await _channel.invokeMethod<int>('wifiProbeTcp', <String, Object>{
+        'address': address.address,
+        'port': port,
+      });
+      if (ms != null) return ms;
+    } on PlatformException catch (error) {
+      throw CampusWifiException(error.message ?? 'TCP 直连探测失败。');
+    } on MissingPluginException {
+      throw const CampusWifiException('Android Wi-Fi 诊断服务暂不可用。');
+    }
+    throw const CampusWifiException('TCP 直连探测失败。');
+  }
+
+  Future<int> probeTls(String host, InternetAddress address, int port) async {
+    try {
+      final ms = await _channel.invokeMethod<int>('wifiProbeTls', <String, Object>{
+        'host': host,
+        'address': address.address,
+        'port': port,
+      });
+      if (ms != null) return ms;
+    } on PlatformException catch (error) {
+      throw CampusWifiException(error.message ?? 'TLS 握手探测失败。');
+    } on MissingPluginException {
+      throw const CampusWifiException('Android Wi-Fi 诊断服务暂不可用。');
+    }
+    throw const CampusWifiException('TLS 握手探测失败。');
   }
 
   Future<T?> _invoke<T>(String method, [String? argument]) async {

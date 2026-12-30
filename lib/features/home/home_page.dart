@@ -50,7 +50,9 @@ import '../mail/mail_cache.dart';
 import '../mail/mail_page.dart';
 import '../mail/mail_poll_state.dart';
 import '../mail/mail_poller.dart';
+import '../plugins/campus_network_format.dart';
 import '../plugins/campus_network_page.dart';
+import '../plugins/campus_network_provider.dart';
 import '../notifications/notification_cache.dart';
 import '../notifications/notification_models.dart';
 import '../notifications/notification_dispatch.dart';
@@ -179,6 +181,8 @@ class _HomePageState extends ConsumerState<HomePage>
   bool _designMode = false;
 
   final _statusPrefs = ValueNotifier<DormPrefs?>(null);
+  String? _lastTrayTooltip;
+  WindowsTrayCampusState? _lastTrayCampusState;
 
   /// 首页「余额中心」校园卡余额（best-effort 拉取，失败不影响首页）。
   final _campusCard = ValueNotifier<CampusCardReading?>(null);
@@ -280,6 +284,13 @@ class _HomePageState extends ConsumerState<HomePage>
     NotificationRouter.openTabSignal.addListener(_handleOpenTab);
     NotificationRouter.openMailSignal.addListener(_handleOpenMail);
     unawaited(NotificationRouter.consumePending());
+    if (Platform.isWindows) {
+      WindowsWindow.addTrayActionListener(_handleWindowsTrayAction);
+      ref.listenManual(
+        campusNetworkControllerProvider,
+        (_, _) => _syncWindowsTray(),
+      );
+    }
     _loadStatus();
     dormPrefsChanged.addListener(_loadStatus);
     campusCardBalanceChanged.addListener(_syncCampusCardFromCache);
@@ -325,6 +336,7 @@ class _HomePageState extends ConsumerState<HomePage>
                 settings.minimizeOnClose && settings.showTrayIcon,
           ),
         );
+        _syncWindowsTray();
       }),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -951,6 +963,9 @@ class _HomePageState extends ConsumerState<HomePage>
     NotificationRouter.openDormSignal.removeListener(_handleOpenDorm);
     NotificationRouter.openTabSignal.removeListener(_handleOpenTab);
     NotificationRouter.openMailSignal.removeListener(_handleOpenMail);
+    if (Platform.isWindows) {
+      WindowsWindow.removeTrayActionListener(_handleWindowsTrayAction);
+    }
     WidgetsBinding.instance.removeObserver(this);
     dormPrefsChanged.removeListener(_loadStatus);
     campusCardBalanceChanged.removeListener(_syncCampusCardFromCache);
@@ -1027,11 +1042,64 @@ class _HomePageState extends ConsumerState<HomePage>
       roomInfo: reading?.roomInfo,
       roomCode: prefs.roomCode,
     );
-    unawaited(
-      WindowsWindow.setTrayTooltip(
-        reading == null ? 'NEU Better' : '寝室用电 ${reading.rawRemain}',
-      ),
+    _syncWindowsTray();
+  }
+
+  void _syncWindowsTray() {
+    if (!mounted || _endingSession || !Platform.isWindows) return;
+    final network = ref.read(campusNetworkControllerProvider);
+    final reading = _statusPrefs.value?.lastReading;
+    final tooltip = buildWindowsTrayTooltip(
+      dormRemain: reading?.rawRemain,
+      campusOnline: network.gatewayOnline,
+      campusTraffic: formatCampusTraffic(network.sumBytes),
+      campusStatusLabel: network.statusLabel,
+      campusKeepalive: network.backgroundKeepaliveEnabled,
     );
+    if (tooltip != _lastTrayTooltip) {
+      _lastTrayTooltip = tooltip;
+      unawaited(WindowsWindow.setTrayTooltip(tooltip));
+    }
+    final state = WindowsTrayCampusState(
+      visible: network.supported,
+      statusLabel: '校园网：${network.statusLabel}',
+      canLogin: network.canLogin,
+      canLogout: network.canLogout,
+      busy: network.busy || network.refreshing,
+    );
+    if (state != _lastTrayCampusState) {
+      _lastTrayCampusState = state;
+      unawaited(WindowsWindow.setTrayCampusNetworkState(state));
+    }
+  }
+
+  void _openCampusNetwork() {
+    if (_allowSidebar && _visibleSidebarIds.contains(campusNetworkPluginId)) {
+      _openSidebarPlugin(campusNetworkPluginId);
+      return;
+    }
+    _goToTab(0, keepHomeSection: true);
+    _showHomeSection(_HomeSection.network);
+  }
+
+  void _handleWindowsTrayAction(String action) {
+    if (!mounted || _endingSession || !Platform.isWindows) return;
+    final network = ref.read(campusNetworkControllerProvider);
+    switch (action) {
+      case 'campus_login':
+        unawaited(network.loginGateway());
+      case 'campus_logout':
+        if (network.isDifferentAccountOnline) {
+          unawaited(WindowsWindow.setWindowVisible(true));
+          _openCampusNetwork();
+        } else {
+          unawaited(network.logoutGateway());
+        }
+      case 'campus_refresh':
+        unawaited(network.refresh());
+      case 'campus_open':
+        _openCampusNetwork();
+    }
   }
 
   /// 每日一次：打开软件时若今天还没查过电量就查一次；
@@ -2166,6 +2234,16 @@ class _HomePageState extends ConsumerState<HomePage>
     _notifications.close();
     _mailPoller?.stop();
     _mailPoller = null;
+    if (Platform.isWindows) {
+      _lastTrayTooltip = 'NEU Better';
+      _lastTrayCampusState = const WindowsTrayCampusState.hidden();
+      unawaited(
+        WindowsWindow.setTrayCampusNetworkState(
+          const WindowsTrayCampusState.hidden(),
+        ),
+      );
+      unawaited(WindowsWindow.setTrayTooltip('NEU Better'));
+    }
     // 清空本地邮件/通知缓存（无需阻塞退出导航）。
     unawaited(MailCache.instance.clear(widget.session.studentId));
     unawaited(NotificationCache.instance.clear(widget.session.studentId));

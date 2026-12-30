@@ -62,6 +62,8 @@ class CampusNetworkController extends ChangeNotifier {
     this._doctor,
     List<Duration>? reconnectBackoff,
     bool initialAutoReconnect = false,
+    bool initialBackgroundKeepalive = false,
+    this._backgroundPollInterval = const Duration(seconds: 30),
     String initialBindIp = '',
   }) : _wifi = wifi ?? WindowsWifi(),
        _gateway = gateway ?? SrunPortalClient(),
@@ -73,13 +75,21 @@ class CampusNetworkController extends ChangeNotifier {
              Duration(seconds: 60),
            ],
        _autoReconnectEnabled = desktop && initialAutoReconnect,
-       _bindIp = desktop ? initialBindIp.trim() : '';
+       _backgroundKeepaliveEnabled = desktop && initialBackgroundKeepalive,
+       _bindIp = desktop ? initialBindIp.trim() : '' {
+    if (backgroundKeepaliveEnabled) {
+      Future<void>.microtask(() {
+        if (!_disposed) _syncPolling();
+      });
+    }
+  }
 
   factory CampusNetworkController.forPlatform({
     required Future<SavedCredentials?> Function() readCredentials,
     required String? account,
     required TargetPlatform platform,
     bool initialAutoReconnect = false,
+    bool initialBackgroundKeepalive = false,
     String initialBindIp = '',
   }) {
     const android = AndroidCampusWifi();
@@ -100,7 +110,27 @@ class CampusNetworkController extends ChangeNotifier {
       connectWifiAtStartup: desktop ? windows.connect : null,
       requestWifiPermission: mobile ? android.requestLocationPermission : null,
       listLocalExits: desktop ? _defaultListLocalExits : null,
+      doctor: mobile
+          ? CampusNetworkDoctor(
+              lookupIpv4: android.lookupIpv4,
+              probeTcp: (address, port, _) => android.probeTcp(address, port),
+              probeTls: (host, address, port, _) =>
+                  android.probeTls(host, address, port),
+              probeGatewayStatus: (_) async {
+                final client = SrunPortalClient(
+                  readResponse: android.readGateway,
+                );
+                try {
+                  return await client.status();
+                } finally {
+                  client.close();
+                }
+              },
+              wifiBound: true,
+            )
+          : null,
       initialAutoReconnect: initialAutoReconnect,
+      initialBackgroundKeepalive: initialBackgroundKeepalive,
       initialBindIp: initialBindIp,
     );
   }
@@ -212,10 +242,12 @@ class CampusNetworkController extends ChangeNotifier {
   final Future<List<LocalNetworkExit>> Function()? _listLocalExits;
   final CampusNetworkDoctor? _doctor;
   final List<Duration> _reconnectBackoff;
+  final Duration _backgroundPollInterval;
   final bool supported;
   final bool desktop;
 
   Timer? _poll;
+  Duration? _activePollInterval;
   Timer? _reconnectTimer;
   int _viewCount = 0;
   bool _disposed = false;
@@ -227,6 +259,7 @@ class CampusNetworkController extends ChangeNotifier {
 
   // P3 desktop-only state
   bool _autoReconnectEnabled;
+  bool _backgroundKeepaliveEnabled;
   String? _autoReconnectPausedReason;
   int _reconnectAttempts = 0;
   bool _wasOnline = false;
@@ -269,6 +302,9 @@ class CampusNetworkController extends ChangeNotifier {
 
   // P3 getters
   bool get autoReconnectEnabled => desktop && _autoReconnectEnabled;
+  bool get backgroundKeepaliveEnabled =>
+      desktop && _backgroundKeepaliveEnabled && _autoReconnectEnabled;
+  bool get _pollingActive => _viewCount > 0 || backgroundKeepaliveEnabled;
   String? get autoReconnectPausedReason => _autoReconnectPausedReason;
   int get reconnectAttempts => _reconnectAttempts;
   String get bindIp => desktop ? _bindIp : '';
@@ -300,6 +336,15 @@ class CampusNetworkController extends ChangeNotifier {
       _autoReconnectPausedReason = null;
       _reconnectAttempts = 0;
     }
+    _syncPolling();
+    if (changed && !_disposed) notifyListeners();
+  }
+
+  void configureBackgroundKeepalive(bool enabled) {
+    if (!desktop) return;
+    final changed = _backgroundKeepaliveEnabled != enabled;
+    _backgroundKeepaliveEnabled = enabled;
+    _syncPolling();
     if (changed && !_disposed) notifyListeners();
   }
 
@@ -350,20 +395,37 @@ class CampusNetworkController extends ChangeNotifier {
   void attach() {
     if (_disposed || !supported) return;
     _viewCount++;
-    if (_viewCount != 1) return;
-    _poll = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => unawaited(refresh()),
-    );
-    if (desktop) unawaited(refreshLocalExits());
-    unawaited(refresh());
+    _syncPolling();
   }
 
   void detach() {
-    if (_viewCount == 0 || --_viewCount != 0) return;
-    _poll?.cancel();
-    _poll = null;
-    _cancelReconnectTimer();
+    if (_viewCount == 0) return;
+    _viewCount--;
+    _syncPolling();
+  }
+
+  void _syncPolling() {
+    if (_disposed || !supported) return;
+    final desired = _viewCount > 0
+        ? const Duration(seconds: 15)
+        : (backgroundKeepaliveEnabled ? _backgroundPollInterval : null);
+    if (desired == null) {
+      _poll?.cancel();
+      _poll = null;
+      _activePollInterval = null;
+      _cancelReconnectTimer();
+      return;
+    }
+    final wasInactive = _poll == null;
+    if (_activePollInterval != desired) {
+      _poll?.cancel();
+      _activePollInterval = desired;
+      _poll = Timer.periodic(desired, (_) => unawaited(refresh()));
+    }
+    if (wasInactive) {
+      if (desktop && _viewCount > 0) unawaited(refreshLocalExits());
+      unawaited(refresh());
+    }
   }
 
   Future<void> refresh() => _refresh();
@@ -428,7 +490,7 @@ class CampusNetworkController extends ChangeNotifier {
     if (online == false &&
         _autoReconnectEnabled &&
         _autoReconnectPausedReason == null &&
-        _viewCount > 0 &&
+        _pollingActive &&
         _wasOnline) {
       _scheduleAutoReconnect();
     }
@@ -450,7 +512,7 @@ class CampusNetworkController extends ChangeNotifier {
       if (_disposed ||
           !_autoReconnectEnabled ||
           _autoReconnectPausedReason != null ||
-          _viewCount == 0 ||
+          !_pollingActive ||
           gatewayOnline == true) {
         return;
       }

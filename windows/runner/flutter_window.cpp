@@ -121,11 +121,26 @@ constexpr UINT kTrayIconId = 1;
 // Tray right-click menu command identifiers.
 constexpr UINT kTrayShowCommand = 1001;
 constexpr UINT kTrayExitCommand = 1002;
+constexpr UINT kTrayCampusStatusCommand = 1003;
+constexpr UINT kTrayCampusLoginCommand = 1004;
+constexpr UINT kTrayCampusLogoutCommand = 1005;
+constexpr UINT kTrayCampusRefreshCommand = 1006;
+constexpr UINT kTrayCampusOpenCommand = 1007;
 
-// Menu labels. Written as \u escapes (show / exit) so they render correctly
-// regardless of the source file's encoding under MSVC.
+// Menu labels. Written as \u escapes so they render correctly regardless of
+// the source file's encoding under MSVC.
 constexpr const wchar_t kTrayShowLabel[] = L"\u663e\u793a";
 constexpr const wchar_t kTrayExitLabel[] = L"\u9000\u51fa";
+constexpr const wchar_t kTrayCampusStatusFallback[] =
+    L"\u6821\u56ed\u7f51\uff1a\u72b6\u6001\u5f85\u68c0\u6d4b";
+constexpr const wchar_t kTrayCampusLoginLabel[] =
+    L"\u767b\u5f55\u6821\u56ed\u7f51";
+constexpr const wchar_t kTrayCampusLogoutLabel[] =
+    L"\u767b\u51fa\u6821\u56ed\u7f51";
+constexpr const wchar_t kTrayCampusRefreshLabel[] =
+    L"\u5237\u65b0\u7f51\u7edc\u72b6\u6001";
+constexpr const wchar_t kTrayCampusOpenLabel[] =
+    L"\u6253\u5f00\u7f51\u7edc\u8fde\u63a5";
 
 // Loads the app icon as an HICON of the requested size. LoadImageW can fail
 // (return null) when the ICO lacks a matching frame, so fall back to the
@@ -292,6 +307,37 @@ bool FlutterWindow::OnCreate() {
             return;
           }
           UpdateTrayTooltip(Utf8ToWide(*tooltip));
+          result->Success();
+          return;
+        }
+
+        if (call.method_name() == "setTrayCampusNetworkState") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args == nullptr) {
+            result->Error("invalid_arguments",
+                          "setTrayCampusNetworkState expects a map");
+            return;
+          }
+          const auto get_bool = [args](const char* key, bool fallback) {
+            const auto it = args->find(flutter::EncodableValue(std::string(key)));
+            if (it == args->end()) return fallback;
+            const auto* val = std::get_if<bool>(&it->second);
+            return val != nullptr ? *val : fallback;
+          };
+          tray_campus_visible_ = get_bool("visible", false);
+          tray_campus_can_login_ = get_bool("canLogin", false);
+          tray_campus_can_logout_ = get_bool("canLogout", false);
+          tray_campus_busy_ = get_bool("busy", false);
+          const auto status_it =
+              args->find(flutter::EncodableValue(std::string("statusLabel")));
+          if (status_it != args->end()) {
+            const auto* status = std::get_if<std::string>(&status_it->second);
+            tray_campus_status_ =
+                status != nullptr ? Utf8ToWide(*status) : std::wstring();
+          } else {
+            tray_campus_status_.clear();
+          }
           result->Success();
           return;
         }
@@ -528,6 +574,31 @@ void FlutterWindow::ShowTrayMenu(HWND hwnd) {
     return;
   }
   AppendMenuW(menu, MF_STRING, kTrayShowCommand, kTrayShowLabel);
+  if (tray_campus_visible_) {
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    const wchar_t* status_text = tray_campus_status_.empty()
+                                     ? kTrayCampusStatusFallback
+                                     : tray_campus_status_.c_str();
+    AppendMenuW(menu, MF_STRING | MF_GRAYED | MF_DISABLED,
+                kTrayCampusStatusCommand, status_text);
+    if (tray_campus_can_logout_) {
+      const UINT flags =
+          MF_STRING | (tray_campus_busy_ ? (MF_GRAYED | MF_DISABLED) : 0);
+      AppendMenuW(menu, flags, kTrayCampusLogoutCommand, kTrayCampusLogoutLabel);
+    } else {
+      const UINT flags =
+          MF_STRING |
+          ((!tray_campus_can_login_ || tray_campus_busy_)
+               ? (MF_GRAYED | MF_DISABLED)
+               : 0);
+      AppendMenuW(menu, flags, kTrayCampusLoginCommand, kTrayCampusLoginLabel);
+    }
+    const UINT refresh_flags =
+        MF_STRING | (tray_campus_busy_ ? (MF_GRAYED | MF_DISABLED) : 0);
+    AppendMenuW(menu, refresh_flags, kTrayCampusRefreshCommand,
+                kTrayCampusRefreshLabel);
+    AppendMenuW(menu, MF_STRING, kTrayCampusOpenCommand, kTrayCampusOpenLabel);
+  }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kTrayExitCommand, kTrayExitLabel);
 
@@ -545,6 +616,26 @@ void FlutterWindow::ShowTrayMenu(HWND hwnd) {
   if (command == kTrayShowCommand) {
     ShowWindow(hwnd, SW_RESTORE);
     SetForegroundWindow(hwnd);
+  } else if (command == kTrayCampusLoginCommand && window_channel_) {
+    window_channel_->InvokeMethod(
+        "onTrayAction",
+        std::make_unique<flutter::EncodableValue>(std::string("campus_login")));
+  } else if (command == kTrayCampusLogoutCommand && window_channel_) {
+    window_channel_->InvokeMethod(
+        "onTrayAction", std::make_unique<flutter::EncodableValue>(
+                            std::string("campus_logout")));
+  } else if (command == kTrayCampusRefreshCommand && window_channel_) {
+    window_channel_->InvokeMethod(
+        "onTrayAction", std::make_unique<flutter::EncodableValue>(
+                            std::string("campus_refresh")));
+  } else if (command == kTrayCampusOpenCommand) {
+    ShowWindow(hwnd, SW_RESTORE);
+    SetForegroundWindow(hwnd);
+    if (window_channel_) {
+      window_channel_->InvokeMethod(
+          "onTrayAction", std::make_unique<flutter::EncodableValue>(
+                              std::string("campus_open")));
+    }
   } else if (command == kTrayExitCommand) {
     // Exit without the WM_DESTROY path: third-party IME hooks can crash the
     // Flutter view teardown, so terminate the process directly.

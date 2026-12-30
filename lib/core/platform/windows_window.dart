@@ -3,6 +3,85 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+typedef WindowsTrayActionCallback = void Function(String action);
+
+/// 托盘右键菜单同步的校园网状态快照（仅 Windows）。
+@immutable
+class WindowsTrayCampusState {
+  const WindowsTrayCampusState({
+    required this.visible,
+    required this.statusLabel,
+    required this.canLogin,
+    required this.canLogout,
+    required this.busy,
+  });
+
+  const WindowsTrayCampusState.hidden()
+    : visible = false,
+      statusLabel = '',
+      canLogin = false,
+      canLogout = false,
+      busy = false;
+
+  final bool visible;
+  final String statusLabel;
+  final bool canLogin;
+  final bool canLogout;
+  final bool busy;
+
+  Map<String, Object> toMap() => <String, Object>{
+    'visible': visible,
+    'statusLabel': statusLabel,
+    'canLogin': canLogin,
+    'canLogout': canLogout,
+    'busy': busy,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WindowsTrayCampusState &&
+          visible == other.visible &&
+          statusLabel == other.statusLabel &&
+          canLogin == other.canLogin &&
+          canLogout == other.canLogout &&
+          busy == other.busy;
+
+  @override
+  int get hashCode =>
+      Object.hash(visible, statusLabel, canLogin, canLogout, busy);
+}
+
+/// 组合 Windows 托盘悬浮提示：电量与校园网状态各占一行，均为空时回退 `NEU Better`。
+String buildWindowsTrayTooltip({
+  String? dormRemain,
+  bool? campusOnline,
+  String? campusTraffic,
+  String? campusStatusLabel,
+  bool campusKeepalive = false,
+}) {
+  final lines = <String>[];
+  final remain = dormRemain?.trim();
+  if (remain != null && remain.isNotEmpty) {
+    lines.add('寝室用电 $remain');
+  }
+  final traffic = campusTraffic?.trim();
+  final status = campusStatusLabel?.trim();
+  if (campusOnline == true) {
+    lines.add(
+      traffic == null || traffic.isEmpty || traffic == '—'
+          ? '校园网已连'
+          : '校园网已连 $traffic',
+    );
+  } else if (campusOnline == false) {
+    lines.add('校园网未登录');
+  } else if (campusKeepalive && status != null && status.isNotEmpty) {
+    lines.add(status);
+  }
+  if (lines.isEmpty) return 'NEU Better';
+  return lines.join('\n');
+}
+
 /// 封装 NEU Better 在 Windows 桌面端需要的原生窗口能力。
 ///
 /// 目前提供以下能力：
@@ -19,10 +98,22 @@ abstract final class WindowsWindow {
 
   /// 当前窗口是否处于最大化状态（仅 Windows 更新）。
   static final ValueNotifier<bool> isMaximized = ValueNotifier<bool>(false);
+  static final List<WindowsTrayActionCallback> _trayActionListeners =
+      <WindowsTrayActionCallback>[];
   static bool _initialized = false;
 
   static bool get _canInvoke =>
       Platform.isWindows && !Platform.environment.containsKey('FLUTTER_TEST');
+
+  static void addTrayActionListener(WindowsTrayActionCallback listener) {
+    if (!_trayActionListeners.contains(listener)) {
+      _trayActionListeners.add(listener);
+    }
+  }
+
+  static void removeTrayActionListener(WindowsTrayActionCallback listener) {
+    _trayActionListeners.remove(listener);
+  }
 
   /// 安装原生最大化状态回调并同步初始窗口状态。
   static Future<void> ensureInitialized() async {
@@ -33,6 +124,13 @@ abstract final class WindowsWindow {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onMaximizedChanged') {
         isMaximized.value = call.arguments == true;
+      } else if (call.method == 'onTrayAction' && call.arguments is String) {
+        final action = call.arguments as String;
+        for (final listener in List<WindowsTrayActionCallback>.of(
+          _trayActionListeners,
+        )) {
+          listener(action);
+        }
       }
     });
     try {
@@ -154,6 +252,23 @@ abstract final class WindowsWindow {
       await _channel.invokeMethod<void>('setCloseBehavior', minimizeToTaskbar);
     } catch (error) {
       debugPrint('WindowsWindow.setCloseBehavior failed: $error');
+    }
+  }
+
+  /// 同步托盘右键菜单中的校园网状态与快捷操作可用性。
+  static Future<void> setTrayCampusNetworkState(
+    WindowsTrayCampusState state,
+  ) async {
+    if (!_canInvoke) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>(
+        'setTrayCampusNetworkState',
+        state.toMap(),
+      );
+    } catch (error) {
+      debugPrint('WindowsWindow.setTrayCampusNetworkState failed: $error');
     }
   }
 
