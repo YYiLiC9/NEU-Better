@@ -241,4 +241,26 @@ void main() {
     expect(find.text('需要卸载旧版本后安装'), findsNothing);
     expect(startCalls, 1);
   });
+
+  testWidgets('showWindowsUpdateResult 显示标题与详情并可关闭', (tester) async {
+    final hostKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: hostKey,
+        home: const Scaffold(body: Text('host')),
+      ),
+    );
+    showWindowsUpdateResult(
+      hostKey.currentContext!,
+      '上次 Windows 更新未能完成：\n拒绝访问。',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Windows 更新结果'), findsOneWidget);
+    expect(find.textContaining('拒绝访问'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Windows 更新结果'), findsNothing);
+  });
 }

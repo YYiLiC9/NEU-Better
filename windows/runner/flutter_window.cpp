@@ -416,6 +416,12 @@ bool FlutterWindow::OnCreate() {
           return;
         }
 
+        if (call.method_name() == "quitForUpdate") {
+          result->Success();
+          QuitNow();
+          return;
+        }
+
         if (call.method_name() == "isMaximized") {
           result->Success(
               flutter::EncodableValue(IsZoomed(GetHandle()) != FALSE));

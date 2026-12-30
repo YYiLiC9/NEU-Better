@@ -227,10 +227,7 @@ class UpdateManager extends ChangeNotifier {
         _windowsReady = null;
         return '安装包校验失败，请重新下载';
       }
-      final packageTarget = file.path.toLowerCase().endsWith('.exe')
-          ? UpdateTarget.windowsSetup
-          : UpdateTarget.windowsPortable;
-      await UpdateInstaller.applyWindows(file, available, packageTarget);
+      await UpdateInstaller.applyWindows(file, available, target);
       return 'ok';
     } catch (failure) {
       if (_isAndroid) {

@@ -5,7 +5,8 @@
 - **检查更新**：通过 GitHub Releases API 获取最新正式版（忽略 draft / prerelease），Tag 严格使用 `vX.Y.Z`。
 - **国内镜像池**：镜像前缀来自仓库根目录 `mirrors.json` 的 `apiProxies` / `downloadProxies` / `rawProxies` 三组列表（仅允许 HTTPS，每组最多 12 条）。客户端由 `GitHubMirrorRegistry` 从 `master` 分支竞速拉取并本地缓存为 `update_mirrors.json`，默认 6 小时刷新一次；远端不可用时回退内置默认镜像，最后兜底 GitHub 直连。
 - **多镜像竞速与下载**：检查更新时并发请求各 API 镜像，最先返回合法结果者胜出；下载前用 `Range: bytes=0-0` 并发探测各下载镜像延迟并剔除返回 HTML 或长度异常的假镜像，随后按优选顺序下载，失败自动切换下一个源。
-- **完整性校验**：下载支持断点续传，安装包按 `size` 与 GitHub 返回的 `SHA-256` 摘要（`digest` 字段）校验；Android 安装前还会原生校验包名、版本号递增与签名证书一致；Windows 自动区分安装版与便携版并支持更新失败回滚。
+- **完整性校验**：下载支持断点续传，安装包**必须**按 `size` 与 GitHub 返回的 `SHA-256` 摘要（`digest` 字段，缺失时拉取同 Release 的 `.sha256` 附件补齐）校验，无有效哈希一律拒绝下载与安装；Android 安装前还会原生校验包名、版本号递增与签名证书一致；Windows 只识别 `https://github.com/.../releases/download/...` 官方域名下的 `NEU-Better*` 包，严格区分安装版（`.exe`）与便携版（`.zip`）不交叉混装，并通过「准备-接管」握手退出、覆盖安装/替换失败自动回滚并重启原版本、重启后弹窗展示失败或取消结果。
+- **Windows 安装版标记**：Inno 安装器安装/升级时写入 `.neu-setup-install` 标记（卸载时清除），客户端据此与遗留卸载程序（`unins*.exe` + `unins*.dat`）判断安装方式；安装器在 `/NEUUPDATE` 更新模式下隐藏目录/组件/任务选择页并校验 `/DIR` 指向已有安装目录。
 - **插件目录**：与更新共用 `rawProxies` 镜像池，固定读取 `master` 分支 `plugins/index.json`；失败依次回退本地缓存 `plugins_catalog.json` 与随包清单 `assets/plugins/index.json`。
 
 > `mirrors.json` 与 `plugins/index.json` 均固定读取 `master` 分支，功能分支上的修改需合并进 master 并推送后才会生效。
@@ -38,7 +39,7 @@
    - 校验 tag 与 `pubspec.yaml` 版本一致、版本高于最新发布；
    - `flutter analyze` 与 `flutter test`；
    - 用仓库密钥构建 Android APK，`apksigner` 校验签名指纹与 `ANDROID_SIGNING_SHA256` 一致；
-   - 构建 Windows 便携包并压缩为 ZIP；
+   - 构建 Windows 便携包 ZIP 与 Inno 安装器（`windows-latest` 预装 Inno Setup 6，也可运行 `.\tools\build_windows_installer.ps1`）；
    - 上传附件并创建 GitHub 正式 Release；随后若已配置 `GITEE_TOKEN` 与 `mirrors.json` 的 `giteeRepo`，自动把同一 APK 与 `.sha256` 同步到 Gitee Release（详见上文「Gitee 发布镜像与下载顺序」）。
 4. 需要本地验证时：
    ```powershell
