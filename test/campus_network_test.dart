@@ -1141,8 +1141,9 @@ void main() {
     expect(logins, greaterThanOrEqualTo(1));
     expect(ctrl.gatewayOnline, isTrue);
 
-    // Turning off keepalive stops background polling.
+    // Turning off keepalive stops background polling; let any in-flight refresh finish first.
     ctrl.configureBackgroundKeepalive(false);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
     final readsAfterStop = gateway.reads;
     await Future<void>.delayed(const Duration(milliseconds: 70));
     expect(gateway.reads, readsAfterStop);
