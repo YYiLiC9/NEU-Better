@@ -27,6 +27,8 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+class UpdateValidationException(val code: String, message: String) : IllegalArgumentException(message)
+
 internal data class UpdateDownload(
     val version: String,
     val build: Long,
@@ -55,7 +57,7 @@ internal data class UpdateDownload(
             }
         }
         val hash = digest.digest().joinToString("") { "%02x".format(it) }
-        require(hash == sha256) { "安装包摘要不匹配" }
+        require(hash.equals(sha256, ignoreCase = true)) { "安装包摘要不匹配" }
 
         val manager = context.packageManager
         @Suppress("DEPRECATION")
@@ -69,9 +71,14 @@ internal data class UpdateDownload(
         @Suppress("DEPRECATION")
         val archive = manager.getPackageArchiveInfo(file.path, flags)
             ?: error("无法读取 APK")
-        require(archive.packageName == installed.packageName) { "安装包应用标识不匹配" }
-        require(archive.buildNumber() > installed.buildNumber()) {
-            "安装包版本号(${archive.buildNumber()})不高于当前版本(${installed.buildNumber()})"
+        if (archive.packageName != installed.packageName) {
+            throw UpdateValidationException("package_mismatch", "安装包应用标识不匹配")
+        }
+        if (archive.buildNumber() <= installed.buildNumber()) {
+            throw UpdateValidationException(
+                "version_too_low",
+                "安装包版本号(${archive.buildNumber()})不高于当前版本(${installed.buildNumber()})",
+            )
         }
         if (build > 0) {
             require(archive.buildNumber() == build) { "安装包构建号(${archive.buildNumber()})与预期($build)不一致" }
@@ -80,8 +87,8 @@ internal data class UpdateDownload(
             "安装包版本名(${archive.versionName})与目标版本($version)不一致"
         }
         val installedSigners = installed.signers()
-        require(installedSigners.isNotEmpty() && archive.signers() == installedSigners) {
-            "安装包签名和已安装应用不匹配"
+        if (installedSigners.isEmpty() || archive.signers() != installedSigners) {
+            throw UpdateValidationException("signature_mismatch", "安装包签名和已安装应用不匹配")
         }
     }
 
@@ -144,7 +151,7 @@ internal object AndroidUpdate {
                     File(current.directory(context), "resume.json").delete()
                 }
                 check(prefs.edit().putString("task", job.encode())
-                    .putString("state", "downloading").remove("error")
+                    .putString("state", "downloading").remove("error").remove("errorCode")
                     .putString("notificationToken", UUID.randomUUID().toString())
                     .putBoolean("auto", automatic).commit())
                 active.set(true)
@@ -159,9 +166,14 @@ internal object AndroidUpdate {
         }
     }
 
-    fun finish(context: Context, error: String?) {
-        store(context).edit().putString("state", if (error == null) "ready" else "failed")
-            .putString("error", error).commit()
+    fun finish(context: Context, error: String?, errorCode: String? = null) {
+        val editor = store(context).edit()
+            .putString("state", if (error == null) "ready" else "failed")
+            .putString("error", error)
+        if (errorCode != null) editor.putString("errorCode", errorCode)
+        else editor.remove("errorCode")
+        if (error != null && errorCode != null) editor.putBoolean("auto", false)
+        editor.commit()
     }
 
     fun status(context: Context): Map<String, Any?> {
@@ -178,6 +190,7 @@ internal object AndroidUpdate {
             "received" to if (state == "ready") job.size else job.partial(context).length(),
             "error" to if (state == "failed") store.getString("error", null)
                 .let { it ?: "下载已暂停，可在应用内重试" } else null,
+            "errorCode" to if (state == "failed") store.getString("errorCode", null) else null,
             "auto" to (state == "ready" && store.getBoolean("auto", false)),
         )
     }
@@ -205,7 +218,7 @@ internal object AndroidUpdate {
     }
 
     fun deferInstall(context: Context, automatic: Boolean) {
-        store(context).edit().putBoolean("auto", true).commit()
+        store(context).edit().putBoolean("auto", automatic).commit()
     }
 
     fun notificationToken(context: Context) = store(context).getString("notificationToken", null)
@@ -249,7 +262,11 @@ class UpdateDownloadService : Service() {
         executor.execute {
             val error = runCatching { download(job) }.exceptionOrNull()
             if (!Thread.currentThread().isInterrupted) {
-                AndroidUpdate.finish(this, error?.message)
+                AndroidUpdate.finish(
+                    this,
+                    error?.message,
+                    (error as? UpdateValidationException)?.code,
+                )
                 AndroidUpdate.active.set(false)
                 busy = false
                 detachNotification()
@@ -348,6 +365,11 @@ class UpdateDownloadService : Service() {
                 return
             } catch (error: Exception) {
                 if (Thread.currentThread().isInterrupted) throw error
+                if (error is UpdateValidationException) {
+                    apk.delete()
+                    partial.delete()
+                    throw error
+                }
                 if (partial.length() >= job.size) partial.delete()
                 failure = error
             }
@@ -376,6 +398,7 @@ class UpdateDownloadService : Service() {
                     partial.delete()
                     return@repeat
                 }
+                // Gitee 镜像 CDN 不支持 Range 会返回 200 全量包，清零 offset 从头覆盖写入以兼容该行为。
                 if (code == 200) offset = 0
                 else if (code != 206) throw IOException("HTTP $code")
                 val length = conn.getHeaderField("Content-Length")?.toLongOrNull()

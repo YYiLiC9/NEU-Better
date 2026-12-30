@@ -176,7 +176,7 @@ Future<void> _downloadInBackground(
   BuildContext context,
   UpdateManager manager,
 ) async {
-  await manager.ensureDownloaded(background: true);
+  await manager.ensureDownloaded(background: true, automatic: true);
   if (!context.mounted || manager.error == null) return;
   ScaffoldMessenger.maybeOf(context)?.showSnackBar(
     SnackBar(
@@ -207,13 +207,20 @@ Future<void> _downloadWithRetry(BuildContext context) async {
     );
     unawaited(navigator.push(dialog));
     try {
-      await manager.ensureDownloaded();
+      await manager.ensureDownloaded(background: false, automatic: false);
     } finally {
       if (navigator.mounted && dialog.isActive) navigator.removeRoute(dialog);
     }
     if (!context.mounted) return;
     if (manager.ready) {
       await installUpdate(context);
+      return;
+    }
+    final code = manager.errorCode;
+    if (code == 'signature_mismatch' ||
+        code == 'version_too_low' ||
+        code == 'package_mismatch') {
+      if (context.mounted) await _showValidationIssue(context, code!);
       return;
     }
     final retry = await _ask(
@@ -254,34 +261,68 @@ Future<void> installUpdate(
     }
     return;
   }
-  if (status.contains('签名') && status.contains('不匹配')) {
+  if (manager.errorCode == 'signature_mismatch' ||
+      (status.contains('签名') && status.contains('不匹配'))) {
     await _showSignatureMismatch(context);
+    return;
+  }
+  final code = manager.errorCode;
+  if (code == 'version_too_low' || code == 'package_mismatch') {
+    await _showValidationIssue(context, code!);
     return;
   }
   _message(context, '更新失败：$status');
 }
 
-Future<void> _showSignatureMismatch(BuildContext context) => showDialog<void>(
-  context: context,
-  builder: (dialogContext) => AlertDialog(
-    title: const Text('需要卸载旧版本后安装'),
-    content: const Text(
-      '新版本更换了正式签名证书，Android 不允许覆盖安装签名不一致的应用。\n\n'
-      '请卸载当前版本后，再从发布页安装新版本。卸载会清除本机数据，'
-      '登录状态与设置需要重新配置。',
+/// 仅供测试直接驱动前台下载重试流程，避免依赖真实网络检查更新。
+@visibleForTesting
+Future<void> debugDownloadWithRetryForTesting(BuildContext context) =>
+    _downloadWithRetry(context);
+
+Future<void> _showSignatureMismatch(BuildContext context) =>
+    _showValidationIssue(context, 'signature_mismatch');
+
+Future<void> _showValidationIssue(BuildContext context, String code) {
+  final releaseUrl = UpdateManager.instance.info?.pageUrl ?? updateReleasePage;
+  final (title, message) = switch (code) {
+    'version_too_low' => (
+      '安装包版本号不高于当前版本',
+      '下载的安装包版本号不高于当前已安装版本，可能是同版本号重新发布，'
+          '或本机已安装更高构建版本。\n\n建议前往发布页确认最新版本后再下载安装。',
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(dialogContext).pop(),
-        child: const Text('稍后'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.of(dialogContext).pop(),
-        child: const Text('知道了'),
-      ),
-    ],
-  ),
-);
+    'package_mismatch' => (
+      '安装包与应用不匹配',
+      '下载到的安装包不是本应用的官方安装包，无法用于更新当前应用。\n\n'
+          '建议前往发布页重新下载官方安装包。',
+    ),
+    _ => (
+      '需要卸载旧版本后安装',
+      '新版本启用了正式签名证书，Android 不允许覆盖安装旧签名的应用。\n\n'
+          '卸载会清除本机数据（登录状态、个人设置等），请先确认已备份或记住需要重新配置的内容。\n\n'
+          '然后点击「打开发布页」下载安装新版本。',
+    ),
+  };
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(child: Text(message)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('稍后'),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.of(dialogContext).pop();
+            unawaited(ExternalUrl.open(releaseUrl));
+          },
+          child: const Text('打开发布页'),
+        ),
+      ],
+    ),
+  );
+}
 
 void showWindowsUpdateResult(BuildContext context, String message) =>
     _message(context, message);
