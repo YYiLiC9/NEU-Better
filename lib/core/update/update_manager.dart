@@ -18,8 +18,18 @@ class UpdateManager extends ChangeNotifier {
   UpdateManager.test(UpdateService service, {UpdateTarget? targetOverride})
     : this._(service, targetOverride);
 
+  /// 测试环境下覆盖 Android 平台判断；为 null 时使用 [Platform.isAndroid]。
+  @visibleForTesting
+  static bool? debugIsAndroid;
+
+  /// 测试环境下覆盖 Android 下载源排序，避免单元测试访问真实网络。
+  @visibleForTesting
+  static Future<List<String>> Function(UpdateAsset asset)?
+  debugAndroidSourcesOverride;
+
   final UpdateTarget? _targetOverride;
   final UpdateService _service;
+  bool get _isAndroid => debugIsAndroid ?? Platform.isAndroid;
 
   UpdateManifest? info;
   String? readyVersion;
@@ -30,6 +40,7 @@ class UpdateManager extends ChangeNotifier {
   int partialBytes = 0;
   int totalBytes = 0;
   String? error;
+  String? errorCode;
 
   File? _windowsReady;
   Future<UpdateCheck>? _checkTask;
@@ -51,9 +62,7 @@ class UpdateManager extends ChangeNotifier {
 
   UpdateAsset? get asset {
     final manifest = info;
-    return manifest == null
-        ? null
-        : UpdateService.assetFor(manifest, target);
+    return manifest == null ? null : UpdateService.assetFor(manifest, target);
   }
 
   File _windowsPackage(UpdateAsset asset) =>
@@ -80,7 +89,7 @@ class UpdateManager extends ChangeNotifier {
     return result;
   }
 
-  Future<void> ensureDownloaded({bool background = false}) {
+  Future<void> ensureDownloaded({bool background = false, bool? automatic}) {
     if (_downloadTask != null) {
       // 正在后台下载时用户点了「立即更新」：升级为前台任务，避免完成后
       // 后台就绪弹窗与前台安装流程重复触发。
@@ -93,31 +102,35 @@ class UpdateManager extends ChangeNotifier {
     this.background = background;
     _foregroundRequest = !background;
     promptedReady = false;
-    return _downloadTask = _startDownload().whenComplete(() {
+    final effectiveAuto = automatic ?? background;
+    return _downloadTask = _startDownload(effectiveAuto).whenComplete(() {
       _downloadTask = null;
       _foregroundRequest = false;
     });
   }
 
-  Future<void> _startDownload() async {
+  Future<void> _startDownload(bool automatic) async {
     final manifest = info;
     final package = asset;
     if (manifest == null || package == null) return;
     error = null;
+    errorCode = null;
     downloading = true;
     totalBytes = package.size;
     readyVersion = null;
     _windowsReady = null;
     notifyListeners();
     try {
-      if (Platform.isAndroid) {
-        final rankedSources = await _service.rankDownloadSources(package);
-        debugPrint('[update] android download sources: $rankedSources');
+      if (_isAndroid) {
+        final sources =
+            await (debugAndroidSourcesOverride?.call(package) ??
+                _service.orderedAndroidDownloadSources(package));
+        debugPrint('[update] android download sources: $sources');
         await UpdateInstaller.startAndroid(
           manifest,
           package,
-          rankedSources,
-          automatic: true,
+          sources,
+          automatic: automatic,
         );
         while (true) {
           await refreshAndroid();
@@ -142,8 +155,9 @@ class UpdateManager extends ChangeNotifier {
       }
     } catch (failure) {
       error = failure is PlatformException
-          ? failure.message
+          ? (failure.message ?? failure.toString())
           : failure.toString();
+      errorCode = failure is PlatformException ? failure.code : null;
     } finally {
       downloading = false;
       notifyListeners();
@@ -151,23 +165,25 @@ class UpdateManager extends ChangeNotifier {
   }
 
   Future<void> refreshAndroid() {
-    if (!Platform.isAndroid) return Future.value();
-    return _statusTask ??= _refreshAndroid().whenComplete(() => _statusTask = null);
+    if (!_isAndroid) return Future.value();
+    return _statusTask ??= _refreshAndroid().whenComplete(
+      () => _statusTask = null,
+    );
   }
 
   Future<void> _refreshAndroid() async {
     final status = await UpdateInstaller.androidStatus();
     final version = status['version'] as String?;
-    if (version == null ||
-        compareVersions(version, UpdateService.currentVersion) <= 0) {
-      return;
-    }
+    if (version == null) return;
     final state = status['state'];
     final nextReady = state == 'ready' ? version : null;
     final nextDownloading = state == 'downloading';
     final nextBytes = status['received'] as int? ?? 0;
     final nextSize = status['size'] as int? ?? totalBytes;
     final nextError = status['error'] as String?;
+    final nextErrorCode = nextError != null
+        ? status['errorCode'] as String?
+        : null;
     final nextAuto = status['auto'] == true;
     final changed =
         nextReady != readyVersion ||
@@ -175,6 +191,7 @@ class UpdateManager extends ChangeNotifier {
         nextBytes != partialBytes ||
         nextSize != totalBytes ||
         nextError != error ||
+        nextErrorCode != errorCode ||
         nextAuto != automaticReady;
     if (!changed) return;
     final previousReady = readyVersion;
@@ -185,14 +202,16 @@ class UpdateManager extends ChangeNotifier {
     partialBytes = nextBytes;
     totalBytes = nextSize;
     error = nextError;
+    errorCode = nextErrorCode;
     notifyListeners();
   }
 
   Future<String> install({bool automatic = false}) async {
     if (!ready || _installing) return 'not_ready';
     _installing = true;
+    errorCode = null;
     try {
-      if (Platform.isAndroid) {
+      if (_isAndroid) {
         final result = await UpdateInstaller.installAndroid(
           automatic: automatic,
         );
@@ -214,17 +233,21 @@ class UpdateManager extends ChangeNotifier {
       await UpdateInstaller.applyWindows(file, available, packageTarget);
       return 'ok';
     } catch (failure) {
-      if (Platform.isAndroid) {
+      if (_isAndroid) {
         await refreshAndroid().catchError((Object error) {
           debugPrint('[update] Android install status: $error');
         });
       }
-      return (failure is PlatformException ? failure.message : null) ??
-          failure.toString();
+      errorCode = failure is PlatformException ? failure.code : null;
+      final message = failure is PlatformException ? failure.message : null;
+      return (message == null || message.isEmpty)
+          ? failure.toString()
+          : message;
     } finally {
       _installing = false;
     }
   }
 
-  Future<void> openInstallPermission() => UpdateInstaller.openInstallPermission();
+  Future<void> openInstallPermission() =>
+      UpdateInstaller.openInstallPermission();
 }

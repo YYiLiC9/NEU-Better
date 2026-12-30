@@ -202,3 +202,44 @@ jobs:
             - Windows：`NEU-Better-<版本>-windows-x64.zip`
 
             > 签名证书说明：0.5.3 及更早版本使用旧的调试签名，本版本起使用正式签名证书。老版本用户请先备份好需要保留的数据（如已同步云端账号数据），卸载旧版后再安装本 APK；此后版本均可正常覆盖更新。
+
+  publish-gitee:
+    name: 同步 Gitee Release
+    runs-on: ubuntu-latest
+    needs: [publish]
+    if: ${{ github.ref_type == 'tag' && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: 下载 Android 发布产物
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release
+          path: release-assets
+      - name: 确保 tag 已推送到 Gitee
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          GITEE_REPO=$(python3 -c "import json; print(json.load(open('mirrors.json', encoding='utf-8')).get('giteeRepo') or '')")
+          if [ -z "${GITEE_TOKEN}" ] || [ -z "${GITEE_REPO}" ]; then
+            echo "GITEE_TOKEN or giteeRepo is not configured; skipping Gitee tag push."
+            exit 0
+          fi
+          PUSH_URL="https://oauth2:${GITEE_TOKEN}@gitee.com/${GITEE_REPO}.git"
+          if git push "${PUSH_URL}" "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"; then
+            echo "Pushed tag ${GITHUB_REF_NAME} to Gitee (or tag ref was updated)."
+          else
+            echo "Gitee tag ${GITHUB_REF_NAME} push returned non-zero (tag may already exist); continuing."
+          fi
+      - name: 上传 APK 与校验文件到 Gitee Release
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 tools/sync_gitee_release.py --tag "${{ github.ref_name }}" --commitish "${{ github.sha }}" release-assets/NEU-Better-*-android.apk release-assets/NEU-Better-*-android.apk.sha256

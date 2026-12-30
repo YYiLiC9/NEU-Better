@@ -16,12 +16,33 @@ const updateApiUrl =
     'https://api.github.com/repos/$updateRepository/releases/latest';
 
 final class UpdateAsset {
-  const UpdateAsset(this.name, this.url, this.size, this.sha256);
+  const UpdateAsset(
+    this.name,
+    this.url,
+    this.size,
+    this.sha256, {
+    this.sha256Url,
+  });
 
   final String name;
   final String url;
   final int size;
   final String sha256;
+  final String? sha256Url;
+
+  /// 从 GitHub Release 下载地址中解析原始 tag（如 `v0.5.4+12`）。
+  String? get releaseTag {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    final segments = uri.pathSegments;
+    for (var i = 0; i + 2 < segments.length; i++) {
+      if (segments[i] == 'releases' && segments[i + 1] == 'download') {
+        final tag = Uri.decodeComponent(segments[i + 2]);
+        if (tag.isNotEmpty) return tag;
+      }
+    }
+    return null;
+  }
 
   Future<bool> verifies(File file) async {
     try {
@@ -32,8 +53,7 @@ final class UpdateAsset {
         final head = await raf.read(2);
         if (head.length < 2) return false;
         final lower = name.toLowerCase();
-        if (lower.endsWith('.exe') &&
-            !(head[0] == 0x4D && head[1] == 0x5A)) {
+        if (lower.endsWith('.exe') && !(head[0] == 0x4D && head[1] == 0x5A)) {
           return false;
         }
         if ((lower.endsWith('.zip') || lower.endsWith('.apk')) &&
@@ -66,24 +86,33 @@ final class UpdateAsset {
 }
 
 final class UpdateManifest {
-  const UpdateManifest(this.version, this.androidBuild, this.notes, this.assets);
+  const UpdateManifest(
+    this.version,
+    this.androidBuild,
+    this.notes,
+    this.assets, {
+    this.tag,
+  });
 
   final String version;
   final int androidBuild;
   final String notes;
   final Map<UpdateTarget, UpdateAsset> assets;
+  final String? tag;
 
-  String get tagName => 'v$version';
-  String get pageUrl => '$updateReleasePage/tag/$tagName';
+  String get tagName => tag != null && tag!.isNotEmpty ? tag! : 'v$version';
+  String get pageUrl =>
+      '$updateReleasePage/tag/${Uri.encodeComponent(tagName)}';
 
   /// 从 GitHub Releases API 的 JSON 解析最新正式版信息。
   static UpdateManifest? fromRelease(Map<String, dynamic> json) {
-    final tag = (json['tag_name'] as String? ?? '').trim();
+    final rawTag = json['tag_name'];
+    final tag = rawTag is String ? rawTag.trim() : '';
     if (json['draft'] == true || json['prerelease'] == true) return null;
-    final match = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)(?:\+(\d+))?$').firstMatch(tag);
+    final match = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)(?:\+(\d+))?$')
+        .firstMatch(tag);
     if (match == null) return null;
-    final version =
-        '${match.group(1)}.${match.group(2)}.${match.group(3)}';
+    final version = '${match.group(1)}.${match.group(2)}.${match.group(3)}';
     final build = int.tryParse(match.group(4) ?? '') ?? 0;
 
     UpdateAsset? pick(bool Function(String lowerName) test) {
@@ -105,7 +134,18 @@ final class UpdateManifest {
       if (url.isEmpty || !url.startsWith('https://') || size <= 0) return null;
       final digest = (chosen['digest'] as String? ?? '').trim().toLowerCase();
       final sha = digest.startsWith('sha256:') ? digest.substring(7) : '';
-      return UpdateAsset(name, url, size, sha);
+      String? sha256Url;
+      final sidecarName = '${name.toLowerCase()}.sha256';
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final itemName = (item['name'] as String? ?? '').trim().toLowerCase();
+        final itemUrl = item['browser_download_url'] as String? ?? '';
+        if (itemName == sidecarName && itemUrl.startsWith('https://')) {
+          sha256Url = itemUrl;
+          break;
+        }
+      }
+      return UpdateAsset(name, url, size, sha, sha256Url: sha256Url);
     }
 
     final assets = <UpdateTarget, UpdateAsset>{};
@@ -113,9 +153,7 @@ final class UpdateManifest {
     if (android != null) assets[UpdateTarget.android] = android;
     final setup = pick((n) => n.endsWith('.exe'));
     if (setup != null) assets[UpdateTarget.windowsSetup] = setup;
-    final portable = pick(
-      (n) => n.endsWith('.zip') && n.contains('win'),
-    );
+    final portable = pick((n) => n.endsWith('.zip') && n.contains('win'));
     if (portable != null) assets[UpdateTarget.windowsPortable] = portable;
 
     return UpdateManifest(
@@ -123,6 +161,7 @@ final class UpdateManifest {
       build > 0 ? build : 0,
       (json['body'] as String? ?? '').trim(),
       assets,
+      tag: tag.isNotEmpty ? tag : null,
     );
   }
 }
@@ -136,6 +175,7 @@ class UpdateService {
     Dio? dio,
     GitHubMirrorRegistry? mirrors,
     bool? refreshMirrors,
+    this.raceSettleWindow = const Duration(milliseconds: 600),
   }) : _dio =
            dio ??
            Dio(
@@ -154,6 +194,7 @@ class UpdateService {
   final Dio _dio;
   final GitHubMirrorRegistry _mirrors;
   final bool _refreshMirrors;
+  final Duration raceSettleWindow;
 
   static const currentVersion = String.fromEnvironment(
     'FLUTTER_BUILD_NAME',
@@ -164,14 +205,24 @@ class UpdateService {
     defaultValue: 0,
   );
 
+  /// 先比较 `X.Y.Z` 版本名，相等且双方构建号均大于 0 时再比较构建号。
+  static int compareBuildVersions(
+    String versionA,
+    int buildA,
+    String versionB,
+    int buildB,
+  ) {
+    final byName = compareVersions(versionA, versionB);
+    if (byName != 0) return byName;
+    if (buildA > 0 && buildB > 0) return buildA.compareTo(buildB);
+    return 0;
+  }
+
   static List<String> downloadSources(String url) =>
       GitHubMirrorRegistry.instance.downloadUrls(url);
 
   /// 按当前安装方式选包；Windows 缺少对应包时自动回退另一种可用包。
-  static UpdateAsset? assetFor(
-    UpdateManifest manifest,
-    UpdateTarget target,
-  ) {
+  static UpdateAsset? assetFor(UpdateManifest manifest, UpdateTarget target) {
     final preferred = manifest.assets[target];
     if (preferred != null) return preferred;
     if (target != UpdateTarget.android) {
@@ -186,16 +237,43 @@ class UpdateService {
     if (_refreshMirrors) {
       unawaited(_mirrors.refresh());
     }
-    final domestic = _mirrors.config.apiProxies
-        .map((prefix) => '$prefix$updateApiUrl')
-        .toList();
-    var latest = await _raceRelease(domestic);
-    // 所有国内镜像均失败时，最后兜底直连 GitHub API。
-    latest ??= await _fetchRelease(updateApiUrl);
+    final urls = _mirrors.apiUrls(updateApiUrl);
+    var latest = await _raceRelease(urls, settleWindow: raceSettleWindow);
     if (latest == null) {
       return (status: UpdateCheckStatus.failed, manifest: null);
     }
-    if (compareVersions(latest.version, currentVersion) <= 0) {
+    final androidAsset = latest.assets[UpdateTarget.android];
+    final sha256Url = androidAsset?.sha256Url;
+    if (androidAsset != null &&
+        androidAsset.sha256.isEmpty &&
+        sha256Url != null &&
+        sha256Url.isNotEmpty) {
+      final fetchedSha = await _fetchSha256(sha256Url);
+      if (fetchedSha != null) {
+        final updatedAssets = Map<UpdateTarget, UpdateAsset>.from(latest.assets)
+          ..[UpdateTarget.android] = UpdateAsset(
+            androidAsset.name,
+            androidAsset.url,
+            androidAsset.size,
+            fetchedSha,
+            sha256Url: androidAsset.sha256Url,
+          );
+        latest = UpdateManifest(
+          latest.version,
+          latest.androidBuild,
+          latest.notes,
+          updatedAssets,
+          tag: latest.tag,
+        );
+      }
+    }
+    if (compareBuildVersions(
+          latest.version,
+          latest.androidBuild,
+          currentVersion,
+          currentAndroidBuild,
+        ) <=
+        0) {
       return (status: UpdateCheckStatus.upToDate, manifest: null);
     }
     return (
@@ -206,32 +284,108 @@ class UpdateService {
     );
   }
 
-  Future<UpdateManifest?> _raceRelease(List<String> urls) async {
+  Future<List<String>> orderedAndroidDownloadSources(UpdateAsset asset) async {
+    await _mirrors.ensureLoaded();
+    final isApk = asset.name.toLowerCase().endsWith('.apk');
+    final gitee = isApk
+        ? _mirrors.config.giteeDownloadUrl(asset.releaseTag, asset.name)
+        : null;
+    final seen = <String>{};
+    final result = <String>[];
+    for (final url in <String>[?gitee, asset.url]) {
+      if (seen.add(url)) result.add(url);
+    }
+    return result;
+  }
+
+  Future<String?> _fetchSha256(String url) async {
+    try {
+      final response = await _dio.get<dynamic>(
+        url,
+        options: Options(
+          responseType: ResponseType.plain,
+          connectTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 5),
+        ),
+      );
+      if (response.statusCode != 200 || response.data == null) return null;
+      final data = response.data;
+      final text = data is String ? data : data.toString();
+      final match = RegExp(r'\b[0-9a-fA-F]{64}\b').firstMatch(text);
+      return match?.group(0)?.toLowerCase();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<UpdateManifest?> _raceRelease(
+    List<String> urls, {
+    Duration settleWindow = const Duration(milliseconds: 600),
+  }) async {
     if (urls.isEmpty) return null;
     final cancelToken = CancelToken();
     final completer = Completer<UpdateManifest?>();
+    final results = <UpdateManifest>[];
+    Timer? settleTimer;
     var remaining = urls.length;
+
+    void finish() {
+      if (completer.isCompleted) return;
+      settleTimer?.cancel();
+      settleTimer = null;
+      UpdateManifest? best;
+      for (final candidate in results) {
+        if (best == null ||
+            compareBuildVersions(
+                  candidate.version,
+                  candidate.androidBuild,
+                  best.version,
+                  best.androidBuild,
+                ) >
+                0) {
+          best = candidate;
+        }
+      }
+      completer.complete(best);
+      if (!cancelToken.isCancelled) {
+        cancelToken.cancel('update race settled');
+      }
+    }
 
     for (final url in urls) {
       unawaited(
-        _fetchRelease(url, cancelToken: cancelToken).then((manifest) {
-          if (manifest != null && !completer.isCompleted) {
-            debugPrint('[update] manifest hit: $url -> v${manifest.version}');
-            if (!cancelToken.isCancelled) {
-              cancelToken.cancel('faster mirror succeeded');
+        _fetchRelease(url, cancelToken: cancelToken).then<void>(
+          (manifest) {
+            if (completer.isCompleted) return;
+            if (manifest != null) {
+              debugPrint('[update] manifest hit: $url -> v${manifest.version}');
+              results.add(manifest);
+              settleTimer ??= Timer(settleWindow, finish);
             }
-            completer.complete(manifest);
-            return;
-          }
-          remaining--;
-          if (remaining <= 0 && !completer.isCompleted) {
-            completer.complete(null);
-          }
-        }),
+            remaining--;
+            if (remaining <= 0) {
+              finish();
+            }
+          },
+          onError: (Object _) {
+            if (completer.isCompleted) return;
+            remaining--;
+            if (remaining <= 0) {
+              finish();
+            }
+          },
+        ),
       );
     }
 
-    return completer.future;
+    try {
+      return await completer.future;
+    } finally {
+      settleTimer?.cancel();
+      if (!cancelToken.isCancelled) {
+        cancelToken.cancel('update race done');
+      }
+    }
   }
 
   Future<UpdateManifest?> _fetchRelease(
@@ -239,16 +393,22 @@ class UpdateService {
     CancelToken? cancelToken,
   }) async {
     try {
-      final response = await _dio.get<String>(
+      final response = await _dio.get<dynamic>(
         url,
         cancelToken: cancelToken,
         options: Options(responseType: ResponseType.plain),
       );
       final data = response.data;
-      if (response.statusCode != 200 || data == null || data.isEmpty) {
-        return null;
+      if (response.statusCode != 200 || data == null) return null;
+      Object? decoded = data;
+      if (data is String) {
+        if (data.trim().isEmpty) return null;
+        try {
+          decoded = jsonDecode(data);
+        } on FormatException {
+          return null;
+        }
       }
-      final decoded = jsonDecode(data);
       if (decoded is! Map) return null;
       return UpdateManifest.fromRelease(Map<String, dynamic>.from(decoded));
     } on DioException catch (error) {
@@ -339,10 +499,9 @@ class UpdateService {
             final contentType =
                 (response.headers.value(Headers.contentTypeHeader) ?? '')
                     .toLowerCase();
-            final contentRange =
-                (response.headers.value('content-range') ?? '')
-                    .trim()
-                    .toLowerCase();
+            final contentRange = (response.headers.value('content-range') ?? '')
+                .trim()
+                .toLowerCase();
             final contentLength = response.headers
                 .value(Headers.contentLengthHeader)
                 ?.trim();
@@ -352,9 +511,7 @@ class UpdateService {
                 !isHtml &&
                 contentRange == 'bytes 0-0/${asset.size}';
             final valid200 =
-                status == 200 &&
-                !isHtml &&
-                contentLength == '${asset.size}';
+                status == 200 && !isHtml && contentLength == '${asset.size}';
             if (body != null) {
               await body.stream.listen(null).cancel();
             }
