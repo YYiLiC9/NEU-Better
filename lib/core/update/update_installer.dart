@@ -87,6 +87,11 @@ abstract final class UpdateInstaller {
   static Future<void> openInstallPermission() =>
       _channel.invokeMethod<void>('openInstallPermission');
 
+  static Future<void> setAndroidAutoInstall({required bool automatic}) =>
+      _channel.invokeMethod<void>('setAutomaticInstall', {
+        'automatic': automatic,
+      });
+
   static Future<void> applyWindows(
     File package,
     UpdateAsset asset,

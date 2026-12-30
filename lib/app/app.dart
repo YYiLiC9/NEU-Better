@@ -124,9 +124,7 @@ class _NeuBetterAppState extends ConsumerState<NeuBetterApp>
       if (Platform.isAndroid && _updates.automaticReady) {
         _updates.promptedReady = true;
         await installUpdate(ctx, automatic: true);
-      } else if (Platform.isWindows &&
-          _updates.background &&
-          !_updates.promptedReady) {
+      } else if (_updates.background && !_updates.promptedReady) {
         await showUpdateReadyDialog(ctx);
       }
     } finally {

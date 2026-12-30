@@ -1,4 +1,5 @@
 import 'package:flex_seed_scheme/flex_seed_scheme.dart' show FlexSchemeVariant;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,4 +109,56 @@ void main() {
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
+
+  testWidgets('桌面首页「添加卡片」按钮背景、hover 与圆角统一在 IconButton 上', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1180, 780);
+    addTearDown(tester.view.reset);
+
+    final store = _MemorySettingsStore();
+    final controller = AppSettingsController(
+      store: store,
+      initial: const AppSettings(autoUpdate: false),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appSettingsProvider.overrideWith((_) => controller),
+          authControllerProvider.overrideWith(_SignedIn.new),
+        ],
+        child: const NeuBetterApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final buttonFinder = find.widgetWithIcon(IconButton, Icons.add_rounded);
+    expect(buttonFinder, findsWidgets);
+    final addButton = find.ancestor(
+      of: find.byTooltip('添加卡片'),
+      matching: find.byType(IconButton),
+    );
+    expect(addButton, findsOneWidget);
+
+    final style = tester.widget<IconButton>(addButton).style!;
+    final expectedShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
+    expect(style.shape?.resolve(const <WidgetState>{}), expectedShape);
+    expect(
+      style.shape?.resolve(const <WidgetState>{WidgetState.hovered}),
+      expectedShape,
+    );
+    expect(
+      style.backgroundColor?.resolve(const <WidgetState>{}),
+      AppColors.surface,
+    );
+    expect(tester.getSize(addButton), const Size(44, 44));
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    await gesture.moveTo(tester.getCenter(addButton));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await gesture.removePointer();
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
 }

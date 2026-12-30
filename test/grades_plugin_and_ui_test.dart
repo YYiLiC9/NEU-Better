@@ -324,6 +324,62 @@ void main() {
     );
 
     testWidgets(
+      'GradesPage search field uses transparent flat input inside rounded container on $platform',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize =
+            isDesktop ? const Size(1080, 760) : const Size(360, 780);
+        addTearDown(tester.view.reset);
+        addTearDown(() => AppColors.setDesktop(false));
+
+        await tester.pumpWidget(
+          _themed(
+            GradesPage(
+              session: _session(),
+              initialSnapshot: _sampleSnapshot(),
+              autoRefresh: false,
+              onBack: () {},
+            ),
+            desktop: isDesktop,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final fieldFinder = find.widgetWithText(TextField, '搜索课程 / 教师 / 类别');
+        expect(fieldFinder, findsOneWidget);
+        final field = tester.widget<TextField>(fieldFinder);
+        final decoration = field.decoration!;
+        expect(decoration.filled, isFalse);
+        expect(decoration.fillColor, Colors.transparent);
+        expect(decoration.border, InputBorder.none);
+        expect(decoration.enabledBorder, InputBorder.none);
+        expect(decoration.focusedBorder, InputBorder.none);
+
+        final containerFinder = find.ancestor(
+          of: fieldFinder,
+          matching: find.byType(Container),
+        ).first;
+        expect(
+          tester.getRect(containerFinder).width,
+          tester.getRect(fieldFinder).width,
+        );
+        expect(tester.getRect(containerFinder).height, 36);
+
+        await tester.tap(fieldFinder);
+        await tester.pumpAndSettle();
+        await tester.enterText(fieldFinder, '矩阵');
+        await tester.pumpAndSettle();
+        final clearButton = find.ancestor(
+          of: find.byIcon(Icons.close_rounded),
+          matching: find.byType(IconButton),
+        );
+        expect(tester.getSize(clearButton).height, lessThanOrEqualTo(32));
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
       'GradesPage renders fallback summary cleanly when trainingPlan is null on $platform',
       (tester) async {
         tester.view.devicePixelRatio = 1;
