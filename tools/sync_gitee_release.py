@@ -111,7 +111,9 @@ class GiteeClient:
             except Exception:
                 raw_error = b""
             response_body = _redact(raw_error.decode("utf-8", errors="replace"), self.token)
-            raise GiteeApiError(exc.code, response_body, "Gitee HTTP error") from None
+            snippet = response_body.strip()[:500]
+            detail = "Gitee HTTP error: " + snippet if snippet else "Gitee HTTP error"
+            raise GiteeApiError(exc.code, response_body, detail) from None
         except urllib.error.URLError as exc:
             reason = _redact(getattr(exc, "reason", exc), self.token)
             raise GiteeApiError(None, reason, "Gitee network error") from None
@@ -119,7 +121,10 @@ class GiteeClient:
             raise GiteeApiError(None, _redact(exc, self.token), "Gitee I/O error") from None
 
         if status is not None and not (200 <= status < 300):
-            raise GiteeApiError(status, _redact(raw.decode("utf-8", errors="replace"), self.token))
+            response_text = _redact(raw.decode("utf-8", errors="replace"), self.token)
+            snippet = response_text.strip()[:500]
+            detail = "Gitee HTTP error: " + snippet if snippet else "Gitee HTTP error"
+            raise GiteeApiError(status, response_text, detail)
 
         if not raw:
             return {}
