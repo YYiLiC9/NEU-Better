@@ -63,6 +63,7 @@ class AppSettings {
     this.campusWifiSsid = defaultCampusWifiSsid,
     this.campusAutoConnect = false,
     this.campusAutoReconnect = false,
+    this.campusBackgroundKeepalive = false,
     this.campusBindIp = '',
     this.notifySources = const <String, bool>{},
   });
@@ -105,6 +106,9 @@ class AppSettings {
   /// Windows 运行期间断线自动重连（默认关闭，遇业务/账号错误自动熔断暂停）。
   final bool campusAutoReconnect;
 
+  /// Windows 最小化到托盘或切离页面时继续保持后台轮询与自动重连。
+  final bool campusBackgroundKeepalive;
+
   /// Windows 网关探测与登录绑定的出口 IPv4（空字符串表示自动优选）。
   final String campusBindIp;
 
@@ -134,6 +138,7 @@ class AppSettings {
     String? campusWifiSsid,
     bool? campusAutoConnect,
     bool? campusAutoReconnect,
+    bool? campusBackgroundKeepalive,
     String? campusBindIp,
     Map<String, bool>? notifySources,
   }) {
@@ -161,6 +166,10 @@ class AppSettings {
           (autoStart ?? this.autoStart) &&
           (campusAutoConnect ?? this.campusAutoConnect),
       campusAutoReconnect: campusAutoReconnect ?? this.campusAutoReconnect,
+      campusBackgroundKeepalive:
+          (campusAutoReconnect ?? this.campusAutoReconnect) &&
+          (showTrayIcon ?? this.showTrayIcon) &&
+          (campusBackgroundKeepalive ?? this.campusBackgroundKeepalive),
       campusBindIp: campusBindIp ?? this.campusBindIp,
       notifySources: notifySources ?? this.notifySources,
     );
@@ -189,6 +198,8 @@ class AppSettings {
       'campusWifiSsid': campusWifiSsid,
       'campusAutoConnect': autoStart && campusAutoConnect,
       'campusAutoReconnect': campusAutoReconnect,
+      'campusBackgroundKeepalive':
+          campusAutoReconnect && showTrayIcon && campusBackgroundKeepalive,
       'campusBindIp': campusBindIp,
       'notifySources': notifySources,
     };
@@ -200,6 +211,8 @@ class AppSettings {
     final importedFont = ImportedAppFont.fromJson(json['importedFont']);
     final campusSsid = json['campusWifiSsid'];
     final autoStart = _parseBool(json['autoStart'], defaults.autoStart);
+    final showTrayIcon = _parseBool(json['showTrayIcon'], defaults.showTrayIcon);
+    final campusAutoReconnect = _parseBool(json['campusAutoReconnect'], false);
     return AppSettings(
       themePreference: _parseThemePreference(json['themePreference']),
       dynamicColor: _parseBool(json['dynamicColor'], defaults.dynamicColor),
@@ -222,7 +235,7 @@ class AppSettings {
         json['minimizeOnClose'],
         defaults.minimizeOnClose,
       ),
-      showTrayIcon: _parseBool(json['showTrayIcon'], defaults.showTrayIcon),
+      showTrayIcon: showTrayIcon,
       weekStart: _parseWeekStart(json['weekStart']),
       campusScheduleMode: _parseCampusScheduleMode(json['campusScheduleMode']),
       timetableWeekView: _parseBool(
@@ -233,7 +246,11 @@ class AppSettings {
       autoStart: autoStart,
       campusAutoConnect:
           autoStart && _parseBool(json['campusAutoConnect'], false),
-      campusAutoReconnect: _parseBool(json['campusAutoReconnect'], false),
+      campusAutoReconnect: campusAutoReconnect,
+      campusBackgroundKeepalive:
+          campusAutoReconnect &&
+          showTrayIcon &&
+          _parseBool(json['campusBackgroundKeepalive'], false),
       campusBindIp: _parseCampusBindIp(json['campusBindIp']),
       startMinimizedToTray: _parseBool(
         json['startMinimizedToTray'],
@@ -510,6 +527,7 @@ class AppSettingsController extends ChangeNotifier {
   String get campusWifiSsid => _settings.campusWifiSsid;
   bool get campusAutoConnect => autoStart && _settings.campusAutoConnect;
   bool get campusAutoReconnect => _settings.campusAutoReconnect;
+  bool get campusBackgroundKeepalive => _settings.campusBackgroundKeepalive;
   String get campusBindIp => _settings.campusBindIp;
   Brightness get platformBrightness => _platformBrightness;
 
@@ -719,6 +737,13 @@ class AppSettingsController extends ChangeNotifier {
   void setCampusAutoReconnect(bool value) {
     if (campusAutoReconnect == value) return;
     _settings = _settings.copyWith(campusAutoReconnect: value);
+    _commit();
+  }
+
+  void setCampusBackgroundKeepalive(bool value) {
+    if (value && (!campusAutoReconnect || !showTrayIcon)) return;
+    if (campusBackgroundKeepalive == value) return;
+    _settings = _settings.copyWith(campusBackgroundKeepalive: value);
     _commit();
   }
 

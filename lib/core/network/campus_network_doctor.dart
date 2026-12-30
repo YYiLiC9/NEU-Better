@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../platform/campus_wifi.dart';
 import 'srun_portal_client.dart';
 
 enum DoctorCheckStatus { pass, warn, fail }
@@ -48,6 +49,7 @@ class CampusNetworkDoctor {
     this.probeGatewayStatus,
     this.listLocalIpv4,
     this.now,
+    this.wifiBound = false,
   });
 
   final Future<List<InternetAddress>> Function(String host)? lookupIpv4;
@@ -63,6 +65,7 @@ class CampusNetworkDoctor {
   final Future<SrunStatus> Function(String? bindIp)? probeGatewayStatus;
   final Future<List<String>> Function()? listLocalIpv4;
   final DateTime Function()? now;
+  final bool wifiBound;
 
   Future<CampusDoctorReport> run({
     required bool desktop,
@@ -157,10 +160,36 @@ class CampusNetworkDoctor {
 
     // 2. DNS 解析与 Fake-IP 检测（198.18.0.0/15）
     List<InternetAddress> resolved = const <InternetAddress>[];
+    String? wifiBindError;
     try {
       resolved = await (lookupIpv4 ?? _defaultLookupIpv4)(SrunPortalClient.host);
+    } on CampusWifiException catch (error) {
+      if (wifiBound) {
+        wifiBindError = error.message;
+      }
+      resolved = const <InternetAddress>[];
     } catch (_) {
       resolved = const <InternetAddress>[];
+    }
+
+    if (wifiBindError != null) {
+      checks.add(
+        DoctorCheckItem(
+          id: 'dns',
+          title: 'DNS 解析与 Fake-IP 检测',
+          status: DoctorCheckStatus.fail,
+          summary: wifiBindError,
+          advice: '请连接 NEU、NEU-mobile 或 NEU2.4G 并授予位置权限后重新诊断。',
+        ),
+      );
+      checks.add(_skipped('tcp', 'TCP 443 直连', '未获取到校园 Wi-Fi 网卡绑定，已跳过。'));
+      checks.add(_skipped('tls', 'TLS 握手校验', '未获取到校园 Wi-Fi 网卡绑定，已跳过。'));
+      checks.add(_skipped('gateway', '网关接口解析', '未获取到校园 Wi-Fi 网卡绑定，已跳过。'));
+      return CampusDoctorReport(
+        checkedAt: (now ?? DateTime.now)(),
+        checks: checks,
+        suspectedFakeIp: false,
+      );
     }
 
     if (resolved.isEmpty) {
@@ -210,12 +239,13 @@ class CampusNetworkDoctor {
     }
 
     final target = resolved.first;
+    final wifiNote = wifiBound ? ' · Wi-Fi 网卡直连' : '';
     checks.add(
       DoctorCheckItem(
         id: 'dns',
         title: 'DNS 解析与 Fake-IP 检测',
         status: DoctorCheckStatus.pass,
-        summary: '${SrunPortalClient.host} → ${target.address}（未见 Fake-IP）。',
+        summary: '${SrunPortalClient.host} → ${target.address}（未见 Fake-IP$wifiNote）。',
       ),
     );
 
@@ -231,7 +261,7 @@ class CampusNetworkDoctor {
           id: 'tcp',
           title: 'TCP 443 直连',
           status: DoctorCheckStatus.pass,
-          summary: '连接 ${target.address}:443 成功（$ms ms）。',
+          summary: '连接 ${target.address}:443 成功（$ms ms$wifiNote）。',
         ),
       );
     } catch (_) {
@@ -266,7 +296,7 @@ class CampusNetworkDoctor {
           id: 'tls',
           title: 'TLS 握手校验',
           status: DoctorCheckStatus.pass,
-          summary: 'HTTPS 证书校验与 TLS 握手成功（$ms ms）。',
+          summary: 'HTTPS 证书校验与 TLS 握手成功（$ms ms$wifiNote）。',
         ),
       );
     } catch (_) {
@@ -300,11 +330,11 @@ class CampusNetworkDoctor {
             id: 'gateway',
             title: '网关接口解析',
             status: DoctorCheckStatus.pass,
-            summary: '接口正常：当前已在线（$who · $ip）。',
+            summary: '接口正常：当前已在线（$who · $ip$wifiNote）。',
           ),
         );
       } else {
-        final ip = status.clientIp == null ? '' : '（${status.clientIp}）';
+        final ip = status.clientIp == null ? '' : '（${status.clientIp}$wifiNote）';
         checks.add(
           DoctorCheckItem(
             id: 'gateway',

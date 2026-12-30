@@ -630,9 +630,33 @@ class _CachedDashboardSession {
   final DateTime savedAt;
 }
 
+/// 单次 `:8800` 自助服务 HTTP 响应（供 Dio 与 Android Wi-Fi 原生直连传输复用）。
+class IpgwDashboardHttpResponse {
+  const IpgwDashboardHttpResponse({
+    required this.statusCode,
+    required this.body,
+    this.location,
+    this.setCookies = const <String>[],
+  });
+
+  final int statusCode;
+  final String body;
+  final String? location;
+  final List<String> setCookies;
+}
+
+typedef IpgwDashboardTransport = Future<IpgwDashboardHttpResponse> Function({
+  required String method,
+  required Uri uri,
+  String? cookieHeader,
+  String? referer,
+  String? body,
+});
+
 /// 东北大学校园网自助服务（`https://ipgw.neu.edu.cn:8800`）客户端。
 ///
-/// - 直连 `ipgw.neu.edu.cn:8800`（强制 IPv4 + `DIRECT`，支持绑定源 IP）；
+/// - 直连 `ipgw.neu.edu.cn:8800`（桌面端强制 IPv4 + `DIRECT` 并支持绑定源 IP；
+///   Android 可传入绑定 `TRANSPORT_WIFI` 的原生 [dashboardTransport]）；
 /// - 优先复用现有 CAS 会话 Cookie 换取 `:8800` 票据，失败时可选回退保存的账号密码；
 /// - 内存缓存 10 分钟会话，失效时自动重登并重试一次；
 /// - CSRF 令牌仅驻留内存并在每次下线请求后清空，防止多设备踢下线复用旧令牌。
@@ -641,13 +665,16 @@ class IpgwDashboardClient {
     this.session, {
     this.readCredentials,
     this.sourceIp,
+    this.dashboardTransport,
     Dio? dashboardDio,
     Dio? casDio,
     this._ticketRequester,
     DateTime Function()? now,
-  }) : _usesOwnDashboardDio = dashboardDio == null,
+  }) : _usesOwnDashboardDio = dashboardTransport == null && dashboardDio == null,
        _usesOwnCasDio = casDio == null,
-       _dashboardDio = dashboardDio ?? _buildDashboardDio(sourceIp),
+       _dashboardDio = dashboardTransport != null
+           ? null
+           : (dashboardDio ?? _buildDashboardDio(sourceIp)),
        _casDio = casDio ?? _buildCasDio(),
        _now = now ?? DateTime.now;
 
@@ -679,9 +706,10 @@ class IpgwDashboardClient {
   final AuthSession session;
   final Future<SavedCredentials?> Function()? readCredentials;
   final String? sourceIp;
+  final IpgwDashboardTransport? dashboardTransport;
   final bool _usesOwnDashboardDio;
   final bool _usesOwnCasDio;
-  final Dio _dashboardDio;
+  final Dio? _dashboardDio;
   final Dio _casDio;
   final Future<String> Function({
     required String username,
@@ -751,7 +779,7 @@ class IpgwDashboardClient {
   }
 
   void close() {
-    if (_usesOwnDashboardDio) _dashboardDio.close(force: true);
+    if (_usesOwnDashboardDio) _dashboardDio?.close(force: true);
     if (_usesOwnCasDio) _casDio.close(force: true);
   }
 
@@ -876,15 +904,19 @@ class IpgwDashboardClient {
 
     // 1. Touch :8800/sso/neusoft/index to acquire initial PHPSESSID_8800.
     try {
-      final initResp = await _dashboardDio.getUri<String>(
-        Uri(scheme: 'https', host: host, port: port, path: '/sso/neusoft/index'),
-        options: Options(
-          followRedirects: false,
-          validateStatus: (s) => s != null && s < 400,
+      await _sendDashboardRequest(
+        method: 'GET',
+        uri: Uri(
+          scheme: 'https',
+          host: host,
+          port: port,
+          path: '/sso/neusoft/index',
         ),
+        includeCookies: false,
       );
-      _captureCookies(initResp.headers);
-    } on DioException {
+    } on IpgwDashboardException {
+      rethrow;
+    } catch (_) {
       throw const IpgwDashboardException(
         '无法连接校园网自助服务（:8800），请确认已连接东北大学校园网',
         unreachable: true,
@@ -912,24 +944,16 @@ class IpgwDashboardClient {
       queryParameters: <String, String>{'ticket': ticket},
     );
     for (var hop = 0; hop < 8; hop++) {
-      Response<String> resp;
+      IpgwDashboardHttpResponse resp;
       try {
-        resp = await _dashboardDio.getUri<String>(
-          nextUri,
-          options: Options(
-            followRedirects: false,
-            validateStatus: (s) => s != null && s < 400,
-            headers: _cookieHeaderMap(),
-          ),
-        );
-      } on DioException {
+        resp = await _sendDashboardRequest(method: 'GET', uri: nextUri);
+      } on IpgwDashboardException {
         throw const IpgwDashboardException(
           '无法完成自助服务认证，请确认当前处于校园网内',
           unreachable: true,
         );
       }
-      _captureCookies(resp.headers);
-      final location = resp.headers.value('location');
+      final location = resp.location;
       if (location == null || location.isEmpty) break;
       final resolved = nextUri.resolve(location);
       if (resolved.host != host || resolved.port != port) {
@@ -1034,27 +1058,8 @@ class IpgwDashboardClient {
       path: path,
       queryParameters: query.isEmpty ? null : query,
     );
-    Response<String> resp;
-    try {
-      resp = await _dashboardDio.getUri<String>(
-        uri,
-        options: Options(
-          followRedirects: false,
-          validateStatus: (s) => s != null && s < 400,
-          headers: _cookieHeaderMap(),
-        ),
-      );
-    } on DioException catch (error) {
-      if (error.response?.statusCode == 429) {
-        throw const IpgwDashboardException('自助服务请求过于频繁，请稍后重试');
-      }
-      throw const IpgwDashboardException(
-        '无法访问校园网自助服务（:8800），请确认已连接校园网',
-        unreachable: true,
-      );
-    }
-    _captureCookies(resp.headers);
-    final location = resp.headers.value('location');
+    final resp = await _sendDashboardRequest(method: 'GET', uri: uri);
+    final location = resp.location;
     if (location != null && location.isNotEmpty) {
       final resolved = uri.resolve(location);
       if (resolved.host == 'pass.neu.edu.cn' ||
@@ -1063,7 +1068,7 @@ class IpgwDashboardClient {
         throw const IpgwDashboardException('自助服务会话已过期', authRequired: true);
       }
     }
-    return resp.data ?? '';
+    return resp.body;
   }
 
   Future<String> _postDashboard(
@@ -1079,26 +1084,13 @@ class IpgwDashboardClient {
       path: path,
       queryParameters: query.isEmpty ? null : query,
     );
-    Response<String> resp;
-    try {
-      resp = await _dashboardDio.postUri<String>(
-        uri,
-        data: data,
-        options: Options(
-          followRedirects: false,
-          validateStatus: (s) => s != null && s < 400,
-          headers: <String, String>{
-            ...?_cookieHeaderMap(),
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'Referer': referer,
-          },
-        ),
-      );
-    } on DioException {
-      throw const IpgwDashboardException('设备下线请求失败，请检查网络连接', unreachable: true);
-    }
-    _captureCookies(resp.headers);
-    final location = resp.headers.value('location');
+    final resp = await _sendDashboardRequest(
+      method: 'POST',
+      uri: uri,
+      data: data,
+      referer: referer,
+    );
+    final location = resp.location;
     if (location != null && location.isNotEmpty) {
       final resolved = uri.resolve(location);
       if (resolved.host == 'pass.neu.edu.cn' ||
@@ -1109,20 +1101,98 @@ class IpgwDashboardClient {
         return _getDashboard(resolved.path, query: resolved.queryParameters);
       }
     }
-    return resp.data ?? '';
+    return resp.body;
   }
 
-  Map<String, String>? _cookieHeaderMap() {
+  Future<IpgwDashboardHttpResponse> _sendDashboardRequest({
+    required String method,
+    required Uri uri,
+    String? data,
+    String? referer,
+    bool includeCookies = true,
+  }) async {
+    final cookieHeader = includeCookies ? _cookieHeaderValue() : null;
+    final transport = dashboardTransport;
+    if (transport != null) {
+      final resp = await transport(
+        method: method,
+        uri: uri,
+        cookieHeader: cookieHeader,
+        referer: referer,
+        body: data,
+      );
+      _captureSetCookies(resp.setCookies);
+      if (resp.statusCode == 429) {
+        throw const IpgwDashboardException('自助服务请求过于频繁，请稍后重试');
+      }
+      if (resp.statusCode >= 400 || resp.statusCode == 0) {
+        throw IpgwDashboardException(
+          method == 'POST'
+              ? '设备下线请求失败，请检查网络连接'
+              : '无法访问校园网自助服务（:8800），请确认已连接校园网',
+          unreachable: true,
+        );
+      }
+      return resp;
+    }
+
+    final dio = _dashboardDio!;
+    Response<String> resp;
+    try {
+      final headers = <String, String>{
+        'Cookie': ?cookieHeader,
+        if (method == 'POST')
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'Referer': ?referer,
+      };
+      resp = method == 'POST'
+          ? await dio.postUri<String>(
+              uri,
+              data: data,
+              options: Options(
+                followRedirects: false,
+                validateStatus: (s) => s != null && s < 400,
+                headers: headers,
+              ),
+            )
+          : await dio.getUri<String>(
+              uri,
+              options: Options(
+                followRedirects: false,
+                validateStatus: (s) => s != null && s < 400,
+                headers: headers.isEmpty ? null : headers,
+              ),
+            );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 429) {
+        throw const IpgwDashboardException('自助服务请求过于频繁，请稍后重试');
+      }
+      throw IpgwDashboardException(
+        method == 'POST'
+            ? '设备下线请求失败，请检查网络连接'
+            : '无法访问校园网自助服务（:8800），请确认已连接校园网',
+        unreachable: true,
+      );
+    }
+    final setCookies = resp.headers['set-cookie'] ?? const <String>[];
+    _captureSetCookies(setCookies);
+    return IpgwDashboardHttpResponse(
+      statusCode: resp.statusCode ?? 200,
+      body: resp.data ?? '',
+      location: resp.headers.value('location'),
+      setCookies: setCookies,
+    );
+  }
+
+  String? _cookieHeaderValue() {
     if (_cookies.isEmpty) return null;
-    final value = _cookies.entries
+    return _cookies.entries
         .map((entry) => '${entry.key}=${entry.value}')
         .join('; ');
-    return <String, String>{'Cookie': value};
   }
 
-  void _captureCookies(Headers headers) {
-    final rawList = headers['set-cookie'];
-    if (rawList == null || rawList.isEmpty) return;
+  void _captureSetCookies(List<String> rawList) {
+    if (rawList.isEmpty) return;
     for (final raw in rawList) {
       final parts = raw.split(RegExp(r',(?=[^;]+=)'));
       for (final part in parts) {

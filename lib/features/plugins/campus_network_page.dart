@@ -14,6 +14,7 @@ import '../../core/models/ipgw_dashboard_models.dart';
 import '../../core/network/campus_network_doctor.dart';
 import '../../core/network/ipgw_dashboard_client.dart';
 import '../../core/network/srun_portal_client.dart';
+import '../../core/platform/android_campus_wifi.dart';
 import '../../core/platform/external_url.dart';
 import '../../core/settings/app_settings.dart';
 import '../auth/auth_controller.dart';
@@ -89,6 +90,9 @@ class _CampusNetworkPageState extends ConsumerState<CampusNetworkPage> {
       session!,
       readCredentials: readCredentials,
       sourceIp: network.bindIp.isEmpty ? null : network.bindIp,
+      dashboardTransport: network.desktop
+          ? null
+          : const AndroidCampusWifi().dashboardRequest,
     );
   }
 
@@ -1463,6 +1467,22 @@ class _DesktopNetworkSettingsCard extends StatelessWidget {
             subtitle: const Text('掉线后按 10s → 30s → 60s 退避重试；遇欠费、密码错或手动登出自动暂停。'),
             value: settings.campusAutoReconnect,
             onChanged: settings.setCampusAutoReconnect,
+          ),
+          Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.lineSoft),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            title: const Text('最小化到托盘保持保活'),
+            subtitle: Text(
+              !settings.showTrayIcon
+                  ? '请先在应用设置中开启「显示系统托盘图标」。'
+                  : !settings.campusAutoReconnect
+                  ? '请先开启上方的「运行期间断线自动重连」。'
+                  : '切离页面或隐藏到系统托盘后继续监测并自动重连（每 30 秒）。',
+            ),
+            value: settings.campusBackgroundKeepalive,
+            onChanged: (settings.campusAutoReconnect && settings.showTrayIcon)
+                ? settings.setCampusBackgroundKeepalive
+                : null,
           ),
           Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.lineSoft),
           Padding(

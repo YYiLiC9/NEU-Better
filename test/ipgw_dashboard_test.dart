@@ -507,6 +507,7 @@ void main() {
       );
       await tester.pumpWidget(
         ProviderScope(
+          key: ValueKey('campus-scope-$desktop'),
           overrides: [
             appSettingsProvider.overrideWith((_) => settings),
             campusNetworkControllerProvider.overrideWith((_) => ctrl),
@@ -550,5 +551,110 @@ void main() {
     expect(fakeDash.kickedOthersKeepIp, '10.10.1.2');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('IpgwDashboardClient uses custom Wi-Fi-bound dashboardTransport for SSO, kick, logs, and errors', () async {
+    var homeReads = 0;
+    final usedCsrfs = <String>[];
+    final seenCookies = <String?>[];
+    final casDio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.resolve(
+              Response<String>(
+                requestOptions: options,
+                statusCode: 302,
+                headers: Headers.fromMap({
+                  'location': [
+                    'http://ipgw.neu.edu.cn:8800/sso/neusoft/index?ticket=ST-WIFI',
+                  ],
+                }),
+              ),
+            );
+          },
+        ),
+      );
+
+    Future<IpgwDashboardHttpResponse> transport({
+      required String method,
+      required Uri uri,
+      String? cookieHeader,
+      String? referer,
+      String? body,
+    }) async {
+      seenCookies.add(cookieHeader);
+      if (uri.path == '/sso/neusoft/index') {
+        return IpgwDashboardHttpResponse(
+          statusCode: 302,
+          body: '',
+          location: uri.queryParameters.containsKey('ticket') ? '/home' : null,
+          setCookies: const ['PHPSESSID_8800=wifi_sid; path=/'],
+        );
+      }
+      if (uri.path == '/home') {
+        homeReads++;
+        return IpgwDashboardHttpResponse(
+          statusCode: 200,
+          body: _homeHtml.replaceAll('CSRF_TOKEN_ABC', 'WIFI_CSRF_$homeReads'),
+        );
+      }
+      if (uri.path == '/home/delete') {
+        expect(method, 'POST');
+        expect(referer, 'https://ipgw.neu.edu.cn:8800/home/index');
+        usedCsrfs.add(body ?? '');
+        return const IpgwDashboardHttpResponse(
+          statusCode: 200,
+          body: '<div>下线请求已发出</div>',
+        );
+      }
+      if (uri.path == '/log/detail') {
+        return const IpgwDashboardHttpResponse(
+          statusCode: 200,
+          body: _usageHtml,
+        );
+      }
+      throw StateError('Unexpected path: ${uri.path}');
+    }
+
+    final client = IpgwDashboardClient(
+      _session(),
+      dashboardTransport: transport,
+      casDio: casDio,
+    );
+    addTearDown(client.close);
+
+    final home = await client.fetchHome();
+    expect(home.devices, hasLength(2));
+    await client.kickDevice('1002');
+    expect(usedCsrfs, ['_csrf-8800=WIFI_CSRF_2']);
+    final logs = await client.fetchUsageLog();
+    expect(logs.single.ip, '10.10.1.2');
+    expect(seenCookies.skip(1), everyElement(contains('PHPSESSID_8800=wifi_sid')));
+
+    IpgwDashboardClient.clearSessionCache();
+    final offlineClient = IpgwDashboardClient(
+      _session(),
+      casDio: casDio,
+      dashboardTransport: ({
+        required method,
+        required uri,
+        cookieHeader,
+        referer,
+        body,
+      }) async => throw const IpgwDashboardException(
+        '未连接东北大学校园 Wi-Fi，请切换至校园网后重试',
+        unreachable: true,
+      ),
+    );
+    addTearDown(offlineClient.close);
+    expect(
+      () => offlineClient.fetchHome(),
+      throwsA(
+        isA<IpgwDashboardException>()
+            .having((e) => e.unreachable, 'unreachable', isTrue)
+            .having((e) => e.message, 'message', contains('校园 Wi-Fi')),
+      ),
+    );
   });
 }

@@ -21,10 +21,12 @@ final campusNetworkControllerProvider =
         account: account,
         platform: defaultTargetPlatform,
         initialAutoReconnect: settings.campusAutoReconnect,
+        initialBackgroundKeepalive: settings.campusBackgroundKeepalive,
         initialBindIp: settings.campusBindIp,
       );
       ref.listen<AppSettingsController>(appSettingsProvider, (_, next) {
         controller.configureAutoReconnect(next.campusAutoReconnect);
+        controller.configureBackgroundKeepalive(next.campusBackgroundKeepalive);
         controller.configureBindIp(next.campusBindIp);
       });
       return controller;
