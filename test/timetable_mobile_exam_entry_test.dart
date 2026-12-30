@@ -52,10 +52,12 @@ TimetableData _data({List<ExamEntry> exams = const []}) {
 Future<void> _pumpPage(
   WidgetTester tester, {
   required TimetableData data,
+  Size size = const Size(390, 844),
+  double textScale = 1.0,
 }) async {
   tester.view
     ..devicePixelRatio = 1
-    ..physicalSize = const Size(390, 844);
+    ..physicalSize = size;
   addTearDown(tester.view.reset);
   final store = _MemoryStore(const AppSettings());
   final controller = AppSettingsController(
@@ -71,8 +73,16 @@ Future<void> _pumpPage(
         timetableAccountProvider.overrideWith((_) => owner),
         timetableOverlayProvider.overrideWith((_) => TimetableOverlay.empty),
       ],
-      child: const MaterialApp(
-        home: Scaffold(body: TimetablePage(compact: true, mobile: true)),
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: const Scaffold(
+              body: TimetablePage(compact: true, mobile: true),
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -175,10 +185,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(
-        of: sheet,
-        matching: find.textContaining('08:30–10:00'),
-      ),
+      find.descendant(of: sheet, matching: find.textContaining('08:30–10:00')),
       findsOneWidget,
     );
     expect(
@@ -220,9 +227,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(
-      find.descendant(of: sheet, matching: find.text('工程伦理')),
-    );
+    await tester.tap(find.descendant(of: sheet, matching: find.text('工程伦理')));
     await tester.pumpAndSettle();
 
     final detailDialog = find.byType(Dialog);
@@ -358,6 +363,130 @@ void main() {
       find.descendant(of: sheet, matching: find.text('暂无未考考试')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('手机端考试弹窗字号放大且少量考试时自适应收缩', (tester) async {
+    await _pumpPage(
+      tester,
+      data: _data(
+        exams: [
+          ExamEntry(
+            id: 'e1',
+            name: '机器学习',
+            date: tomorrow,
+            startTime: '14:00',
+            endTime: '16:00',
+            room: '信息A113',
+            seat: '12',
+            type: '闭卷',
+          ),
+        ],
+      ),
+    );
+
+    await tester.tap(find.text('考试'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(BottomSheet);
+    Finder inSheet(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+
+    final sheetSize = tester.getSize(sheet);
+    expect(sheetSize.height, lessThan(844 * 0.55));
+
+    final titleStyle = tester.widget<Text>(inSheet('机器学习')).style;
+    expect(titleStyle?.fontSize, greaterThanOrEqualTo(15));
+    final timeStyle = tester
+        .widget<Text>(
+          find.descendant(
+            of: sheet,
+            matching: find.textContaining('14:00–16:00'),
+          ),
+        )
+        .style;
+    expect(timeStyle?.fontSize, greaterThanOrEqualTo(13));
+    final dateStyle = tester
+        .widget<Text>(inSheet('${tomorrow.month}/${tomorrow.day}'))
+        .style;
+    expect(dateStyle?.fontSize, greaterThanOrEqualTo(17));
+    final filterStyle = tester.widget<Text>(inSheet('全部')).style;
+    expect(filterStyle?.fontSize, greaterThanOrEqualTo(12));
+  });
+
+  testWidgets('手机端考试弹窗多场考试时限制高度且标题与筛选吸顶', (tester) async {
+    await _pumpPage(
+      tester,
+      data: _data(
+        exams: [
+          for (var i = 1; i <= 20; i++)
+            ExamEntry(
+              id: 'e$i',
+              name: '考试科目 $i',
+              date: tomorrow.add(Duration(days: i)),
+              startTime: '09:00',
+              endTime: '11:00',
+              room: '综合教学馆 A${100 + i}',
+            ),
+        ],
+      ),
+    );
+
+    await tester.tap(find.text('考试'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(BottomSheet);
+    final sheetRect = tester.getRect(sheet);
+    expect(sheetRect.height, lessThanOrEqualTo(844 * 0.82 + 1));
+    Finder inSheet(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    final headerTopBefore = tester.getTopLeft(inSheet('考试安排')).dy;
+    final filterTopBefore = tester.getTopLeft(inSheet('未考')).dy;
+    final firstRowTopBefore = tester.getTopLeft(inSheet('考试科目 1')).dy;
+    expect(inSheet('考试科目 18'), findsNothing);
+
+    await tester.drag(inSheet('考试科目 2'), const Offset(0, -1500));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getTopLeft(inSheet('考试安排')).dy,
+      closeTo(headerTopBefore, 0.5),
+    );
+    expect(tester.getTopLeft(inSheet('未考')).dy, closeTo(filterTopBefore, 0.5));
+    expect(inSheet('考试科目 18'), findsOneWidget);
+    expect(inSheet('考试科目 1'), findsNothing);
+    expect(firstRowTopBefore, greaterThan(0));
+  });
+
+  testWidgets('窄屏大字体与超长考试信息下考试弹窗无溢出', (tester) async {
+    await _pumpPage(
+      size: const Size(360, 800),
+      textScale: 1.3,
+      tester,
+      data: _data(
+        exams: [
+          ExamEntry(
+            id: 'e1',
+            name: '面向对象程序设计与系统架构原理（双语创新实验班期末闭卷统考）',
+            date: today,
+            startTime: '14:00',
+            endTime: '16:00',
+            room: '浑南校区综合教学楼地下一层超级特长阶梯教室 B1-108',
+            seat: 'B108-056',
+            type: '闭卷笔试含机考综合考核',
+          ),
+        ],
+      ),
+    );
+
+    // 课表页头部按钮行在 360px+1.3x 下存在既有溢出，先排空再单独校验弹窗自身布局。
+    expect(tester.takeException(), isNotNull);
+
+    await tester.tap(find.text('考试'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('考试安排'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
   });
 
   test('isExamEnded 按结束时间与缺省时间规则判定', () {
