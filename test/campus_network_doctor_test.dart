@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neu_better_pro/core/network/campus_network_doctor.dart';
 import 'package:neu_better_pro/core/network/srun_portal_client.dart';
+import 'package:neu_better_pro/core/platform/campus_wifi.dart';
 
 void main() {
   test('detects Fake-IP range 198.18.0.0/15 and skips TCP/TLS/gateway probes', () async {
@@ -133,5 +134,40 @@ void main() {
     ).run(desktop: false, campusConnected: false, connectionLabel: 'Wi-Fi · Home');
     expect(offCampus.checks.first.status, DoctorCheckStatus.warn);
     expect(offCampus.checks.first.advice, contains('NEU-mobile'));
+  });
+
+  test('wifiBound annotates passing checks and handles missing campus Wi-Fi cleanly', () async {
+    final ok = await CampusNetworkDoctor(
+      wifiBound: true,
+      lookupIpv4: (_) async => [InternetAddress('202.118.1.87')],
+      probeTcp: (_, _, _) async => 6,
+      probeTls: (_, _, _, _) async => 18,
+      probeGatewayStatus: (_) async => const SrunStatus(
+        online: true,
+        username: '20260001@neu',
+        clientIp: '10.10.1.2',
+      ),
+    ).run(desktop: false, connectionLabel: 'Wi-Fi · NEU');
+    expect(ok.hasFailure, isFalse);
+    for (final id in ['dns', 'tcp', 'tls', 'gateway']) {
+      expect(
+        ok.checks.firstWhere((c) => c.id == id).summary,
+        contains('Wi-Fi 网卡直连'),
+      );
+    }
+
+    final unbound = await CampusNetworkDoctor(
+      wifiBound: true,
+      lookupIpv4: (_) async =>
+          throw const CampusWifiException('未连接东北大学校园 Wi-Fi，无法通过 Wi-Fi 网卡执行诊断。'),
+    ).run(desktop: false, connectionLabel: 'Wi-Fi · NEU');
+    expect(unbound.hasFailure, isTrue);
+    final dns = unbound.checks.firstWhere((c) => c.id == 'dns');
+    expect(dns.status, DoctorCheckStatus.fail);
+    expect(dns.summary, contains('未连接东北大学校园 Wi-Fi'));
+    expect(
+      unbound.checks.firstWhere((c) => c.id == 'tcp').summary,
+      contains('Wi-Fi 网卡绑定'),
+    );
   });
 }

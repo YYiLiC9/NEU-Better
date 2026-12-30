@@ -63,6 +63,13 @@ class FlutterWindow : public Win32Window {
   NOTIFYICONDATAW tray_icon_data_{};
   bool tray_icon_added_ = false;
 
+  // Campus network summary shown in the tray right-click menu.
+  bool tray_campus_visible_ = false;
+  std::wstring tray_campus_status_;
+  bool tray_campus_can_login_ = false;
+  bool tray_campus_can_logout_ = false;
+  bool tray_campus_busy_ = false;
+
   // Number of times the tray-icon promotion has been retried from a timer.
   int promote_retries_ = 0;
 

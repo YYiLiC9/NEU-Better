@@ -11,6 +11,7 @@ import 'package:neu_better_pro/core/auth/saved_credentials.dart';
 import 'package:neu_better_pro/core/network/srun_portal_client.dart';
 import 'package:neu_better_pro/core/platform/campus_wifi.dart';
 import 'package:neu_better_pro/core/platform/windows_wifi.dart';
+import 'package:neu_better_pro/core/platform/windows_window.dart';
 import 'package:neu_better_pro/core/plugins/campus_network_plugin.dart';
 import 'package:neu_better_pro/core/plugins/plugin_service.dart';
 import 'package:neu_better_pro/core/settings/app_settings.dart';
@@ -1009,5 +1010,174 @@ void main() {
       'campusBindIp': '127.0.0.1',
     });
     expect(invalid.campusBindIp, '');
+  });
+
+  test('AppSettings persists campusBackgroundKeepalive with reconnect and tray invariants', () {
+    const defaults = AppSettings();
+    expect(defaults.campusBackgroundKeepalive, isFalse);
+
+    // Requires both campusAutoReconnect and showTrayIcon.
+    expect(
+      defaults.copyWith(campusBackgroundKeepalive: true).campusBackgroundKeepalive,
+      isFalse,
+    );
+    expect(
+      defaults
+          .copyWith(
+            campusAutoReconnect: true,
+            showTrayIcon: false,
+            campusBackgroundKeepalive: true,
+          )
+          .campusBackgroundKeepalive,
+      isFalse,
+    );
+
+    final enabled = defaults.copyWith(
+      campusAutoReconnect: true,
+      showTrayIcon: true,
+      campusBackgroundKeepalive: true,
+    );
+    expect(enabled.campusBackgroundKeepalive, isTrue);
+    final restored = AppSettings.fromJson(enabled.toJson());
+    expect(restored.campusBackgroundKeepalive, isTrue);
+
+    // Disabling auto-reconnect or tray icon clears keepalive in copyWith and fromJson.
+    expect(
+      enabled.copyWith(campusAutoReconnect: false).campusBackgroundKeepalive,
+      isFalse,
+    );
+    expect(
+      enabled.copyWith(showTrayIcon: false).campusBackgroundKeepalive,
+      isFalse,
+    );
+    expect(
+      AppSettings.fromJson(const {
+        'campusAutoReconnect': false,
+        'showTrayIcon': true,
+        'campusBackgroundKeepalive': true,
+      }).campusBackgroundKeepalive,
+      isFalse,
+    );
+  });
+
+  test('buildWindowsTrayTooltip and WindowsTrayCampusState format cleanly', () {
+    expect(buildWindowsTrayTooltip(), 'NEU Better');
+    expect(
+      buildWindowsTrayTooltip(
+        dormRemain: '49 度',
+        campusOnline: true,
+        campusTraffic: '12.34 GB',
+      ),
+      '寝室用电 49 度\n校园网已连 12.34 GB',
+    );
+    expect(
+      buildWindowsTrayTooltip(dormRemain: '49 度', campusOnline: false),
+      '寝室用电 49 度\n校园网未登录',
+    );
+    expect(
+      buildWindowsTrayTooltip(
+        campusOnline: null,
+        campusStatusLabel: '正在检测学校网关…',
+        campusKeepalive: true,
+      ),
+      '正在检测学校网关…',
+    );
+
+    const a = WindowsTrayCampusState(
+      visible: true,
+      statusLabel: '校园网：已连接',
+      canLogin: false,
+      canLogout: true,
+      busy: false,
+    );
+    const b = WindowsTrayCampusState(
+      visible: true,
+      statusLabel: '校园网：已连接',
+      canLogin: false,
+      canLogout: true,
+      busy: false,
+    );
+    expect(a, equals(b));
+    expect(a.toMap(), {
+      'visible': true,
+      'statusLabel': '校园网：已连接',
+      'canLogin': false,
+      'canLogout': true,
+      'busy': false,
+    });
+  });
+
+  test('desktop background keepalive keeps polling and auto-reconnecting while detached', () async {
+    final wifi = _Wifi()..current = 'NEU';
+    final gateway = _Gateway()..next = _online;
+    var logins = 0;
+    final ctrl = CampusNetworkController(
+      readCredentials: () async => _credentials,
+      requestGatewayTicket: ({required username, required password}) async =>
+          _ticket,
+      account: _credentials.username,
+      supported: true,
+      desktop: true,
+      wifi: wifi,
+      gateway: gateway,
+      initialAutoReconnect: true,
+      initialBackgroundKeepalive: true,
+      backgroundPollInterval: const Duration(milliseconds: 25),
+      reconnectBackoff: const [Duration(milliseconds: 15)],
+    );
+    addTearDown(ctrl.dispose);
+
+    // Wait for initial microtask-started background poll without calling attach().
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(ctrl.backgroundKeepaliveEnabled, isTrue);
+    expect(ctrl.gatewayOnline, isTrue);
+
+    // Simulate drop while still detached (_viewCount == 0).
+    gateway.next = _offline;
+    gateway.onLogin = () async {
+      logins++;
+    };
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    expect(logins, greaterThanOrEqualTo(1));
+    expect(ctrl.gatewayOnline, isTrue);
+
+    // Turning off keepalive stops background polling.
+    ctrl.configureBackgroundKeepalive(false);
+    final readsAfterStop = gateway.reads;
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    expect(gateway.reads, readsAfterStop);
+  });
+
+  testWidgets('Windows gates background keepalive switch on auto-reconnect and tray icon', (
+    tester,
+  ) async {
+    final network = _TestNetwork(
+      initial: const AppSettings(
+        showTrayIcon: true,
+        campusAutoReconnect: false,
+      ),
+    );
+    await tester.pumpWidget(
+      network.scope(const MaterialApp(home: CampusNetworkPage())),
+    );
+    await tester.pumpAndSettle();
+
+    final finder = find.widgetWithText(SwitchListTile, '最小化到托盘保持保活');
+    await tester.scrollUntilVisible(finder, 300);
+    expect(tester.widget<SwitchListTile>(finder).onChanged, isNull);
+
+    network.settings.setCampusAutoReconnect(true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(finder).onChanged, isNotNull);
+
+    tester.widget<SwitchListTile>(finder).onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(network.settings.campusBackgroundKeepalive, isTrue);
+
+    network.settings.setShowTrayIcon(false);
+    await tester.pumpAndSettle();
+    expect(network.settings.campusBackgroundKeepalive, isFalse);
+    expect(tester.widget<SwitchListTile>(finder).onChanged, isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 }
