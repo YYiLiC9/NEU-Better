@@ -42,6 +42,7 @@ class UpdateInstallerBridge(private val activity: Activity) {
                 }
                 "updateDownloadStatus" -> result.success(AndroidUpdate.status(activity))
                 "installUpdate" -> openVerifiedUpdate(call.argument<Boolean>("automatic") == true, result)
+                "supportedAbis" -> result.success(Build.SUPPORTED_ABIS.toList())
                 "canInstallPackages" -> {
                     val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         activity.packageManager.canRequestPackageInstalls()
