@@ -82,6 +82,18 @@ class GiteeClientTests(unittest.TestCase):
             self.assertNotIn(self.token, str(ctx.exception))
             self.assertNotIn(self.token, ctx.exception.body)
 
+    def test_http_error_message_includes_redacted_body_summary_and_truncates(self):
+        payload = {"message": "target_commitish invalid access_token=" + self.token, "pad": "x" * 600}
+        with mock.patch.object(sync.urllib.request, "urlopen", side_effect=http_error(400, payload)):
+            with self.assertRaises(sync.GiteeApiError) as ctx:
+                self.client.get_repo("yyiln", "NEU-Better")
+        text = str(ctx.exception)
+        self.assertIn("HTTP 400", text)
+        self.assertIn("target_commitish invalid", text)
+        self.assertIn("access_token=***", text)
+        self.assertNotIn(self.token, text)
+        self.assertLessEqual(len(text), 560)
+
     def test_multipart_contains_token_filename_and_bytes(self):
         payload = b"\x00APK\xffBYTES\r\n"
         body, content_type = sync._multipart_body(

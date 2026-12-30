@@ -87,4 +87,6 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          python3 tools/sync_gitee_release.py --tag "${{ inputs.release_tag }}" --commitish "${{ inputs.release_tag }}" release-assets/*.apk release-assets/*.apk.sha256
+          git fetch --no-tags origin "refs/tags/${{ inputs.release_tag }}:refs/tags/${{ inputs.release_tag }}"
+          TAG_SHA=$(git rev-parse "${{ inputs.release_tag }}^{commit}")
+          python3 tools/sync_gitee_release.py --tag "${{ inputs.release_tag }}" --commitish "$TAG_SHA" release-assets/*.apk release-assets/*.apk.sha256
