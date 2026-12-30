@@ -16,7 +16,7 @@ class _FakeUpdateService extends UpdateService {
   late Uint8List payload;
   int orderedSourcesCalls = 0;
   List<String> orderedSources = const [
-    'https://gitee.example.com/owner/repo/releases/download/v99.0.0/fake.apk',
+    'https://mirror.example.com/https://github.com/owner/repo/releases/download/v99.0.0/fake.apk',
     'https://github.com/owner/repo/releases/download/v99.0.0/fake.apk',
   ];
 
@@ -49,7 +49,11 @@ class _FakeUpdateService extends UpdateService {
   }
 
   @override
-  Future<List<String>> orderedAndroidDownloadSources(UpdateAsset asset) async {
+  Future<List<String>> rankDownloadSources(
+    UpdateAsset asset, {
+    List<String>? candidates,
+    Duration probeTimeout = const Duration(seconds: 5),
+  }) async {
     orderedSourcesCalls++;
     return orderedSources;
   }

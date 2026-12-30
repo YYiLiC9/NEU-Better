@@ -8,6 +8,10 @@ import 'package:neu_better_pro/core/update/github_mirrors.dart';
 import 'package:neu_better_pro/core/update/update_service.dart';
 
 void main() {
+  tearDown(() {
+    UpdateService.debugAbisOverride = null;
+  });
+
   Map<String, dynamic> releaseJson({
     String tag = 'v0.5.0',
     bool includeAndroid = true,
@@ -474,7 +478,6 @@ void main() {
             apiProxies: <String>[],
             downloadProxies: <String>[],
             rawProxies: <String>[],
-            giteeRepo: 'yyiln/NEU-Better',
           ),
         ),
         refreshMirrors: false,
@@ -490,96 +493,58 @@ void main() {
     },
   );
 
-  test('orderedAndroidDownloadSources returns Gitee then GitHub direct without proxies', () async {
-    GitHubMirrorRegistry registry(String giteeRepo) => GitHubMirrorRegistry(
-      cacheCandidates: const [],
-      initialConfig: GitHubMirrorConfig(
-        apiProxies: const ['https://api-mirror.example/'],
-        downloadProxies: const [
-          'https://gh-proxy.com/',
-          'https://gh-proxy.org/',
-        ],
-        rawProxies: const ['https://gh-proxy.com/'],
-        giteeRepo: giteeRepo,
-      ),
-    );
-
-    final apk = UpdateAsset(
-      'NEU-Better.apk',
-      'https://github.com/YYiLiC9/NEU-Better/releases/download/v0.5.4/NEU-Better.apk',
-      100,
-      '',
-    );
-    final withGitee = UpdateService(mirrors: registry('yyiln/NEU-Better'));
-    final sources = await withGitee.orderedAndroidDownloadSources(apk);
-    expect(sources, [
-      'https://gitee.com/yyiln/NEU-Better/releases/download/v0.5.4/NEU-Better.apk',
-      apk.url,
-    ]);
-    expect(sources.any((url) => url.contains('gh-proxy')), isFalse);
-
-    final disabled = UpdateService(mirrors: registry(''));
-    expect(await disabled.orderedAndroidDownloadSources(apk), [apk.url]);
-
-    final exe = UpdateAsset(
-      'NEU-Better.exe',
-      'https://github.com/YYiLiC9/NEU-Better/releases/download/v0.5.4/NEU-Better.exe',
-      100,
-      '',
-    );
-    expect(await withGitee.orderedAndroidDownloadSources(exe), [exe.url]);
-
-    final tagless = UpdateAsset(
-      'NEU-Better.apk',
-      'https://github.com/YYiLiC9/NEU-Better/archive/refs/tags/v0.5.4.apk',
-      100,
-      '',
-    );
-    expect(await withGitee.orderedAndroidDownloadSources(tagless), [
-      tagless.url,
-    ]);
-  });
-
   test(
     'rankDownloadSources ranks fast over slow and rejects fake HTML mirror',
     () async {
-      const size = 1024;
+      const size = 4096;
+      final seenRanges = <String>[];
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
 
       server.listen((request) async {
         final path = request.uri.path;
         final response = request.response;
+        seenRanges.add(request.headers.value(HttpHeaders.rangeHeader) ?? '');
+        response.statusCode = HttpStatus.partialContent;
+        response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes 0-${size - 1}/$size',
+        );
+        response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/vnd.android.package-archive',
+        );
         if (path == '/fake-html') {
-          response.statusCode = HttpStatus.partialContent;
           response.headers.set(
             HttpHeaders.contentTypeHeader,
             'text/html; charset=utf-8',
           );
-          response.headers.set(
-            HttpHeaders.contentRangeHeader,
-            'bytes 0-0/$size',
-          );
-          response.write('<html>blocked</html>');
+          response.contentLength = size;
+          response.add(List<int>.filled(size, 0x41));
           await response.close();
           return;
         }
         if (path == '/bad-range') {
-          response.statusCode = HttpStatus.partialContent;
           response.headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-0/999');
-          response.add([0x50]);
+          response.contentLength = size;
+          response.add(List<int>.filled(size, 0x50));
           await response.close();
           return;
         }
+        response.contentLength = size;
         if (path == '/slow') {
-          await Future<void>.delayed(const Duration(milliseconds: 220));
-        } else if (path == '/fast') {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+          // 慢吞吐：分 4 段缓慢推送，首包并不慢多少但整体吞吐远低于 /fast。
+          for (var i = 0; i < 4; i++) {
+            response.add(List<int>.filled(size ~/ 4, 0x50));
+            await response.flush();
+            if (i < 3) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+          }
+          await response.close();
+          return;
         }
-        response.statusCode = HttpStatus.partialContent;
-        response.headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-0/$size');
-        response.contentLength = 1;
-        response.add([0x50]);
+        response.add(List<int>.filled(size, 0x50));
         await response.close();
       });
 
@@ -598,10 +563,268 @@ void main() {
           '',
         ),
         candidates: [slow, fakeHtml, badRange, fast],
-        probeTimeout: const Duration(milliseconds: 2000),
+        probeTimeout: const Duration(seconds: 3),
       );
 
       expect(ranked, equals([fast, slow]));
+      expect(seenRanges, isNotEmpty);
+      expect(seenRanges, everyElement('bytes=0-${size - 1}'));
     },
   );
+
+  test('rankDownloadSources prefers throughput over fast TTFB and enforces hard timeout', () async {
+    const size = 1024;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    server.listen((request) async {
+      final path = request.uri.path;
+      final response = request.response;
+      response.statusCode = HttpStatus.partialContent;
+      response.headers.set(
+        HttpHeaders.contentRangeHeader,
+        'bytes 0-${size - 1}/$size',
+      );
+      response.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/octet-stream',
+      );
+      response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+
+      try {
+        if (path == '/trickle') {
+          // 首包极快，但之后每秒只吐一点字节，永不主动结束，验证 5s/自定义硬超时。
+          for (var i = 0; i < 30; i++) {
+            response.add(List<int>.filled(16, 0x50));
+            await response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          await response.close();
+          return;
+        }
+
+        response.contentLength = size;
+        if (path == '/fast-ttfb-slow-body') {
+          // 首包立刻到（TTFB 很低），剩余分片慢速间隔发送。
+          response.add(List<int>.filled(64, 0x50));
+          await response.flush();
+          for (var i = 0; i < 15; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            response.add(List<int>.filled(64, 0x50));
+            await response.flush();
+          }
+          await response.close();
+          return;
+        }
+
+        // /steady-fast：一次性发满探测片段。
+        response.add(List<int>.filled(size, 0x50));
+        await response.close();
+      } catch (_) {
+        // 探测方超时主动取消会断开 socket，忽略写异常。
+      }
+    });
+
+    final base = 'http://127.0.0.1:${server.port}';
+    final fastStream = '$base/steady-fast';
+    final fastTtfbSlowStream = '$base/fast-ttfb-slow-body';
+    final trickle = '$base/trickle';
+
+    final service = UpdateService(refreshMirrors: false);
+    final sw = Stopwatch()..start();
+    final ranked = await service.rankDownloadSources(
+      const UpdateAsset('app.apk', 'https://example.invalid/app.apk', size, ''),
+      candidates: [trickle, fastTtfbSlowStream, fastStream],
+      probeTimeout: const Duration(milliseconds: 900),
+    );
+    sw.stop();
+
+    // 慢流在 900ms 硬超时内收到部分字节但未收满，排在收满样本的健康源之后，
+    // 且整体探测不会被慢流无限拖住。
+    expect(sw.elapsedMilliseconds, lessThan(2000));
+    expect(ranked.first, fastStream);
+    expect(ranked.take(2).toList(), [fastStream, fastTtfbSlowStream]);
+    expect(ranked.indexOf(trickle), greaterThan(ranked.indexOf(fastStream)));
+  });
+
+  group('ABI-aware APK selection', () {
+    Map<String, dynamic> splitReleaseJson({
+      bool includeUniversal = true,
+      bool includeSplit = true,
+    }) {
+      const tag = 'v9.8.0';
+      const base =
+          'https://github.com/YYiLiC9/NEU-Better/releases/download/$tag';
+      return {
+        'tag_name': tag,
+        'draft': false,
+        'prerelease': false,
+        'body': 'split apk',
+        'assets': [
+          if (includeUniversal) ...[
+            {
+              'name': 'NEU-Better-0.5.0-android.apk',
+              'browser_download_url': '$base/NEU-Better-0.5.0-android.apk',
+              'size': 50000000,
+              'digest': 'sha256:${'a' * 64}',
+            },
+            {
+              'name': 'NEU-Better-0.5.0-android.apk.sha256',
+              'browser_download_url':
+                  '$base/NEU-Better-0.5.0-android.apk.sha256',
+              'size': 120,
+            },
+          ],
+          if (includeSplit) ...[
+            {
+              'name': 'NEU-Better-0.5.0-android-arm64-v8a.apk',
+              'browser_download_url':
+                  '$base/NEU-Better-0.5.0-android-arm64-v8a.apk',
+              'size': 30000000,
+              'digest': 'sha256:${'d' * 64}',
+            },
+            {
+              'name': 'NEU-Better-0.5.0-android-arm64-v8a.apk.sha256',
+              'browser_download_url':
+                  '$base/NEU-Better-0.5.0-android-arm64-v8a.apk.sha256',
+              'size': 120,
+            },
+            {
+              'name': 'NEU-Better-0.5.0-android-armeabi-v7a.apk',
+              'browser_download_url':
+                  '$base/NEU-Better-0.5.0-android-armeabi-v7a.apk',
+              'size': 25000000,
+              'digest': 'sha256:${'e' * 64}',
+            },
+          ],
+        ],
+      };
+    }
+
+    test('arm64-v8a ABI selects arm64 APK with its own size and sha256', () {
+      final manifest = UpdateManifest.fromRelease(
+        splitReleaseJson(),
+        androidAbis: ['arm64-v8a', 'armeabi-v7a'],
+      )!;
+      final asset = manifest.assets[UpdateTarget.android]!;
+      expect(asset.name, 'NEU-Better-0.5.0-android-arm64-v8a.apk');
+      expect(asset.size, 30000000);
+      expect(asset.sha256, 'd' * 64);
+      expect(
+        asset.sha256Url,
+        'https://github.com/YYiLiC9/NEU-Better/releases/download/v9.8.0/NEU-Better-0.5.0-android-arm64-v8a.apk.sha256',
+      );
+    });
+
+    test('non-matching ABI or empty ABI falls back to universal APK', () {
+      for (final abis in <List<String>?>[
+        ['x86_64'],
+        const [],
+        null,
+      ]) {
+        final manifest = UpdateManifest.fromRelease(
+          splitReleaseJson(),
+          androidAbis: abis,
+        )!;
+        final asset = manifest.assets[UpdateTarget.android]!;
+        expect(asset.name, 'NEU-Better-0.5.0-android.apk');
+        expect(asset.size, 50000000);
+        expect(asset.sha256, 'a' * 64);
+        expect(
+          asset.sha256Url,
+          endsWith('NEU-Better-0.5.0-android.apk.sha256'),
+        );
+      }
+    });
+
+    test('armeabi-v7a ABI selects v7a package when present and uses matching sha256Url', () {
+      final manifest = UpdateManifest.fromRelease(
+        splitReleaseJson(),
+        androidAbis: ['armeabi-v7a'],
+      )!;
+      final asset = manifest.assets[UpdateTarget.android]!;
+      expect(asset.name, 'NEU-Better-0.5.0-android-armeabi-v7a.apk');
+      expect(asset.size, 25000000);
+      expect(asset.sha256, 'e' * 64);
+      // 没有 v7a 的 .sha256 sidecar 时不能串用 universal 的 sha256Url。
+      expect(asset.sha256Url, isNull);
+    });
+
+    test('falls back to universal APK on arm64 device when release has only universal', () {
+      final manifest = UpdateManifest.fromRelease(
+        releaseJson(),
+        androidAbis: ['arm64-v8a'],
+      )!;
+      final asset = manifest.assets[UpdateTarget.android]!;
+      expect(asset.name, 'NEU-Better-android.apk');
+      expect(asset.sha256, 'a' * 64);
+    });
+
+    test('falls back to first APK candidate when no universal or matching ABI exists', () {
+      final manifest = UpdateManifest.fromRelease(
+        splitReleaseJson(includeUniversal: false),
+        androidAbis: ['x86_64'],
+      )!;
+      expect(
+        manifest.assets[UpdateTarget.android]?.name,
+        'NEU-Better-0.5.0-android-arm64-v8a.apk',
+      );
+    });
+
+    test(
+      'check(UpdateTarget.android) uses debugAbisOverride end to end',
+      () async {
+        UpdateService.debugAbisOverride = ['arm64-v8a'];
+        final dio = Dio();
+        addTearDown(() => dio.close(force: true));
+        final requestedUrls = <String>[];
+
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              requestedUrls.add(request.uri.toString());
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  statusCode: 200,
+                  data: jsonEncode(splitReleaseJson()),
+                ),
+              );
+            },
+          ),
+        );
+
+        final registry = GitHubMirrorRegistry(
+          dio: dio,
+          cacheCandidates: const [],
+          initialConfig: const GitHubMirrorConfig(
+            apiProxies: ['https://m1.example/', 'https://m2.example/'],
+            downloadProxies: ['https://m1.example/'],
+            rawProxies: ['https://m1.example/'],
+          ),
+        );
+        final service = UpdateService(
+          dio: dio,
+          mirrors: registry,
+          refreshMirrors: false,
+          raceSettleWindow: const Duration(milliseconds: 50),
+        );
+        final result = await service.check(UpdateTarget.android);
+
+        expect(requestedUrls, isNotEmpty);
+        expect(result.status, UpdateCheckStatus.available);
+        final asset = UpdateService.assetFor(
+          result.manifest!,
+          UpdateTarget.android,
+        )!;
+        expect(asset.name, 'NEU-Better-0.5.0-android-arm64-v8a.apk');
+        expect(asset.size, 30000000);
+        expect(asset.sha256, 'd' * 64);
+        expect(
+          asset.sha256Url,
+          endsWith('NEU-Better-0.5.0-android-arm64-v8a.apk.sha256'),
+        );
+      },
+    );
+  });
 }

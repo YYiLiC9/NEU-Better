@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class UpdateValidationException(val code: String, message: String) : IllegalArgumentException(message)
 
+private class SlowDownloadException(message: String) : IOException(message)
+
 internal data class UpdateDownload(
     val version: String,
     val build: Long,
@@ -383,7 +385,7 @@ class UpdateDownloadService : Service() {
             val conn = URL(source).openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = 10_000
-                conn.readTimeout = 30_000
+                conn.readTimeout = 20_000
                 conn.setRequestProperty("Accept-Encoding", "identity")
                 conn.setRequestProperty("User-Agent", "NEU-Better-Updater")
                 if (offset > 0) {
@@ -398,7 +400,7 @@ class UpdateDownloadService : Service() {
                     partial.delete()
                     return@repeat
                 }
-                // Gitee 镜像 CDN 不支持 Range 会返回 200 全量包，清零 offset 从头覆盖写入以兼容该行为。
+                // 部分镜像 CDN 不支持 Range，会忽略 Range 头返回 200 全量包；清零 offset 从头覆盖写入以兼容。
                 if (code == 200) offset = 0
                 else if (code != 206) throw IOException("HTTP $code")
                 val length = conn.getHeaderField("Content-Length")?.toLongOrNull()
@@ -407,6 +409,9 @@ class UpdateDownloadService : Service() {
                     FileOutputStream(partial, offset > 0).use { output ->
                         val buffer = ByteArray(128 * 1024)
                         var received = offset
+                        val streamStartedAt = SystemClock.elapsedRealtime()
+                        var windowStartAt = streamStartedAt
+                        var windowStartReceived = received
                         while (true) {
                             check(!Thread.currentThread().isInterrupted) { "下载已暂停" }
                             val count = input.read(buffer)
@@ -415,6 +420,16 @@ class UpdateDownloadService : Service() {
                             require(received <= job.size) { "更新包超出预期大小" }
                             output.write(buffer, 0, count)
                             val now = SystemClock.elapsedRealtime()
+                            // 8 秒启动宽限期后，每 8 秒滑窗检查平均速度，低于 200 KB/s 自动换源续传。
+                            val windowElapsed = now - windowStartAt
+                            if (now - streamStartedAt >= 8000 && windowElapsed >= 8000) {
+                                val speedBps = (received - windowStartReceived) * 1000L / windowElapsed
+                                if (speedBps < 200L * 1024L) {
+                                    throw SlowDownloadException("下载速度过慢，自动切换下载源")
+                                }
+                                windowStartAt = now
+                                windowStartReceived = received
+                            }
                             if (now - lastProgress >= 300) {
                                 lastProgress = now
                                 post(notification("正在下载更新", job.version,

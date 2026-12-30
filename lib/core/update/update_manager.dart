@@ -124,7 +124,7 @@ class UpdateManager extends ChangeNotifier {
       if (_isAndroid) {
         final sources =
             await (debugAndroidSourcesOverride?.call(package) ??
-                _service.orderedAndroidDownloadSources(package));
+                _service.rankDownloadSources(package));
         debugPrint('[update] android download sources: $sources');
         await UpdateInstaller.startAndroid(
           manifest,

@@ -11,11 +11,10 @@ void main() {
     final file = File('mirrors.json');
     expect(await file.exists(), isTrue);
     final raw = jsonDecode(await file.readAsString());
-    expect((raw as Map)['giteeRepo'], 'yyiln/NEU-Better');
+    expect((raw as Map).containsKey('giteeRepo'), isFalse);
     final parsed = GitHubMirrorConfig.fromJson(raw, mergeDefaults: false);
     expect(parsed, isNotNull);
-    expect(parsed!.giteeRepo, 'yyiln/NEU-Better');
-    expect(parsed.apiProxies, isNotEmpty);
+    expect(parsed!.apiProxies, isNotEmpty);
     expect(parsed.downloadProxies, isNotEmpty);
     expect(parsed.rawProxies, isNotEmpty);
     for (final list in [
@@ -208,130 +207,4 @@ void main() {
     expect(restored.config.downloadProxies.first, 'https://winner-dl.example/');
     expect(restored.lastRefreshAt, isNotNull);
   });
-
-  test('giteeRepo defaults to yyiln/NEU-Better when omitted or missing', () {
-    expect(GitHubMirrorConfig.defaults.giteeRepo, 'yyiln/NEU-Better');
-    const explicit = GitHubMirrorConfig(
-      apiProxies: <String>['https://a.example/'],
-      downloadProxies: <String>['https://a.example/'],
-      rawProxies: <String>['https://a.example/'],
-    );
-    expect(explicit.giteeRepo, 'yyiln/NEU-Better');
-
-    final parsed = GitHubMirrorConfig.fromJson({
-      'apiProxies': <String>['https://a.example/'],
-    });
-    expect(parsed, isNotNull);
-    expect(parsed!.giteeRepo, 'yyiln/NEU-Better');
-  });
-
-  test(
-    'giteeRepo allows explicit empty string to disable and rejects invalid',
-    () {
-      for (final blank in <String>['', '   ']) {
-        final parsed = GitHubMirrorConfig.fromJson({
-          'apiProxies': <String>['https://a.example/'],
-          'giteeRepo': blank,
-        });
-        expect(parsed?.giteeRepo, '');
-      }
-      expect(
-        GitHubMirrorConfig.normalizeGiteeRepo('  custom_owner/repo.name-1  '),
-        'custom_owner/repo.name-1',
-      );
-
-      final invalidValues = <Object?>[
-        null,
-        123,
-        true,
-        'owner',
-        '/repo',
-        'owner/',
-        'owner/repo/extra',
-        'https://gitee.com/owner/repo',
-        'owner/repo/',
-        'owner/../repo',
-        'owner/a..b',
-        '.owner/repo',
-        'owner/.repo',
-        'owner/repo.',
-        'owner/repo?x=1',
-        'owner/repo#frag',
-        'owner/repo@evil',
-        'owner/repo name',
-        r'owner/$repo',
-      ];
-      for (final value in invalidValues) {
-        expect(
-          GitHubMirrorConfig.normalizeGiteeRepo(value),
-          isNull,
-          reason: 'expected null for $value',
-        );
-        final parsed = GitHubMirrorConfig.fromJson({
-          'apiProxies': <String>['https://a.example/'],
-          'giteeRepo': value,
-        });
-        expect(
-          parsed?.giteeRepo,
-          'yyiln/NEU-Better',
-          reason: 'expected fallback for $value',
-        );
-      }
-    },
-  );
-
-  test('giteeRepo survives toJson/fromJson round trip including empty', () {
-    const custom = GitHubMirrorConfig(
-      apiProxies: <String>['https://a.example/'],
-      downloadProxies: <String>['https://d.example/'],
-      rawProxies: <String>['https://r.example/'],
-      giteeRepo: 'custom/mirror',
-    );
-    final json = custom.toJson();
-    expect(json['giteeRepo'], 'custom/mirror');
-    expect(GitHubMirrorConfig.fromJson(json)?.giteeRepo, 'custom/mirror');
-
-    const disabled = GitHubMirrorConfig(
-      apiProxies: <String>['https://a.example/'],
-      downloadProxies: <String>['https://d.example/'],
-      rawProxies: <String>['https://r.example/'],
-      giteeRepo: '',
-    );
-    expect(GitHubMirrorConfig.fromJson(disabled.toJson())?.giteeRepo, '');
-  });
-
-  test(
-    'giteeDownloadUrl builds URL and returns null when disabled or tagless',
-    () {
-      const config = GitHubMirrorConfig(
-        apiProxies: <String>['https://a.example/'],
-        downloadProxies: <String>['https://d.example/'],
-        rawProxies: <String>['https://r.example/'],
-      );
-      expect(
-        config.giteeDownloadUrl('v0.5.4', 'NEU-Better.apk'),
-        'https://gitee.com/yyiln/NEU-Better/releases/download/v0.5.4/NEU-Better.apk',
-      );
-      expect(
-        config.giteeDownloadUrl('v0.5.4+12', 'app.apk'),
-        'https://gitee.com/yyiln/NEU-Better/releases/download/v0.5.4%2B12/app.apk',
-      );
-      expect(config.giteeDownloadUrl(null, 'app.apk'), isNull);
-      expect(config.giteeDownloadUrl('', 'app.apk'), isNull);
-
-      const disabled = GitHubMirrorConfig(
-        apiProxies: <String>['https://a.example/'],
-        downloadProxies: <String>['https://d.example/'],
-        rawProxies: <String>['https://r.example/'],
-        giteeRepo: '',
-      );
-      expect(disabled.giteeDownloadUrl('v0.5.4', 'app.apk'), isNull);
-
-      final registry = GitHubMirrorRegistry(initialConfig: config);
-      expect(
-        registry.giteeDownloadUrl('v0.5.4', 'app.apk'),
-        'https://gitee.com/yyiln/NEU-Better/releases/download/v0.5.4/app.apk',
-      );
-    },
-  );
 }

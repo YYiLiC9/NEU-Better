@@ -4,19 +4,18 @@
 
 - **检查更新**：通过 GitHub Releases API 获取最新正式版（忽略 draft / prerelease），Tag 严格使用 `vX.Y.Z`。
 - **国内镜像池**：镜像前缀来自仓库根目录 `mirrors.json` 的 `apiProxies` / `downloadProxies` / `rawProxies` 三组列表（仅允许 HTTPS，每组最多 12 条）。客户端由 `GitHubMirrorRegistry` 从 `master` 分支竞速拉取并本地缓存为 `update_mirrors.json`，默认 6 小时刷新一次；远端不可用时回退内置默认镜像，最后兜底 GitHub 直连。
-- **多镜像竞速与下载**：检查更新时并发请求各 API 镜像，最先返回合法结果者胜出；下载前用 `Range: bytes=0-0` 并发探测各下载镜像延迟并剔除返回 HTML 或长度异常的假镜像，随后按优选顺序下载，失败自动切换下一个源。
+- **多镜像竞速与下载**：检查更新时并发请求各 API 镜像，最先返回合法结果者胜出；Android 下载前对 `downloadProxies` 加速池与 GitHub 直连候选源拉取前 1MB 做吞吐测速排序（剔除返回 HTML 或大小不符的假源），随后按测速优选顺序下载；下载过程中速度持续低于 200 KB/s（8 秒滑窗，前 8 秒为启动宽限期）或 20 秒无数据超时，会自动切换下一源断点续传。
 - **完整性校验**：下载支持断点续传，安装包按 `size` 与 GitHub 返回的 `SHA-256` 摘要（`digest` 字段）校验；Android 安装前还会原生校验包名、版本号递增与签名证书一致；Windows 自动区分安装版与便携版并支持更新失败回滚。
 - **插件目录**：与更新共用 `rawProxies` 镜像池，固定读取 `master` 分支 `plugins/index.json`；失败依次回退本地缓存 `plugins_catalog.json` 与随包清单 `assets/plugins/index.json`。
 
 > `mirrors.json` 与 `plugins/index.json` 均固定读取 `master` 分支，功能分支上的修改需合并进 master 并推送后才会生效。
 
-## Gitee 发布镜像与下载顺序
+## Android 发布包形态与下载顺序
 
-- **客户端下载顺序**：Android 安装包下载优先尝试 Gitee Release 附件（`https://gitee.com/<giteeRepo>/releases/download/<tag>/<name>`，走国内 CDN），失败时自动回退 GitHub 官方直连与既有下载镜像流程。检查更新仍走 GitHub `releases/latest`（国内 `apiProxies` 镜像与 GitHub 直连并发竞速）；SHA-256 取 GitHub Release 的 `digest` 字段（为空则从 `.sha256` 附件补齐），随后安装前还会校验签名证书指纹。因此即使 Gitee 上的安装包被替换，也无法通过哈希与签名校验。
-- **Gitee 侧实测事实**：附件下载免登录，会经过 2 跳 302 跳转到 `foruda.gitee.com` CDN；CDN 不支持 Range 断点续传，客户端对此兼容为自动全量覆盖下载。附件下载不消耗 Gitee `api/v5` 配额，而 Gitee 匿名 API 限流严格，因此客户端**不调用** Gitee API。Gitee 免费附件空间约 1GB，需要定期清理不再分发的老版本附件（下载链接随附件删除而失效，客户端会自动回退 GitHub）。
-- **仓库与热更新配置**：`mirrors.json` 的 `giteeRepo` 字段配置 Gitee 仓库（`owner/repo`）；客户端内置默认值为 `yyiln/NEU-Better`，远端 `master` 分支的 `mirrors.json` 每 6 小时热更新覆盖内置值，设为 `""` 可关闭 Gitee 下载镜像。客户端只拼固定下载 URL，不依赖 Gitee API 查询 Release。
-- **CI 同步**：GitHub 仓库需配置 Secret `GITEE_TOKEN`（Gitee 个人访问令牌，需 `projects` 权限）。未配置 Token 或 `giteeRepo` 时 CI 自动跳过 Gitee 步骤，不影响 GitHub Release。发布 tag 时 `.github/workflows/release.yml` 的 `publish-gitee` job 在 GitHub `publish` 成功后，把同一个已签名 APK（与 GitHub Release 字节一致）和 `.sha256` 上传到 Gitee Release；同名附件采用**先全部删除、再上传**策略，不凭文件大小跳过，保证 Gitee 附件与本次 GitHub 产物严格一致（上传后 HEAD 冒烟检查失败只告警不阻塞发布）。
-- **代码同步与历史补发**：`.github/workflows/sync-gitee.yml`（`Sync Gitee`）在 `master` 分支或 `v*.*.*` tag 推送时自动把 GitHub `master` 同步到 Gitee `master`（仅镜像分支强推对齐，绝不把 tag HEAD 推成 `master`），并补齐 Gitee 上缺失的 tag（已有 tag 不覆盖）。需要补发历史版本时，在 GitHub Actions 手动运行 `Sync Gitee` 并填写 `release_tag`（如 `v0.5.4`）：workflow 直接用 `gh release download` 拉取 GitHub 已发布的 APK 原包补传到 Gitee，不重新构建。
+- **Android 更新下载顺序**：以 `mirrors.json` 的 `downloadProxies` 加速池加 GitHub 直连组成候选源，客户端拉取前 1MB 做吞吐测速排序（剔除 HTML 假包与大小不符源）；下载过程中速度持续低于 200 KB/s（8 秒滑窗，含 8 秒启动宽限期）自动切换下一源断点续传，20 秒完全收不到字节同样超时换源。下载后强制校验 SHA-256 与 APK 签名证书。
+- **Android 发布包形态**：GitHub Release 同时上传通用包 `NEU-Better-<版本>-android.apk`（全架构兜底）和 arm64 小包 `NEU-Better-<版本>-android-arm64-v8a.apk`（以及各自 `.sha256`）。客户端通过原生通道查询 `Build.SUPPORTED_ABIS`，arm64 手机优先下载匹配的 arm64 小包，找不到或不匹配时回退通用包；其他 ABI（如模拟器 `x86_64`、32 位设备）直接选通用包。
+- **构建号一致性**：arm64 分包构建时传入 `-P force-version-code-ignoring-abi=true`，禁止 Flutter 自动给分包加 ABI 偏移（默认 arm64 会 +2000），保证分包与通用包的 `versionCode` 完全一致，满足原生安装前构建号精确匹配与递增校验，并支持通用包/分包互相覆盖安装。
+- **兼容性说明**：`softprops/action-gh-release` 按 `NEU-Better-*` 通配上传文件，GitHub API `assets` 列表顺序取决于实际上传顺序，不保证 universal 包排在第一个 `.apk`。新版客户端按 ABI 精确选包不受影响；极旧版本客户端若固定取第一个 `.apk`，在 arm64 手机上可能选中分包（arm64 包同样可正常安装），其他 ABI 若遇分包则会触发安装失败，建议旧版用户升级到新版后使用。
 
 ## 签名管理（重要）
 
@@ -37,9 +36,9 @@
 3. 推送形如 `v0.5.4` 的 tag，由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 自动完成：
    - 校验 tag 与 `pubspec.yaml` 版本一致、版本高于最新发布；
    - `flutter analyze` 与 `flutter test`；
-   - 用仓库密钥构建 Android APK，`apksigner` 校验签名指纹与 `ANDROID_SIGNING_SHA256` 一致；
+   - 用仓库密钥构建 Android universal APK 与 `arm64-v8a` 分包，`apksigner` 校验所有 APK 签名指纹与 `ANDROID_SIGNING_SHA256` 一致；
    - 构建 Windows 便携包并压缩为 ZIP；
-   - 上传附件并创建 GitHub 正式 Release；随后若已配置 `GITEE_TOKEN` 与 `mirrors.json` 的 `giteeRepo`，自动把同一 APK 与 `.sha256` 同步到 Gitee Release（详见上文「Gitee 发布镜像与下载顺序」）。
+   - 上传附件并创建 GitHub 正式 Release。
 4. 需要本地验证时：
    ```powershell
    .\tools\flutter.cmd analyze
@@ -49,7 +48,8 @@
    ```
    产物为 `build/app/outputs/flutter-apk/app-release.apk` 与 `build/windows/x64/runner/Release/`。
 5. 附件命名（客户端按扩展名与名称识别）：
-   - Android：`NEU-Better-<版本>-android.apk`
+   - Android 通用包：`NEU-Better-<版本>-android.apk`
+   - Android arm64 分包：`NEU-Better-<版本>-android-arm64-v8a.apk`
    - Windows 便携包：`NEU-Better-<版本>-windows-x64.zip`（把 `build/windows/x64/runner/Release/` 下的文件直接压进 ZIP 根目录，不要多套一层外层文件夹）
    - Windows 安装器（可选，安装 Inno Setup 6 后）：`.\tools\build_windows_installer.ps1 -Version 0.5.4 -NoBuild`，产物在 `dist/NEU-Better-<版本>-x64-installer.exe`
 6. 发布后核对：`gh release view v<版本号>` 确认附件齐全、GitHub 已生成 `sha256` 摘要；用上一版安装包做一次覆盖安装演练（见下）。
