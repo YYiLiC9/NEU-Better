@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../platform/external_url.dart';
 import 'release_notes_view.dart';
+import 'update_installer.dart';
 import 'update_manager.dart';
 import 'update_service.dart';
 
@@ -255,7 +256,7 @@ Future<void> _downloadInBackground(
   BuildContext context,
   UpdateManager manager,
 ) async {
-  await manager.ensureDownloaded(background: true, automatic: true);
+  await manager.ensureDownloaded(background: true, automatic: false);
   if (!context.mounted || manager.error == null) return;
   ScaffoldMessenger.maybeOf(context)?.showSnackBar(
     SnackBar(
@@ -318,13 +319,26 @@ Future<void> installUpdate(
 }) async {
   final manager = UpdateManager.instance;
   final status = await manager.install(automatic: automatic);
-  if (!context.mounted ||
-      status == 'ok' ||
-      status == 'not_foreground' ||
-      status == 'not_ready') {
+  if (status == 'not_foreground') {
+    if (context.mounted && !automatic) {
+      _PendingInstallResume.instance.scheduleForegroundRetry(
+        context: context,
+        automatic: automatic,
+      );
+    }
+    return;
+  }
+  if (!context.mounted || status == 'ok' || status == 'not_ready') {
     return;
   }
   if (status == 'need_permission') {
+    _PendingInstallResume.instance.clear();
+    manager.promptedReady = true;
+    try {
+      await UpdateInstaller.setAndroidAutoInstall(automatic: false);
+      await manager.refreshAndroid();
+    } catch (_) {}
+    if (!context.mounted) return;
     final open = await _ask(
       context,
       title: '需要允许安装应用',
@@ -332,9 +346,14 @@ Future<void> installUpdate(
       confirmText: '去授权',
     );
     if (open == 'primary' && context.mounted) {
+      _PendingInstallResume.instance.schedulePermission(
+        context: context,
+        automatic: automatic,
+      );
       try {
         await manager.openInstallPermission();
       } catch (_) {
+        _PendingInstallResume.instance.clear();
         if (context.mounted) _message(context, '无法打开系统授权页面');
       }
     }
@@ -357,6 +376,106 @@ Future<void> installUpdate(
 @visibleForTesting
 Future<void> debugDownloadWithRetryForTesting(BuildContext context) =>
     _downloadWithRetry(context);
+
+@visibleForTesting
+void debugResetPendingInstallForTesting() =>
+    _PendingInstallResume.instance.clear();
+
+class _PendingInstallResume with WidgetsBindingObserver {
+  _PendingInstallResume._();
+
+  static final instance = _PendingInstallResume._();
+
+  bool _observing = false;
+  bool _sawNonResumed = false;
+  bool _running = false;
+  bool _waitingPermission = false;
+  bool _automatic = false;
+  BuildContext? _context;
+
+  void schedulePermission({
+    required BuildContext context,
+    required bool automatic,
+  }) {
+    _context = Navigator.of(context, rootNavigator: true).context;
+    _waitingPermission = true;
+    _automatic = automatic;
+    _startObserving();
+  }
+
+  void scheduleForegroundRetry({
+    required BuildContext context,
+    required bool automatic,
+  }) {
+    _context = Navigator.of(context, rootNavigator: true).context;
+    _waitingPermission = false;
+    _automatic = automatic;
+    _startObserving();
+  }
+
+  void _startObserving() {
+    if (!_observing) {
+      WidgetsBinding.instance.addObserver(this);
+      _observing = true;
+    }
+    _sawNonResumed = false;
+  }
+
+  void clear() {
+    _waitingPermission = false;
+    _automatic = false;
+    _context = null;
+    if (_observing) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observing = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _sawNonResumed = true;
+      return;
+    }
+    if (!_sawNonResumed || _running) return;
+    final context = _context;
+    final automatic = _automatic;
+    final waitingPermission = _waitingPermission;
+    _running = true;
+    clear();
+    unawaited(
+      _runResume(
+        context,
+        automatic: automatic,
+        waitingPermission: waitingPermission,
+      ).whenComplete(() => _running = false),
+    );
+  }
+
+  Future<void> _runResume(
+    BuildContext? context, {
+    required bool automatic,
+    required bool waitingPermission,
+  }) async {
+    if (context == null || !context.mounted) return;
+    if (!waitingPermission) {
+      await installUpdate(context, automatic: automatic);
+      return;
+    }
+    var granted = false;
+    try {
+      granted = await UpdateInstaller.canInstallPackages();
+    } catch (_) {
+      granted = false;
+    }
+    if (!context.mounted) return;
+    if (granted) {
+      await installUpdate(context, automatic: automatic);
+    } else {
+      _message(context, '尚未授予安装应用权限，请在系统设置中开启后重试');
+    }
+  }
+}
 
 Future<void> _showSignatureMismatch(BuildContext context) =>
     _showValidationIssue(context, 'signature_mismatch');

@@ -51,6 +51,13 @@ class UpdateInstallerBridge(private val activity: Activity) {
                     }
                     result.success(allowed)
                 }
+                "setAutomaticInstall" -> {
+                    AndroidUpdate.deferInstall(
+                        activity,
+                        call.argument<Boolean>("automatic") == true,
+                    )
+                    result.success(null)
+                }
                 "openInstallPermission" -> {
                     val intent = Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -112,7 +119,8 @@ class UpdateInstallerBridge(private val activity: Activity) {
                             AndroidUpdate.markInstallLaunched(activity)
                             AndroidUpdate.dismissNotification(activity)
                         } else {
-                            AndroidUpdate.deferInstall(activity, automatic)
+                            // need_permission 等失败结果不保留 auto，避免用户点「稍后」后下次回前台被自动安装。
+                            AndroidUpdate.deferInstall(activity, false)
                         }
                         result.success(status)
                     }

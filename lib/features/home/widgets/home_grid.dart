@@ -116,16 +116,17 @@ class _HomeMasthead extends StatelessWidget {
         else
           M3Pressable(
             enabled: !AppColors.isDesktop,
-            child: Material(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: IconButton(
-                tooltip: '添加卡片',
-                onPressed: onAdd,
-                constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-                icon: Icon(Icons.add_rounded, size: 24, color: AppColors.ink),
+            child: IconButton(
+              tooltip: '添加卡片',
+              onPressed: onAdd,
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              icon: Icon(Icons.add_rounded, size: 24, color: AppColors.ink),
             ),
           ),
       ],
