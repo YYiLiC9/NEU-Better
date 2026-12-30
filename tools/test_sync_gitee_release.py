@@ -127,6 +127,17 @@ class GiteeClientTests(unittest.TestCase):
             self.assertEqual(req.call_args.args[:2], ("POST", "repos/yyiln/NEU-Better/releases/42/attach_files"))
             self.assertIn(b'name="file"; filename="app.apk"', req.call_args.kwargs["data"])
             self.assertIn(payload, req.call_args.kwargs["data"])
+            self.assertEqual(req.call_args.kwargs["timeout"], 600)
+
+    def test_network_error_message_includes_redacted_reason(self):
+        with mock.patch.object(
+            sync.urllib.request, "urlopen", side_effect=urllib.error.URLError("timed out access_token=" + self.token)
+        ):
+            with self.assertRaises(sync.GiteeApiError) as ctx:
+                self.client.get_repo("yyiln", "NEU-Better")
+        self.assertIn("timed out", str(ctx.exception))
+        self.assertIn("access_token=***", str(ctx.exception))
+        self.assertNotIn(self.token, str(ctx.exception))
 
 
 class SyncFlowTests(unittest.TestCase):

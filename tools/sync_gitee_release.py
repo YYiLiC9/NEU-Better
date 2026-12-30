@@ -116,7 +116,7 @@ class GiteeClient:
             raise GiteeApiError(exc.code, response_body, detail) from None
         except urllib.error.URLError as exc:
             reason = _redact(getattr(exc, "reason", exc), self.token)
-            raise GiteeApiError(None, reason, "Gitee network error") from None
+            raise GiteeApiError(None, reason, "Gitee network error: {}".format(reason)) from None
         except OSError as exc:
             raise GiteeApiError(None, _redact(exc, self.token), "Gitee I/O error") from None
 
@@ -188,7 +188,7 @@ class GiteeClient:
             path,
             data=body,
             headers={"Content-Type": header},
-            timeout=120,
+            timeout=600,
         )
 
 
