@@ -132,7 +132,8 @@ class GiteeClientTests(unittest.TestCase):
             cmd = run_mock.call_args.args[0]
             self.assertIn("--http1.1", cmd)
             self.assertIn("access_token=" + urllib.parse.quote_plus(self.token), cmd[-1])
-            self.assertIn("file=@{};type={}".format(path, mimetypes.guess_type(path)[0]), cmd)
+            mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+            self.assertIn("file=@{};type={}".format(path, mime), cmd)
 
             failed = real_subprocess.CompletedProcess(
                 ["curl"], 0, stdout='{"message":"bad access_token=' + self.token + '"}\n400', stderr=""
