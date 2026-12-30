@@ -86,4 +86,5 @@ jobs:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           python3 tools/sync_gitee_release.py --tag "${{ inputs.release_tag }}" --commitish "${{ inputs.release_tag }}" release-assets/*.apk release-assets/*.apk.sha256

@@ -242,4 +242,5 @@ jobs:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           python3 tools/sync_gitee_release.py --tag "${{ github.ref_name }}" --commitish "${{ github.sha }}" release-assets/NEU-Better-*-android.apk release-assets/NEU-Better-*-android.apk.sha256
