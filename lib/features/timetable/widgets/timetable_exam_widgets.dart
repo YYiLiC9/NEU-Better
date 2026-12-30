@@ -69,8 +69,10 @@ class _ExamCard extends StatelessWidget {
                           // 地点/考号在有限高度内始终完整可见，不因卡片矮而丢字段。
                           // 名字按每行 3 字折行；字号按卡片宽度自适应，保证 3 个字一定
                           // 放得下（不会退化成每行 1 字的竖排）。
-                          final nameFont =
-                              (constraints.maxWidth / 3.2).clamp(7.0, 11.0);
+                          final nameFont = (constraints.maxWidth / 3.2).clamp(
+                            7.0,
+                            11.0,
+                          );
                           return FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.center,
@@ -249,11 +251,11 @@ class _ExamCard extends StatelessWidget {
         },
       ),
     );
-        return GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: card,
-        );
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: card,
+    );
   }
 }
 
@@ -278,11 +280,15 @@ class _ExamScheduleSection extends StatefulWidget {
     required this.exams,
     this.onOpenExam,
     this.onClose,
+    this.mobile = false,
   });
 
   final List<ExamEntry> exams;
   final ValueChanged<ExamEntry>? onOpenExam;
   final VoidCallback? onClose;
+
+  /// 手机端底部弹窗样式：更大的字号、吸顶筛选栏与自适应高度滚动列表。
+  final bool mobile;
 
   @override
   State<_ExamScheduleSection> createState() => _ExamScheduleSectionState();
@@ -339,12 +345,174 @@ class _ExamScheduleSectionState extends State<_ExamScheduleSection> {
     );
   }
 
+  Widget _mobileFilterOption(String label, bool selected, VoidCallback onTap) {
+    return Expanded(
+      child: Material(
+        color: selected ? AppColors.campusBlue : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(9),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected
+                    ? Theme.of(context).colorScheme.onPrimary
+                    : AppColors.muted,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobile(List<ExamEntry> exams, DateTime now) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.event_note_outlined,
+              size: 22,
+              color: AppColors.campusBlue,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '考试安排',
+              style: TextStyle(
+                color: AppColors.ink,
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            ),
+            if (exams.isNotEmpty) ...[
+              const SizedBox(width: 10),
+              Text(
+                '共 ${exams.length} 场',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.muted, fontSize: 13),
+              ),
+            ],
+            const Spacer(),
+            if (widget.onClose != null)
+              IconButton(
+                tooltip: '关闭',
+                onPressed: widget.onClose,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 22,
+                  color: AppColors.muted,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Container(
+          height: 42,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: Border.all(color: AppColors.lineSoft),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              _mobileFilterOption(
+                '全部',
+                _showAll,
+                () => setState(() => _showAll = true),
+              ),
+              const SizedBox(width: 4),
+              _mobileFilterOption(
+                '未考',
+                !_showAll,
+                () => setState(() => _showAll = false),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Flexible(
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              border: Border.all(color: AppColors.lineSoft),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: exams.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 34,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.event_available_outlined,
+                          size: 34,
+                          color: AppColors.faint,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _showAll ? '本学期暂无考试安排' : '暂无未考考试',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 14,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: exams.length,
+                    separatorBuilder: (_, _) => Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: AppColors.lineSoft,
+                    ),
+                    itemBuilder: (_, i) => _ExamScheduleRow(
+                      exam: exams[i],
+                      isEnded: isExamEnded(exams[i], now),
+                      onTap: widget.onOpenExam == null
+                          ? null
+                          : () => widget.onOpenExam!(exams[i]),
+                      mobile: true,
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final exams = _showAll
         ? widget.exams
         : widget.exams.where((exam) => !isExamEnded(exam, now)).toList();
+    if (widget.mobile) return _buildMobile(exams, now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -442,14 +610,194 @@ class _ExamScheduleRow extends StatelessWidget {
     required this.exam,
     required this.isEnded,
     this.onTap,
+    this.mobile = false,
   });
 
   final ExamEntry exam;
   final bool isEnded;
   final VoidCallback? onTap;
+  final bool mobile;
+
+  Widget _buildMobileRow() {
+    final timeLabel = _examTimeLabel(exam);
+    final room = exam.room.trim();
+    final seat = exam.seat.trim();
+    final place = [
+      if (room.isNotEmpty) room,
+      if (seat.isNotEmpty) '考号 $seat',
+    ].join(' · ');
+    final now = DateTime.now();
+    final isToday =
+        exam.date.year == now.year &&
+        exam.date.month == now.month &&
+        exam.date.day == now.day;
+    final typeLabel = exam.type.trim().isEmpty ? '考试' : exam.type.trim();
+
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 54,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _dateLabel(exam.date),
+                    style: TextStyle(
+                      color: isEnded ? AppColors.muted : AppColors.ink,
+                      fontSize: 18,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  isToday ? '今天' : _weekdays[exam.date.weekday - 1],
+                  style: TextStyle(
+                    color: isToday && !isEnded
+                        ? _ExamColors.accent
+                        : AppColors.muted,
+                    fontSize: 12,
+                    height: 1.2,
+                    fontWeight: isToday ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        exam.name,
+                        maxLines: 2,
+                        softWrap: true,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isEnded ? AppColors.muted : AppColors.ink,
+                          fontSize: 16,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 104),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isEnded
+                              ? AppColors.surfaceAlt
+                              : _ExamColors.soft,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          typeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isEnded
+                                ? AppColors.muted
+                                : _ExamColors.accent,
+                            fontSize: 12,
+                            height: 1.2,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (timeLabel.isNotEmpty) ...[
+                  const SizedBox(height: 9),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.access_time_rounded,
+                        size: 15,
+                        color: AppColors.muted,
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          timeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isEnded ? AppColors.muted : AppColors.ink,
+                            fontSize: 14,
+                            height: 1.3,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (place.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.location_on_outlined,
+                          size: 15,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          place,
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 13.5,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(onTap: onTap, child: content),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (mobile) return _buildMobileRow();
     final detail = [
       if (_examTimeLabel(exam).isNotEmpty) _examTimeLabel(exam),
       if (exam.room.trim().isNotEmpty) '地点 ${exam.room.trim()}',

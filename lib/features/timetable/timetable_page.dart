@@ -358,7 +358,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   }
 
   Future<void> _openCourse(CourseSession session, {DateTime? cellDate}) {
-    final effectiveDate = cellDate ?? dateForWeekDayInLogicWeek(_week, session.day);
+    final effectiveDate =
+        cellDate ?? dateForWeekDayInLogicWeek(_week, session.day);
     final logicWeek = _logicWeekOfDate(effectiveDate);
     return showCourseDetail(
       context,
@@ -406,23 +407,42 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surface,
+      useRootNavigator: true,
+      showDragHandle: false,
+      backgroundColor: AppColors.canvas,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (sheetContext) {
         return ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.82,
           ),
           child: SafeArea(
             top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-              child: _ExamScheduleSection(
-                exams: _allExams,
-                onOpenExam: _openExam,
-                onClose: () => Navigator.of(sheetContext).pop(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.line,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: _ExamScheduleSection(
+                      exams: _allExams,
+                      onOpenExam: _openExam,
+                      onClose: () => Navigator.of(sheetContext).pop(),
+                      mobile: true,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -539,8 +559,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       presetWeek: targetLogicWeek,
       totalWeeks: _data.weekLimit,
       dayOrder: _orderedDaysFor(ref.read(appSettingsProvider).weekStart),
-      dateForWeekDay: (week, d) =>
-          _schedule.dateForWeekDay(week, d),
+      dateForWeekDay: (week, d) => _schedule.dateForWeekDay(week, d),
       allWeeks: {for (var i = 1; i <= _data.weekLimit; i++) i},
       validate: (draft, scope, week) => _validateDraft(draft, null),
     );
@@ -554,10 +573,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     _commitOverlay(_overlay.addCourse(result.session.copyWith(id: id)));
   }
 
-  Future<void> _editCourse(
-    CourseSession session, {
-    DateTime? cellDate,
-  }) async {
+  Future<void> _editCourse(CourseSession session, {DateTime? cellDate}) async {
     final isUser = session.id.startsWith('user-');
     final targetKey = isUser ? '' : _targetKeyFor(session);
     final allWeeks = isUser
@@ -575,13 +591,12 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       dayOrder: _orderedDaysFor(ref.read(appSettingsProvider).weekStart),
       dateForWeekDay: (week, d) => _schedule.dateForWeekDay(week, d),
       allWeeks: allWeeks.isEmpty ? {...session.weeks} : allWeeks,
-      validate: (draft, scope, week) =>
-          _validateDraft(
-            draft,
-            session,
-            scope: scope,
-            sourceWeek: week ?? sourceLogicWeek,
-          ),
+      validate: (draft, scope, week) => _validateDraft(
+        draft,
+        session,
+        scope: scope,
+        sourceWeek: week ?? sourceLogicWeek,
+      ),
     );
     if (result == null || !mounted) return;
     final newName = result.session.name.trim();
@@ -678,9 +693,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       return;
     }
     if (session.id.startsWith('user-')) {
-      _commitOverlay(
-        _overlay.removeAddedWeek(session.id, targetLogicWeek),
-      );
+      _commitOverlay(_overlay.removeAddedWeek(session.id, targetLogicWeek));
       return;
     }
     final targetKey = _targetKeyFor(session);
@@ -778,7 +791,8 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   List<ExamEntry> get _allExams => _schedule.allExams;
 
-  List<CourseSession> get _daySessions => _schedule.sessionsOnDate(_selectedDate);
+  List<CourseSession> get _daySessions =>
+      _schedule.sessionsOnDate(_selectedDate);
 
   List<ExamEntry> get _dayExams => _schedule.examsOnDate(_selectedDate);
 
@@ -1101,11 +1115,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           sessions: _daySessions,
           exams: _dayExams,
           days: days,
-          onOpenCourse: (session, date) =>
-              _openCourse(session, cellDate: date),
+          onOpenCourse: (session, date) => _openCourse(session, cellDate: date),
           onOpenExam: _openExam,
-          onEditCourse: (session, date) =>
-              _editCourse(session, cellDate: date),
+          onEditCourse: (session, date) => _editCourse(session, cellDate: date),
           notedCourseIds: _courseNotes.keys.toSet(),
           onDateChanged: (date) {
             setState(() {
