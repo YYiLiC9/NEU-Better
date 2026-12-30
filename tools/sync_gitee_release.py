@@ -158,7 +158,7 @@ class GiteeClient:
             "tag_name": tag,
             "name": name or tag,
             "target_commitish": target_commitish,
-            "body": body or "",
+            "body": body or name or tag or "release",
             "prerelease": "false",
         }
         return self._request("POST", "repos/{}/{}/releases".format(_seg(owner), _seg(repo)), data=payload)
