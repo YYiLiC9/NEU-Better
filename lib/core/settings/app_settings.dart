@@ -62,6 +62,8 @@ class AppSettings {
     this.startMinimizedToTray = false,
     this.campusWifiSsid = defaultCampusWifiSsid,
     this.campusAutoConnect = false,
+    this.campusAutoReconnect = false,
+    this.campusBindIp = '',
     this.notifySources = const <String, bool>{},
   });
 
@@ -100,6 +102,12 @@ class AppSettings {
   final String campusWifiSsid;
   final bool campusAutoConnect;
 
+  /// Windows 运行期间断线自动重连（默认关闭，遇业务/账号错误自动熔断暂停）。
+  final bool campusAutoReconnect;
+
+  /// Windows 网关探测与登录绑定的出口 IPv4（空字符串表示自动优选）。
+  final String campusBindIp;
+
   /// 系统通知来源开关：`campus` / `dorm` / `mail` / `plugin:<id>`。
   /// 缺省未写入时：内置来源（campus/dorm/mail）默认开，插件来源默认关。
   final Map<String, bool> notifySources;
@@ -125,6 +133,8 @@ class AppSettings {
     bool? startMinimizedToTray,
     String? campusWifiSsid,
     bool? campusAutoConnect,
+    bool? campusAutoReconnect,
+    String? campusBindIp,
     Map<String, bool>? notifySources,
   }) {
     return AppSettings(
@@ -150,6 +160,8 @@ class AppSettings {
       campusAutoConnect:
           (autoStart ?? this.autoStart) &&
           (campusAutoConnect ?? this.campusAutoConnect),
+      campusAutoReconnect: campusAutoReconnect ?? this.campusAutoReconnect,
+      campusBindIp: campusBindIp ?? this.campusBindIp,
       notifySources: notifySources ?? this.notifySources,
     );
   }
@@ -176,6 +188,8 @@ class AppSettings {
       'startMinimizedToTray': startMinimizedToTray,
       'campusWifiSsid': campusWifiSsid,
       'campusAutoConnect': autoStart && campusAutoConnect,
+      'campusAutoReconnect': campusAutoReconnect,
+      'campusBindIp': campusBindIp,
       'notifySources': notifySources,
     };
   }
@@ -219,6 +233,8 @@ class AppSettings {
       autoStart: autoStart,
       campusAutoConnect:
           autoStart && _parseBool(json['campusAutoConnect'], false),
+      campusAutoReconnect: _parseBool(json['campusAutoReconnect'], false),
+      campusBindIp: _parseCampusBindIp(json['campusBindIp']),
       startMinimizedToTray: _parseBool(
         json['startMinimizedToTray'],
         defaults.startMinimizedToTray,
@@ -285,6 +301,21 @@ class AppSettings {
       return value;
     }
     return 0;
+  }
+
+  static String _parseCampusBindIp(Object? value) {
+    if (value is! String) return '';
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return '';
+    final addr = InternetAddress.tryParse(trimmed);
+    if (addr == null ||
+        addr.type != InternetAddressType.IPv4 ||
+        addr.isLoopback ||
+        addr.isLinkLocal ||
+        addr.address == '0.0.0.0') {
+      return '';
+    }
+    return addr.address;
   }
 
   static FontSizePreference _parseFontSizePreference(Object? value) {
@@ -478,6 +509,8 @@ class AppSettingsController extends ChangeNotifier {
   bool get startMinimizedToTray => _settings.startMinimizedToTray;
   String get campusWifiSsid => _settings.campusWifiSsid;
   bool get campusAutoConnect => autoStart && _settings.campusAutoConnect;
+  bool get campusAutoReconnect => _settings.campusAutoReconnect;
+  String get campusBindIp => _settings.campusBindIp;
   Brightness get platformBrightness => _platformBrightness;
 
   Map<String, bool> get notifySources => _settings.notifySources;
@@ -680,6 +713,19 @@ class AppSettingsController extends ChangeNotifier {
   void setCampusAutoConnect(bool value) {
     if (!autoStart || campusAutoConnect == value) return;
     _settings = _settings.copyWith(campusAutoConnect: value);
+    _commit();
+  }
+
+  void setCampusAutoReconnect(bool value) {
+    if (campusAutoReconnect == value) return;
+    _settings = _settings.copyWith(campusAutoReconnect: value);
+    _commit();
+  }
+
+  void setCampusBindIp(String ip) {
+    final normalized = AppSettings._parseCampusBindIp(ip);
+    if (campusBindIp == normalized) return;
+    _settings = _settings.copyWith(campusBindIp: normalized);
     _commit();
   }
 

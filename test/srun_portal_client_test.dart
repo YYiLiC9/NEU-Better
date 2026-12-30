@@ -17,16 +17,18 @@ void main() {
     final online = SrunPortalClient.parseStatus('''
       neuBetterStatus({"error":"ok","online_ip":"192.0.2.7","add_time":90,
         "user_name":"20260001","domain":"neu",
-        "user_balance":"-1.50","sum_bytes":"5368709120"});
+        "user_balance":"-1.50","sum_bytes":"5368709120","sum_seconds":"9000"});
     ''');
     expect(online.online, isTrue);
     expect(online.balance, -1.5);
     expect(online.sumBytes, 5368709120);
+    expect(online.sumSeconds, 9000);
     expect(online.clientIp, ip);
     expect(online.username, user);
     expect(online.connectionKey, isNotNull);
     expect(
-      SrunPortalClient.parseStatus('{"error":"ok","sum_bytes":-1}').sumBytes,
+      SrunPortalClient.parseStatus('{"error":"ok","sum_bytes":-1,"sum_seconds":-5}')
+          .sumSeconds,
       isNull,
     );
     final offline = SrunPortalClient.parseStatus(
@@ -182,12 +184,14 @@ void main() {
     expect(url.queryParameters, {'ac_id': '1', 'ticket': ticket});
   });
 
-  for (final (response, failure) in [
-    ('{"code":1,"message":"票据无效"}', '票据无效'),
-    ('{"code":7}', 'code=7'),
+  for (final (response, failure, expectedCode) in [
+    ('{"code":1,"message":"票据无效"}', '票据无效', null),
+    ('{"code":1,"ecode":"E2616","error_msg":"已欠费"}', '已欠费', 'E2616'),
+    ('{"code":7}', 'code=7', null),
     (
       '{"code":0,"Redirect":"https://pass.neu.edu.cn/tpass/login"}',
       '重新进行统一身份认证',
+      null,
     ),
   ]) {
     test('reports rejected SSO redemption $response', () async {
@@ -196,11 +200,9 @@ void main() {
       await expectLater(
         client.loginWithTicket(ticket),
         throwsA(
-          isA<SrunRejected>().having(
-            (error) => error.message,
-            'message',
-            contains(failure),
-          ),
+          isA<SrunRejected>()
+              .having((error) => error.message, 'message', contains(failure))
+              .having((error) => error.errorCode, 'errorCode', expectedCode),
         ),
       );
     });

@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $job = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'task.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$installDir = Split-Path -LiteralPath $job.exe
+$installDir = (Get-Item -LiteralPath (Split-Path -LiteralPath $job.exe)).FullName
 $resultFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'result.json'
 $stage = Join-Path $PSScriptRoot 'stage'
 $backup = Join-Path $PSScriptRoot 'backup'
@@ -127,6 +127,7 @@ function Install-ApplicationBundle($files) {
     }
     $assetsRoot = Join-Path $installDir 'data\flutter_assets'
     if (Test-Path -LiteralPath $assetsRoot -PathType Container) {
+        $assetsRoot = (Get-Item -LiteralPath $assetsRoot).FullName
         foreach ($existing in (Get-ChildItem -LiteralPath $assetsRoot -Recurse -File -Force)) {
             try {
                 if (($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
