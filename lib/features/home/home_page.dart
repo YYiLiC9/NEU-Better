@@ -66,6 +66,8 @@ import '../grades/grades_feed.dart';
 import '../grades/grades_page.dart';
 import '../shuttle_bus/shuttle_bus_cache.dart';
 import '../shuttle_bus/shuttle_bus_page.dart';
+import '../../core/network/ipgw_dashboard_client.dart';
+import '../plugins/campus_network_dashboard_cache.dart';
 import '../plugins/plugin_runtime_page.dart';
 import '../settings/settings_page.dart';
 import '../timetable/campus_schedule_resolver.dart';
@@ -2172,6 +2174,10 @@ class _HomePageState extends ConsumerState<HomePage>
       CampusCardBillCache.instance.clearForAccount(widget.session.studentId),
     );
     EcardBillClient.clearSessionCache(widget.session.studentId);
+    IpgwDashboardClient.clearSessionCache(widget.session.studentId);
+    unawaited(
+      CampusNetworkDashboardCache.instance.clear(widget.session.studentId),
+    );
     unawaited(GradesCache.instance.clear(widget.session.studentId));
     ShuttleBusClient.clearSessionCache(widget.session.studentId);
     unawaited(ShuttleBusCache.instance.clear(widget.session.studentId));

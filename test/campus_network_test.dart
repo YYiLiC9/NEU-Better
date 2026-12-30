@@ -14,9 +14,11 @@ import 'package:neu_better_pro/core/platform/windows_wifi.dart';
 import 'package:neu_better_pro/core/plugins/campus_network_plugin.dart';
 import 'package:neu_better_pro/core/plugins/plugin_service.dart';
 import 'package:neu_better_pro/core/settings/app_settings.dart';
+import 'package:neu_better_pro/features/auth/auth_controller.dart';
 import 'package:neu_better_pro/features/home/home_card_layout.dart';
 import 'package:neu_better_pro/features/home/widgets/campus_network_card.dart';
 import 'package:neu_better_pro/features/plugins/campus_network_controller.dart';
+import 'package:neu_better_pro/features/plugins/campus_network_format.dart';
 import 'package:neu_better_pro/features/plugins/campus_network_page.dart';
 import 'package:neu_better_pro/features/plugins/campus_network_provider.dart';
 import 'package:neu_better_pro/features/plugins/campus_network_startup.dart';
@@ -133,6 +135,11 @@ class _Gateway extends SrunPortalClient {
   }
 }
 
+class _SignedOutAuth extends AuthController {
+  @override
+  AuthState build() => const AuthUnauthenticated();
+}
+
 class _TestNetwork {
   _TestNetwork({
     SavedCredentials? saved = _credentials,
@@ -177,6 +184,7 @@ class _TestNetwork {
 
   Widget scope(Widget widget) => ProviderScope(
     overrides: [
+      authControllerProvider.overrideWith(_SignedOutAuth.new),
       appSettingsProvider.overrideWith((_) => settings),
       campusNetworkControllerProvider.overrideWith((_) => controller),
     ],
@@ -362,7 +370,8 @@ void main() {
     expect(find.text('网关已用'), findsOneWidget);
     expect(find.text('在浏览器查看明细'), findsOneWidget);
     expect(find.text('¥12.50'), findsOneWidget);
-    expect(find.text('1.00 MiB'), findsOneWidget);
+    expect(find.text('1.05 MB'), findsOneWidget);
+    expect(find.text('已用时长'), findsOneWidget);
     expect(find.text('登录网关'), findsNothing);
     final logout = find.widgetWithText(FilledButton, '登出网关');
     expect(tester.widget<FilledButton>(logout).onPressed, isNotNull);
@@ -526,7 +535,7 @@ void main() {
         expect(find.text('网费余额'), findsOneWidget);
         expect(find.text('网关已用'), findsOneWidget);
         expect(find.text('¥12.50'), findsOneWidget);
-        expect(find.text('1.00 MiB'), findsOneWidget);
+        expect(find.text('1.05 MB'), findsOneWidget);
         expect(find.textContaining('本次'), findsNothing);
         expect(tester.takeException(), isNull);
       }
@@ -805,7 +814,9 @@ void main() {
           network.scope(const MaterialApp(home: CampusNetworkPage())),
         );
         await tester.pumpAndSettle();
-        final tile = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+        final tile = tester.widget<SwitchListTile>(
+          find.widgetWithText(SwitchListTile, '开机自动连接校园网'),
+        );
         expect(tile.onChanged != null, autoStart);
         tile.onChanged?.call(true);
         expect(network.settings.campusAutoConnect, autoStart);
@@ -888,5 +899,115 @@ void main() {
     await tester.pump(const Duration(seconds: 16));
     expect(network.gateway.reads, 1);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('decimal traffic and duration formatting match NEU billing', () {
+    expect(formatCampusTraffic(1000000000), '1.00 GB');
+    expect(formatCampusTraffic(1048576), '1.05 MB');
+    expect(formatCampusTraffic(950), '950 B');
+    expect(formatCampusTraffic(null), '—');
+    expect(formatCampusDuration(45), '45秒');
+    expect(formatCampusDuration(1800), '30分');
+    expect(formatCampusDuration(9000), '2小时30分');
+    expect(formatCampusDuration(90000), '1天1小时');
+    expect(formatCampusDuration(null), '—');
+  });
+
+  testWidgets('warns and asks confirmation before logging out a different account', (
+    tester,
+  ) async {
+    final network = _TestNetwork();
+    network.wifi.current = 'NEU';
+    network.gateway.next = const SrunStatus(
+      online: true,
+      clientIp: '192.0.2.9',
+      username: 'other_student@neu',
+      connectionKey: 'other-session',
+      balance: 8.0,
+      sumBytes: 500000000,
+    );
+    await tester.pumpWidget(
+      network.scope(const MaterialApp(home: CampusNetworkPage())),
+    );
+    await tester.pumpAndSettle();
+    expect(network.controller.isDifferentAccountOnline, isTrue);
+    expect(find.textContaining('other_student@neu'), findsOneWidget);
+
+    await tester.tap(find.text('登出网关'));
+    await tester.pumpAndSettle();
+    expect(find.text('确认登出其他账号？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(network.gateway.logouts, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('desktop auto-reconnect backs off and pauses on overdue or manual logout', () async {
+    final wifi = _Wifi()..current = 'NEU';
+    final gateway = _Gateway()..next = _online;
+    var loginsAttempted = 0;
+    final ctrl = CampusNetworkController(
+      readCredentials: () async => _credentials,
+      requestGatewayTicket: ({required username, required password}) async =>
+          _ticket,
+      account: _credentials.username,
+      supported: true,
+      desktop: true,
+      wifi: wifi,
+      gateway: gateway,
+      reconnectBackoff: const [
+        Duration(milliseconds: 20),
+        Duration(milliseconds: 20),
+      ],
+      initialAutoReconnect: true,
+    );
+    addTearDown(ctrl.dispose);
+    ctrl.attach();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(ctrl.gatewayOnline, isTrue);
+
+    // Drop offline and trigger E2616 overdue circuit-breaker.
+    gateway.next = _offline;
+    gateway.onLogin = () async {
+      loginsAttempted++;
+      throw const SrunRejected('校园网账号已欠费。（E2616）', errorCode: 'E2616');
+    };
+    await ctrl.refresh();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      loginsAttempted,
+      1,
+      reason:
+          'online=${ctrl.gatewayOnline} err=${ctrl.error} paused=${ctrl.autoReconnectPausedReason} phase=${ctrl.phase} attempts=${ctrl.reconnectAttempts}',
+    );
+    expect(ctrl.autoReconnectPausedReason, contains('E2616'));
+
+    // Resume and verify manual logout also pauses auto-reconnect.
+    gateway.onLogin = null;
+    gateway.next = _online;
+    ctrl.resumeAutoReconnect();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(ctrl.autoReconnectPausedReason, isNull);
+    await ctrl.logoutGateway();
+    expect(ctrl.autoReconnectPausedReason, contains('手动登出'));
+  });
+
+  test('AppSettings persists campusAutoReconnect and validates campusBindIp', () {
+    const defaults = AppSettings();
+    expect(defaults.campusAutoReconnect, isFalse);
+    expect(defaults.campusBindIp, '');
+
+    final saved = defaults.copyWith(
+      campusAutoReconnect: true,
+      campusBindIp: '10.10.1.5',
+    );
+    final restored = AppSettings.fromJson(saved.toJson());
+    expect(restored.campusAutoReconnect, isTrue);
+    expect(restored.campusBindIp, '10.10.1.5');
+
+    final invalid = AppSettings.fromJson(const {
+      'campusBindIp': '127.0.0.1',
+    });
+    expect(invalid.campusBindIp, '');
   });
 }
