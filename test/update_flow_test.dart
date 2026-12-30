@@ -241,4 +241,62 @@ void main() {
     expect(find.text('需要卸载旧版本后安装'), findsNothing);
     expect(startCalls, 1);
   });
+
+  testWidgets('发现新版本弹窗渲染 Markdown 更新说明且小屏超长说明不溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final longNotes = StringBuffer(
+      '## 新增功能\n\n- 支持 **Markdown** 渲染与 `mirrors.json` 镜像。\n\n### 详情\n',
+    );
+    for (var i = 1; i <= 100; i++) {
+      longNotes.writeln('- 第 $i 条更新说明 [详情](https://example.com/$i)');
+    }
+    final manifest = UpdateManifest(
+      '0.5.3',
+      10,
+      longNotes.toString(),
+      const {},
+      tag: 'v0.5.3',
+    );
+
+    final context = await pumpHost(tester);
+    final future = debugShowAvailableForTesting(context, manifest);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('发现新版本 v0.5.3'), findsOneWidget);
+    expect(find.textContaining('## 新增功能', findRichText: true), findsNothing);
+    expect(find.text('新增功能'), findsOneWidget);
+    expect(find.textContaining('**', findRichText: true), findsNothing);
+    expect(find.widgetWithText(FilledButton, '立即更新'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '后台下载'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '稍后'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('立即更新')).dy <= 640, isTrue);
+
+    await tester.tap(find.text('稍后'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await future;
+    expect(tester.takeException(), isNull);
+    expect(find.text('发现新版本 v0.5.3'), findsNothing);
+  });
+
+  testWidgets('发现新版本空更新说明显示兜底提示', (tester) async {
+    final context = await pumpHost(tester);
+    final future = debugShowAvailableForTesting(
+      context,
+      const UpdateManifest('0.5.3', 10, '', {}),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('暂无更新说明'), findsOneWidget);
+    await tester.tap(find.text('稍后'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await future;
+  });
 }
