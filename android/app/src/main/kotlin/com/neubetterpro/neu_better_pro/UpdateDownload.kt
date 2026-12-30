@@ -190,11 +190,28 @@ internal object AndroidUpdate {
         archiveBuild > currentBuild
     }.getOrDefault(false)
 
+    private fun sweepOrphanArchives(context: Context, keepNames: Set<String>) {
+        val dir = File(context.cacheDir, "neu_better_updates")
+        runCatching {
+            dir.listFiles()?.forEach { file ->
+                if ((file.extension == "apk" || file.extension == "part") &&
+                    file.name !in keepNames
+                ) {
+                    runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
     fun status(context: Context): Map<String, Any?> {
-        val job = task(context) ?: return emptyMap()
+        val job = task(context)
+        if (job == null) {
+            sweepOrphanArchives(context, emptySet())
+            return emptyMap()
+        }
         val store = store(context)
         val contextState = store.getString("state", null)
-        var state = when {
+        val state = when {
             contextState == "ready" && job.apk(context).length() == job.size -> "ready"
             contextState == "downloading" && active.get() -> "downloading"
             else -> "failed"
@@ -202,10 +219,13 @@ internal object AndroidUpdate {
         if (state == "ready" && !isUpgradeArchive(context, job)) {
             // 已下载包不高于当前已装版本（如覆盖安装后残留的旧任务）：清掉任务与缓存包，避免重复提示且卡住后续检查更新。
             store.edit().remove("task").remove("state").putBoolean("auto", false).commit()
-            runCatching { job.apk(context).delete() }
-            runCatching { job.partial(context).delete() }
+            sweepOrphanArchives(context, emptySet())
             return emptyMap()
         }
+        sweepOrphanArchives(
+            context,
+            setOf(job.apk(context).name, job.partial(context).name),
+        )
         return mapOf(
             "state" to state, "version" to job.version, "size" to job.size,
             "received" to if (state == "ready") job.size else job.partial(context).length(),

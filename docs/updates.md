@@ -5,7 +5,7 @@
 - **检查更新**：通过 GitHub Releases API 获取最新正式版（忽略 draft / prerelease），Tag 严格使用 `vX.Y.Z`。
 - **国内镜像池**：镜像前缀来自仓库根目录 `mirrors.json` 的 `apiProxies` / `downloadProxies` / `rawProxies` 三组列表（仅允许 HTTPS，每组最多 12 条）。客户端由 `GitHubMirrorRegistry` 从 `master` 分支竞速拉取并本地缓存为 `update_mirrors.json`，默认 6 小时刷新一次；远端不可用时回退内置默认镜像，最后兜底 GitHub 直连。
 - **多镜像竞速与下载**：检查更新时并发请求各 API 镜像，最先返回合法结果者胜出；下载前对 `downloadProxies` 加速池与 GitHub 直连候选源拉取前 1MB 做吞吐测速排序（剔除返回 HTML 或大小不符的假源），随后按测速优选顺序下载；Android 下载过程中速度持续低于 200 KB/s（8 秒滑窗，前 8 秒为启动宽限期）或 20 秒无数据超时，会自动切换下一源断点续传。
-- **Android 安装包缓存位置**：下载的安装包保存在应用私有缓存目录 `/data/data/com.neubetterpro.neu_better_pro/cache/neu_better_updates/`（`cacheDir/neu_better_updates`），不会写入公共 `Download` 目录，文件管理器一般看不到；调用系统安装器时通过 `FileProvider` 直接把该私有缓存文件交给安装器。清理应用缓存或系统存储清理会删除该目录中的安装包，但不会删除应用私有 `data/` 数据。
+- **Android 安装包缓存位置**：下载的安装包保存在应用私有缓存目录 `/data/data/com.neubetterpro.neu_better_pro/cache/neu_better_updates/`（`cacheDir/neu_better_updates`），不会写入公共 `Download` 目录，文件管理器一般看不到；调用系统安装器时通过 `FileProvider` 直接把该私有缓存文件交给安装器。更新成功并重新打开新版应用后，会在刷新下载状态时自动删除已安装的安装包与孤儿 `.apk` / `.part` 残留文件（不清除当前仍在使用或尚未安装的任务文件）；清理应用缓存也会删除该目录内容，但不会删除应用私有 `data/` 数据。
 - **完整性校验**：下载支持断点续传，安装包**必须**按 `size` 与 GitHub 返回的 `SHA-256` 摘要（`digest` 字段，缺失时拉取同 Release 的 `.sha256` 附件补齐）校验，无有效哈希一律拒绝下载与安装；Android 安装前还会原生校验包名、版本号递增与签名证书一致；Windows 只识别 `https://github.com/.../releases/download/...` 官方域名下的 `NEU-Better*` 包，严格区分安装版（`.exe`）与便携版（`.zip`）不交叉混装，并通过「准备-接管」握手退出、覆盖安装/替换失败自动回滚并重启原版本、重启后弹窗展示失败或取消结果。
 - **Windows 安装版标记**：Inno 安装器安装/升级时写入 `.neu-setup-install` 标记（卸载时清除），客户端据此与遗留卸载程序（`unins*.exe` + `unins*.dat`）判断安装方式；安装器在 `/NEUUPDATE` 更新模式下隐藏目录/组件/任务选择页并校验 `/DIR` 指向已有安装目录。
 - **插件目录**：与更新共用 `rawProxies` 镜像池，固定读取 `master` 分支 `plugins/index.json`；失败依次回退本地缓存 `plugins_catalog.json` 与随包清单 `assets/plugins/index.json`。
