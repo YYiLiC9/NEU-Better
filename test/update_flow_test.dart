@@ -11,7 +11,14 @@ void main() {
   const updaterChannel = MethodChannel('neu_better/updater');
   const notificationsChannel = MethodChannel('neu_better/notifications');
 
-  late PlatformException installFailure;
+  PlatformException? installFailure;
+  late bool installOk;
+  late bool canInstall;
+  late bool autoFlag;
+  late String installStatus;
+  late String downloadState;
+  late List<Map<Object?, Object?>?> installArgs;
+  late List<MethodCall> startDownloadCalls;
   late List<MethodCall> notificationCalls;
 
   void resetManager() {
@@ -30,9 +37,18 @@ void main() {
 
   setUp(() {
     resetManager();
+    debugResetPendingInstallForTesting();
     UpdateManager.debugIsAndroid = true;
     UpdateManager.debugAndroidSourcesOverride = (asset) async => [asset.url];
     notificationCalls = [];
+    installFailure = null;
+    installOk = false;
+    canInstall = true;
+    autoFlag = false;
+    installStatus = 'need_permission';
+    downloadState = 'ready';
+    installArgs = [];
+    startDownloadCalls = [];
     final manager = UpdateManager.instance;
     manager.info = const UpdateManifest('99.0.0', 99, '', {
       UpdateTarget.android: UpdateAsset(
@@ -55,17 +71,35 @@ void main() {
     messenger.setMockMethodCallHandler(updaterChannel, (call) async {
       switch (call.method) {
         case 'installUpdate':
-          throw installFailure;
+          installArgs.add(
+            (call.arguments as Map?)?.cast<Object?, Object?>(),
+          );
+          if (installOk) return 'ok';
+          final failure = installFailure;
+          if (failure != null) throw failure;
+          return installStatus;
         case 'updateDownloadStatus':
           return <String, dynamic>{
-            'state': 'ready',
+            'state': downloadState,
             'version': '99.0.0',
             'size': 1024,
-            'received': 1024,
+            'received': downloadState == 'ready' ? 1024 : 128,
             'error': null,
             'errorCode': null,
-            'auto': false,
+            'auto': autoFlag,
           };
+        case 'setAutomaticInstall':
+          final args = (call.arguments as Map?)?.cast<Object?, Object?>();
+          autoFlag = args?['automatic'] == true;
+          return null;
+        case 'canInstallPackages':
+          return canInstall;
+        case 'openInstallPermission':
+          return true;
+        case 'startUpdateDownload':
+          startDownloadCalls.add(call);
+          downloadState = 'ready';
+          return null;
       }
       return null;
     });
@@ -76,6 +110,7 @@ void main() {
   });
 
   tearDown(() {
+    debugResetPendingInstallForTesting();
     UpdateManager.debugIsAndroid = null;
     UpdateManager.debugAndroidSourcesOverride = null;
     resetManager();
@@ -320,5 +355,181 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await future;
+  });
+
+  testWidgets('后台下载以 automatic=false 启动且不自动调起安装器', (tester) async {
+    UpdateManager.instance.readyVersion = null;
+    downloadState = 'downloading';
+    final context = await pumpHost(tester);
+
+    final future = debugShowAvailableForTesting(
+      context,
+      UpdateManager.instance.info!,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.widgetWithText(TextButton, '后台下载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await future;
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(startDownloadCalls, hasLength(1));
+    final args =
+        (startDownloadCalls.single.arguments as Map).cast<Object?, Object?>();
+    expect(args['automatic'], isFalse);
+    expect(autoFlag, isFalse);
+    expect(installArgs, isEmpty);
+  });
+
+  testWidgets('need_permission 点「稍后」清除 auto 且回前台不再自动安装', (tester) async {
+    autoFlag = true;
+    final context = await pumpHost(tester);
+
+    final future = installUpdate(context, automatic: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('需要允许安装应用'), findsOneWidget);
+    expect(autoFlag, isFalse);
+
+    await tester.tap(find.text('稍后'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await future;
+
+    expect(installArgs, hasLength(1));
+    expect(find.text('需要允许安装应用'), findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(installArgs, hasLength(1));
+  });
+
+  testWidgets('need_permission 点「去授权」后已授权返回前台自动续装一次', (tester) async {
+    canInstall = false;
+    final context = await pumpHost(tester);
+
+    final future = installUpdate(context);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('去授权'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await future;
+
+    expect(installArgs, hasLength(1));
+    expect(find.text('需要允许安装应用'), findsNothing);
+
+    canInstall = true;
+    installOk = true;
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(installArgs, hasLength(2));
+    expect(installArgs.last?['automatic'], isFalse);
+    expect(find.text('需要允许安装应用'), findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(installArgs, hasLength(2));
+  });
+
+  testWidgets('need_permission 去授权返回后仍未授权只提示一次且不循环', (tester) async {
+    canInstall = false;
+    final context = await pumpHost(tester);
+
+    final future = installUpdate(context);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('去授权'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await future;
+
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.paused,
+    );
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(installArgs, hasLength(1));
+    expect(
+      find.textContaining('尚未授予安装应用权限'),
+      findsOneWidget,
+    );
+
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(installArgs, hasLength(1));
+  });
+
+  testWidgets('not_foreground 返回后仅在切出再切回前台时重试一次', (tester) async {
+    var calls = 0;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(updaterChannel, (call) async {
+      if (call.method == 'installUpdate') {
+        calls++;
+        return calls == 1 ? 'not_foreground' : 'ok';
+      }
+      if (call.method == 'updateDownloadStatus') {
+        return <String, dynamic>{
+          'state': 'ready',
+          'version': '99.0.0',
+          'size': 1024,
+          'received': 1024,
+          'error': null,
+          'errorCode': null,
+          'auto': false,
+        };
+      }
+      return null;
+    });
+    final context = await pumpHost(tester);
+
+    await installUpdate(context);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(calls, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.inactive,
+    );
+    tester.binding.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(calls, 2);
   });
 }

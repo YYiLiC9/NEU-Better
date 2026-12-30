@@ -656,6 +656,7 @@ class _FilterToolbar extends StatelessWidget {
 
     final searchField = Container(
       height: 36,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
@@ -666,7 +667,14 @@ class _FilterToolbar extends StatelessWidget {
         style: TextStyle(fontSize: 13, color: AppColors.ink),
         decoration: InputDecoration(
           isDense: true,
+          filled: false,
+          fillColor: Colors.transparent,
           border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
+          errorBorder: InputBorder.none,
+          focusedErrorBorder: InputBorder.none,
           hintText: '搜索课程 / 教师 / 类别',
           hintStyle: TextStyle(fontSize: 12.5, color: AppColors.faint),
           prefixIcon: Icon(
@@ -675,6 +683,10 @@ class _FilterToolbar extends StatelessWidget {
             color: AppColors.faint,
           ),
           prefixIconConstraints: const BoxConstraints(minWidth: 34),
+          suffixIconConstraints: const BoxConstraints.tightFor(
+            width: 32,
+            height: 32,
+          ),
           suffixIcon: controller.text.isEmpty
               ? null
               : IconButton(
@@ -683,6 +695,10 @@ class _FilterToolbar extends StatelessWidget {
                     Icons.close_rounded,
                     size: 16,
                     color: AppColors.faint,
+                  ),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
                   ),
                   padding: EdgeInsets.zero,
                   onPressed: () {
