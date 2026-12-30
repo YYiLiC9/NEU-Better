@@ -161,19 +161,18 @@ void main() {
       contains('.exe'),
     );
 
-    final zipOnly = UpdateManifest.fromRelease(
-      releaseJson(includeExe: false),
-    )!;
+    final zipOnly = UpdateManifest.fromRelease(releaseJson(includeExe: false))!;
     expect(UpdateService.assetFor(zipOnly, UpdateTarget.windowsSetup), isNull);
     expect(
       UpdateService.assetFor(zipOnly, UpdateTarget.windowsPortable)?.name,
       contains('.zip'),
     );
 
-    final exeOnly = UpdateManifest.fromRelease(
-      releaseJson(includeZip: false),
-    )!;
-    expect(UpdateService.assetFor(exeOnly, UpdateTarget.windowsPortable), isNull);
+    final exeOnly = UpdateManifest.fromRelease(releaseJson(includeZip: false))!;
+    expect(
+      UpdateService.assetFor(exeOnly, UpdateTarget.windowsPortable),
+      isNull,
+    );
     expect(UpdateService.assetFor(zipOnly, UpdateTarget.android), isNotNull);
   });
 

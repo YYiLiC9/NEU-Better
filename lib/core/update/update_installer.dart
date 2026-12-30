@@ -35,18 +35,14 @@ abstract final class UpdateInstaller {
   static bool isSetupInstalledIn(String directory) {
     if (!Platform.isWindows) return false;
     try {
-      final dirPath =
-          directory.endsWith('/') || directory.endsWith('\\')
-              ? directory
-              : '$directory/';
+      final dirPath = directory.endsWith('/') || directory.endsWith('\\')
+          ? directory
+          : '$directory/';
       if (File('$dirPath.neu-setup-install').existsSync()) {
         return true;
       }
       for (final file in Directory(directory).listSync().whereType<File>()) {
-        final name = file.path
-            .split(Platform.pathSeparator)
-            .last
-            .toLowerCase();
+        final name = file.path.split(Platform.pathSeparator).last.toLowerCase();
         final match = RegExp(r'^unins(\d{3})\.exe$').firstMatch(name);
         if (match != null &&
             File('${dirPath}unins${match.group(1)}.dat').existsSync()) {
@@ -238,9 +234,7 @@ abstract final class UpdateInstaller {
       return '上次 Windows 更新已取消，已恢复并重新打开原版本。';
     }
     final detail = (message == null || message.isEmpty) ? '未知原因' : message;
-    final cleaned = detail
-        .replaceFirst('Windows update failed: ', '')
-        .trim();
+    final cleaned = detail.replaceFirst('Windows update failed: ', '').trim();
     return '上次 Windows 更新未能完成：\n$cleaned';
   }
 }

@@ -45,8 +45,7 @@ final class UpdateAsset {
     return null;
   }
 
-  bool get hasValidSha256 =>
-      RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256);
+  bool get hasValidSha256 => RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256);
 
   Future<bool> verifies(File file) async {
     if (!hasValidSha256) return false;
@@ -215,7 +214,8 @@ final class UpdateManifest {
     final setup = pick((n) => n.startsWith('neu-better') && n.endsWith('.exe'));
     if (setup != null) assets[UpdateTarget.windowsSetup] = setup;
     final portable = pick(
-      (n) => n.startsWith('neu-better') && n.endsWith('.zip') && n.contains('win'),
+      (n) =>
+          n.startsWith('neu-better') && n.endsWith('.zip') && n.contains('win'),
     );
     if (portable != null) assets[UpdateTarget.windowsPortable] = portable;
 
