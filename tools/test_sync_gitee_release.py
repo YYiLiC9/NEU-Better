@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import io
 import json
+import mimetypes
 import os
 import tempfile
 import unittest
@@ -122,12 +123,33 @@ class GiteeClientTests(unittest.TestCase):
             path = os.path.join(tmp, "app.apk")
             with open(path, "wb") as handle:
                 handle.write(payload)
-            with mock.patch.object(self.client, "_request", return_value={"id": 7}) as req:
-                self.client.upload_attach_file("yyiln", "NEU-Better", 42, path)
-            self.assertEqual(req.call_args.args[:2], ("POST", "repos/yyiln/NEU-Better/releases/42/attach_files"))
-            self.assertIn(b'name="file"; filename="app.apk"', req.call_args.kwargs["data"])
-            self.assertIn(payload, req.call_args.kwargs["data"])
-            self.assertEqual(req.call_args.kwargs["timeout"], 600)
+            import subprocess as real_subprocess
+            completed = real_subprocess.CompletedProcess(["curl"], 0, stdout='{"id": 7}\n201', stderr="")
+            with mock.patch.object(sync.shutil, "which", return_value="/usr/bin/curl"):
+                with mock.patch.object(sync.subprocess, "run", return_value=completed) as run_mock:
+                    result = self.client.upload_attach_file("yyiln", "NEU-Better", 42, path)
+            self.assertEqual(result, {"id": 7})
+            cmd = run_mock.call_args.args[0]
+            self.assertIn("--http1.1", cmd)
+            self.assertIn("access_token=" + urllib.parse.quote_plus(self.token), cmd[-1])
+            mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+            self.assertIn("file=@{};type={}".format(path, mime), cmd)
+
+            failed = real_subprocess.CompletedProcess(
+                ["curl"], 0, stdout='{"message":"bad access_token=' + self.token + '"}\n400', stderr=""
+            )
+            with mock.patch.object(sync.shutil, "which", return_value="/usr/bin/curl"):
+                with mock.patch.object(sync.subprocess, "run", return_value=failed):
+                    with self.assertRaises(sync.GiteeApiError) as ctx:
+                        self.client.upload_attach_file("yyiln", "NEU-Better", 42, path)
+            self.assertEqual(ctx.exception.status, 400)
+            self.assertNotIn(self.token, str(ctx.exception))
+
+            with mock.patch.object(sync.shutil, "which", return_value=None):
+                with mock.patch.object(self.client, "_request", return_value={"id": 8}) as req:
+                    self.assertEqual(self.client.upload_attach_file("yyiln", "NEU-Better", 42, path), {"id": 8})
+            self.assertEqual(req.call_args.kwargs["params"], {"access_token": self.token})
+            self.assertEqual(req.call_args.kwargs["timeout"], 300)
 
     def test_network_error_message_includes_redacted_reason(self):
         with mock.patch.object(
@@ -185,6 +207,21 @@ class SyncFlowTests(unittest.TestCase):
         self.assertEqual(events[1], ("delete", 3))
         self.assertEqual(events[2], ("upload", os.path.basename(self.apk)))
         self.assertEqual(len(events), 3)
+
+    def test_failed_upload_recovers_existing_attachment_of_matching_size(self):
+        size = os.path.getsize(self.apk)
+        self.client.get_release_by_tag.return_value = {"id": 55}
+        self.client.list_attach_files.side_effect = [
+            [],
+            [{"id": 9, "name": os.path.basename(self.apk), "size": size}],
+        ]
+        self.client.upload_attach_file.side_effect = sync.GiteeApiError(None, "timeout", "Gitee upload timeout")
+
+        sync.sync_release_to_gitee(
+            self.client, "yyiln", "NEU-Better", "v0.5.4", [self.apk], "master", log=lambda *_: None
+        )
+        self.assertEqual(self.client.upload_attach_file.call_count, 1)
+        self.client.delete_attach_file.assert_not_called()
 
     def test_invalid_repo_or_empty_file_rejected(self):
         with self.assertRaises(ValueError):
