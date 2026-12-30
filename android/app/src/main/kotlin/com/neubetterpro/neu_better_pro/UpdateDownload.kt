@@ -200,8 +200,10 @@ internal object AndroidUpdate {
             else -> "failed"
         }
         if (state == "ready" && !isUpgradeArchive(context, job)) {
-            // 已下载包不高于当前已装版本（如覆盖安装后残留的旧任务）：清掉任务，避免重复提示且卡住后续检查更新。
+            // 已下载包不高于当前已装版本（如覆盖安装后残留的旧任务）：清掉任务与缓存包，避免重复提示且卡住后续检查更新。
             store.edit().remove("task").remove("state").putBoolean("auto", false).commit()
+            runCatching { job.apk(context).delete() }
+            runCatching { job.partial(context).delete() }
             return emptyMap()
         }
         return mapOf(
