@@ -343,6 +343,7 @@ void main() {
     expect(find.text('未连接'), findsOneWidget);
     expect(find.text('联机网关后获取更多信息'), findsOneWidget);
     expect(find.text('网费余额'), findsNothing);
+    expect(find.text('查看网关明细'), findsNothing);
     expect(find.text('在浏览器查看明细'), findsNothing);
     final usageAnimation = find.descendant(
       of: find.byType(CampusNetworkPage),
@@ -369,10 +370,12 @@ void main() {
     expect(find.text('联机网关后获取更多信息'), findsNothing);
     expect(find.text('网费余额'), findsOneWidget);
     expect(find.text('网关已用'), findsOneWidget);
-    expect(find.text('在浏览器查看明细'), findsOneWidget);
+    expect(find.text('查看网关明细'), findsNothing);
+    expect(find.text('在浏览器查看明细'), findsNothing);
     expect(find.text('¥12.50'), findsOneWidget);
     expect(find.text('1.05 MB'), findsOneWidget);
-    expect(find.text('已用时长'), findsOneWidget);
+    expect(find.text('已用时长'), findsNothing);
+    expect(find.text('计费阶段'), findsOneWidget);
     expect(find.text('登录网关'), findsNothing);
     final logout = find.widgetWithText(FilledButton, '登出网关');
     expect(tester.widget<FilledButton>(logout).onPressed, isNotNull);

@@ -525,16 +525,23 @@ void main() {
       expect(find.text('在线设备'), findsOneWidget);
       expect(find.text('本机'), findsOneWidget);
       expect(find.textContaining('账户已欠费'), findsOneWidget);
+      expect(find.text('已用时长'), findsNothing);
+      expect(find.text('查看网关明细'), findsNothing);
+      expect(find.text('在浏览器查看明细'), findsNothing);
+      expect(find.text('接入位置'), findsNothing);
+      expect(find.textContaining('计费：'), findsNothing);
       if (desktop) {
-        expect(find.text('南湖校区图书馆'), findsOneWidget);
-        expect(find.text('浑南一舍'), findsOneWidget);
+        expect(find.text('计费阶段'), findsOneWidget);
+        expect(find.text('会话 ID'), findsOneWidget);
+        expect(find.text('1001'), findsOneWidget);
+        expect(find.text('1002'), findsOneWidget);
         expect(find.text('下线其他设备'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('运行期间断线自动重连'), 300);
         expect(find.text('运行期间断线自动重连'), findsOneWidget);
         expect(find.text('出口网卡'), findsOneWidget);
       } else {
-        expect(find.text('位置：南湖校区图书馆'), findsOneWidget);
-        expect(find.text('位置：浑南一舍'), findsOneWidget);
+        expect(find.text('ID：1001'), findsOneWidget);
+        expect(find.text('ID：1002'), findsOneWidget);
         expect(find.text('下线其他设备'), findsOneWidget);
         expect(find.text('运行期间断线自动重连'), findsNothing);
         expect(find.text('出口网卡'), findsNothing);

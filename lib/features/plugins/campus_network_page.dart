@@ -250,8 +250,8 @@ class _CampusNetworkPageState extends ConsumerState<CampusNetworkPage> {
         ),
         content: Text(
           isLocal
-              ? 'IP ${device.ip}（${device.location.isEmpty ? '当前位置' : device.location}）疑似为本机，下线后会立即断开当前网络连接。'
-              : '将请求校园网自助服务下线设备 ${device.ip}（${device.location.isEmpty ? '未知位置' : device.location}）。',
+              ? 'IP ${device.ip} 疑似为本机，下线后会立即断开当前网络连接。'
+              : '将请求校园网自助服务下线设备 ${device.ip}（ID：${device.id}）。',
           style: TextStyle(fontSize: 13.5, color: AppColors.muted, height: 1.5),
         ),
         actions: [
@@ -354,6 +354,23 @@ class _CampusNetworkPageState extends ConsumerState<CampusNetworkPage> {
     );
   }
 
+  String _resolveBillingStage(String? localIp) {
+    final devices = _home?.devices ?? const <IpgwOnlineDevice>[];
+    if (localIp != null && localIp.isNotEmpty) {
+      for (final device in devices) {
+        if (device.ip == localIp && device.location.trim().isNotEmpty) {
+          return device.location.trim();
+        }
+      }
+    }
+    for (final device in devices) {
+      if (device.location.trim().isNotEmpty) {
+        return device.location.trim();
+      }
+    }
+    return '—';
+  }
+
   void _showToast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)
@@ -388,9 +405,7 @@ class _CampusNetworkPageState extends ConsumerState<CampusNetworkPage> {
             child: _GatewayUsage(
               balance: formatCampusBalance(network.balance),
               traffic: formatCampusTraffic(network.sumBytes),
-              duration: formatCampusDuration(network.sumSeconds),
-              canOpenLogs: showSelfService,
-              onOpenLogs: _openLogsPage,
+              billingStage: _resolveBillingStage(network.gatewayAddress),
             ),
           )
         : null;
@@ -807,30 +822,20 @@ class _MetaItem extends StatelessWidget {
   }
 }
 
-/// 数据三列：网费余额 / 网关已用 / 已用时长。宽屏三列，窄屏自适应换行/堆叠。
+/// 数据三列：网费余额 / 网关已用 / 计费阶段。宽屏三列（计费阶段加宽），中屏 2+1，窄屏竖向堆叠。
 class _GatewayUsage extends StatelessWidget {
   const _GatewayUsage({
     required this.balance,
     required this.traffic,
-    required this.duration,
-    required this.canOpenLogs,
-    required this.onOpenLogs,
+    required this.billingStage,
   });
 
   final String balance;
   final String traffic;
-  final String duration;
-  final bool canOpenLogs;
-  final VoidCallback onOpenLogs;
+  final String billingStage;
 
   @override
   Widget build(BuildContext context) {
-    final metrics = <(String, String)>[
-      ('网费余额', balance),
-      ('网关已用', traffic),
-      ('已用时长', duration),
-    ];
-
     return _SurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -844,38 +849,83 @@ class _GatewayUsage extends StatelessWidget {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var i = 0; i < metrics.length; i++) ...[
-                      if (i > 0)
-                        Container(
-                          width: 1,
-                          height: 36,
-                          color: AppColors.line,
-                          margin: const EdgeInsets.symmetric(horizontal: 12),
-                        ),
-                      Expanded(
-                        child: _Metric(
-                          label: metrics[i].$1,
-                          value: metrics[i].$2,
-                        ),
+                    Expanded(
+                      flex: 2,
+                      child: _Metric(label: '网费余额', value: balance),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 36,
+                      color: AppColors.line,
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: _Metric(label: '网关已用', value: traffic),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 36,
+                      color: AppColors.line,
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: _Metric(
+                        label: '计费阶段',
+                        value: billingStage,
+                        compactValue: true,
                       ),
-                    ],
+                    ),
                   ],
                 );
               }
-              final columns = twoCol ? 2 : 1;
               const gap = 16.0;
-              final itemWidth = columns == 2
-                  ? (constraints.maxWidth - gap) / 2
-                  : constraints.maxWidth;
+              if (twoCol) {
+                final itemWidth = (constraints.maxWidth - gap) / 2;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: 16,
+                  children: [
+                    SizedBox(
+                      width: itemWidth,
+                      child: _Metric(label: '网费余额', value: balance),
+                    ),
+                    SizedBox(
+                      width: itemWidth,
+                      child: _Metric(label: '网关已用', value: traffic),
+                    ),
+                    SizedBox(
+                      width: constraints.maxWidth,
+                      child: _Metric(
+                        label: '计费阶段',
+                        value: billingStage,
+                        compactValue: true,
+                      ),
+                    ),
+                  ],
+                );
+              }
               return Wrap(
                 spacing: gap,
                 runSpacing: 16,
                 children: [
-                  for (final (label, value) in metrics)
-                    SizedBox(
-                      width: itemWidth,
-                      child: _Metric(label: label, value: value),
+                  SizedBox(
+                    width: constraints.maxWidth,
+                    child: _Metric(label: '网费余额', value: balance),
+                  ),
+                  SizedBox(
+                    width: constraints.maxWidth,
+                    child: _Metric(label: '网关已用', value: traffic),
+                  ),
+                  SizedBox(
+                    width: constraints.maxWidth,
+                    child: _Metric(
+                      label: '计费阶段',
+                      value: billingStage,
+                      compactValue: true,
                     ),
+                  ),
                 ],
               );
             },
@@ -885,25 +935,6 @@ class _GatewayUsage extends StatelessWidget {
             '流量为学校网关统计（仅校外 IPv4，十进制 1 GB = 1000 MB），以学校账单为准。',
             style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              if (canOpenLogs)
-                TextButton.icon(
-                  onPressed: onOpenLogs,
-                  icon: const Icon(Icons.receipt_long_rounded, size: 16),
-                  label: const Text('查看网关明细'),
-                ),
-              TextButton.icon(
-                onPressed: () =>
-                    ExternalUrl.open('https://ipgw.neu.edu.cn:8800/'),
-                icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                label: const Text('在浏览器查看明细'),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -911,10 +942,15 @@ class _GatewayUsage extends StatelessWidget {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({required this.label, required this.value});
+  const _Metric({
+    required this.label,
+    required this.value,
+    this.compactValue = false,
+  });
 
   final String label;
   final String value;
+  final bool compactValue;
 
   @override
   Widget build(BuildContext context) {
@@ -925,8 +961,11 @@ class _Metric extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           value,
+          maxLines: compactValue ? 2 : 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 20,
+            fontSize: compactValue ? 15.5 : 20,
+            height: compactValue ? 1.35 : null,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -1168,8 +1207,8 @@ class _OnlineDevicesCard extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                   child: Row(
                     children: [
-                      SizedBox(
-                        width: 170,
+                      Expanded(
+                        flex: 3,
                         child: Text(
                           'IP 地址',
                           style: TextStyle(
@@ -1179,16 +1218,7 @@ class _OnlineDevicesCard extends StatelessWidget {
                         ),
                       ),
                       Expanded(
-                        child: Text(
-                          '接入位置',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.faint,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 132,
+                        flex: 3,
                         child: Text(
                           '上线时间',
                           style: TextStyle(
@@ -1197,17 +1227,17 @@ class _OnlineDevicesCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      SizedBox(
-                        width: 84,
+                      Expanded(
+                        flex: 2,
                         child: Text(
-                          'ID',
+                          '会话 ID',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: AppColors.faint,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 64),
+                      const SizedBox(width: 72),
                     ],
                   ),
                 ),
@@ -1276,20 +1306,27 @@ class _OnlineDevicesCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            '上线：${_formatStarted(device.startedAt)}',
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.muted,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '位置：${device.location.isEmpty ? '—' : device.location}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+          Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            children: [
+              Text(
+                '上线：${_formatStarted(device.startedAt)}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                'ID：${device.id}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.faint,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1303,8 +1340,8 @@ class _OnlineDevicesCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       child: Row(
         children: [
-          SizedBox(
-            width: 170,
+          Expanded(
+            flex: 3,
             child: Wrap(
               spacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -1323,15 +1360,7 @@ class _OnlineDevicesCard extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              device.location.isEmpty ? '—' : device.location,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-            ),
-          ),
-          SizedBox(
-            width: 132,
+            flex: 3,
             child: Text(
               _formatStarted(device.startedAt),
               style: TextStyle(
@@ -1341,21 +1370,21 @@ class _OnlineDevicesCard extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(
-            width: 84,
+          Expanded(
+            flex: 2,
             child: Text(
               device.id,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 12.5,
                 color: AppColors.faint,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
           SizedBox(
-            width: 64,
+            width: 72,
             child: Align(
               alignment: Alignment.centerRight,
               child: TextButton(
