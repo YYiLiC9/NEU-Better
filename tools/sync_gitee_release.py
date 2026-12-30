@@ -6,7 +6,10 @@ import json
 import mimetypes
 import os
 import re
+import shutil
+import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -175,20 +178,73 @@ class GiteeClient:
         return self._request("DELETE", path)
 
     def upload_attach_file(self, owner, repo, release_id, file_path):
-        with open(file_path, "rb") as handle:
-            content = handle.read()
         filename = os.path.basename(file_path)
         content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        path = "repos/{}/{}/releases/{}/attach_files".format(_seg(owner), _seg(repo), _seg(release_id))
+
+        curl_bin = shutil.which("curl")
+        if curl_bin:
+            url = "{}/{}?{}".format(
+                self.api_base, path, urllib.parse.urlencode({"access_token": self.token})
+            )
+            cmd = [
+                curl_bin,
+                "--http1.1",
+                "--silent",
+                "--show-error",
+                "--connect-timeout", "15",
+                "--max-time", "300",
+                "--speed-limit", "10240",
+                "--speed-time", "45",
+                "--write-out", "\n%{http_code}",
+                "-X", "POST",
+                "-F", "file=@{};type={}".format(file_path, content_type),
+                url,
+            ]
+            completed = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=360,
+            )
+            raw_out = completed.stdout or ""
+            body_text, _, code_text = raw_out.rpartition("\n")
+            try:
+                status = int(code_text.strip())
+            except ValueError:
+                status = 0
+            clean_body = _redact(body_text, self.token).strip()
+            if completed.returncode != 0:
+                err = _redact((completed.stderr or "").strip()[-300:], self.token)
+                detail = "Gitee upload network error (curl exit {}): {}".format(
+                    completed.returncode, err or "unknown"
+                )
+                raise GiteeApiError(None, err, detail)
+            if status < 200 or status >= 300:
+                snippet = clean_body[:500]
+                detail = "Gitee HTTP error: " + snippet if snippet else "Gitee HTTP error"
+                raise GiteeApiError(status or None, clean_body, detail)
+            if not clean_body:
+                return {}
+            try:
+                return json.loads(clean_body)
+            except ValueError:
+                raise GiteeApiError(status, "invalid JSON response", "Gitee returned non-JSON body") from None
+
+        with open(file_path, "rb") as handle:
+            content = handle.read()
         body, header = _multipart_body(
             {"access_token": self.token}, "file", filename, content, content_type
         )
-        path = "repos/{}/{}/releases/{}/attach_files".format(_seg(owner), _seg(repo), _seg(release_id))
         return self._request(
             "POST",
             path,
+            params={"access_token": self.token},
             data=body,
             headers={"Content-Type": header},
-            timeout=600,
+            timeout=300,
         )
 
 
@@ -252,7 +308,37 @@ def sync_release_to_gitee(client, owner, repo, tag, files, target_commitish, log
             log("Deleting existing attachment {} (id={}).".format(filename, old.get("id")))
             client.delete_attach_file(owner, repo_name, release_id, old.get("id"))
         log("Uploading {}...".format(filename))
-        client.upload_attach_file(owner, repo_name, release_id, file_path)
+        expected_size = os.path.getsize(file_path)
+        token_text = client.token if isinstance(getattr(client, "token", None), str) else ""
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            try:
+                client.upload_attach_file(owner, repo_name, release_id, file_path)
+                break
+            except GiteeApiError as exc:
+                attachments_after = client.list_attach_files(owner, repo_name, release_id)
+                recovered = None
+                for item in attachments_after:
+                    if item.get("name") != filename:
+                        continue
+                    remote_size = item.get("size")
+                    if remote_size is None or int(remote_size) == expected_size:
+                        recovered = item
+                        break
+                if recovered is not None:
+                    log("Recovered completed upload for {} (id={}).".format(filename, recovered.get("id")))
+                    break
+                if attempt >= max_attempts:
+                    raise
+                log(
+                    "Upload attempt {}/{} failed for {}: {}; retrying...".format(
+                        attempt, max_attempts, filename, _redact(exc, token_text)
+                    )
+                )
+                for item in attachments_after:
+                    if item.get("name") == filename:
+                        client.delete_attach_file(owner, repo_name, release_id, item.get("id"))
+                time.sleep(5 * attempt)
 
     log("Uploaded {} attachment(s) to {}/{} release {}.".format(len(filenames), owner, repo_name, tag))
     return release
