@@ -36,7 +36,8 @@ class UpdateInstallerBridge(private val activity: Activity) {
                         AndroidUpdate.start(activity, job, args["automatic"] == true)
                         result.success(null)
                     } catch (error: Exception) {
-                        result.error("download_failed", error.message, null)
+                        val code = (error as? UpdateValidationException)?.code ?: "download_failed"
+                        result.error(code, error.message, null)
                     }
                 }
                 "updateDownloadStatus" -> result.success(AndroidUpdate.status(activity))
@@ -116,9 +117,13 @@ class UpdateInstallerBridge(private val activity: Activity) {
                     }
                 } catch (error: Exception) {
                     if (verification.isFailure) {
-                        AndroidUpdate.finish(activity, error.message ?: "APK 校验失败")
+                        val msg = error.message ?: "APK 校验失败"
+                        val code = (error as? UpdateValidationException)?.code ?: "install_failed"
+                        AndroidUpdate.finish(activity, msg, code)
+                        result.error(code, msg, null)
+                    } else {
+                        result.error("install_failed", error.message, null)
                     }
-                    result.error("install_failed", error.message, null)
                 } finally {
                     openingInstaller = false
                 }

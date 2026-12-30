@@ -10,6 +10,14 @@
 
 > `mirrors.json` 与 `plugins/index.json` 均固定读取 `master` 分支，功能分支上的修改需合并进 master 并推送后才会生效。
 
+## Gitee 发布镜像与下载顺序
+
+- **客户端下载顺序**：Android 安装包下载优先尝试 Gitee Release 附件（`https://gitee.com/<giteeRepo>/releases/download/<tag>/<name>`，走国内 CDN），失败时自动回退 GitHub 官方直连与既有下载镜像流程。检查更新仍走 GitHub `releases/latest`（国内 `apiProxies` 镜像与 GitHub 直连并发竞速）；SHA-256 取 GitHub Release 的 `digest` 字段（为空则从 `.sha256` 附件补齐），随后安装前还会校验签名证书指纹。因此即使 Gitee 上的安装包被替换，也无法通过哈希与签名校验。
+- **Gitee 侧实测事实**：附件下载免登录，会经过 2 跳 302 跳转到 `foruda.gitee.com` CDN；CDN 不支持 Range 断点续传，客户端对此兼容为自动全量覆盖下载。附件下载不消耗 Gitee `api/v5` 配额，而 Gitee 匿名 API 限流严格，因此客户端**不调用** Gitee API。Gitee 免费附件空间约 1GB，需要定期清理不再分发的老版本附件（下载链接随附件删除而失效，客户端会自动回退 GitHub）。
+- **仓库与热更新配置**：`mirrors.json` 的 `giteeRepo` 字段配置 Gitee 仓库（`owner/repo`）；客户端内置默认值为 `yyiln/NEU-Better`，远端 `master` 分支的 `mirrors.json` 每 6 小时热更新覆盖内置值，设为 `""` 可关闭 Gitee 下载镜像。客户端只拼固定下载 URL，不依赖 Gitee API 查询 Release。
+- **CI 同步**：GitHub 仓库需配置 Secret `GITEE_TOKEN`（Gitee 个人访问令牌，需 `projects` 权限）。未配置 Token 或 `giteeRepo` 时 CI 自动跳过 Gitee 步骤，不影响 GitHub Release。发布 tag 时 `.github/workflows/release.yml` 的 `publish-gitee` job 在 GitHub `publish` 成功后，把同一个已签名 APK（与 GitHub Release 字节一致）和 `.sha256` 上传到 Gitee Release；同名附件采用**先全部删除、再上传**策略，不凭文件大小跳过，保证 Gitee 附件与本次 GitHub 产物严格一致（上传后 HEAD 冒烟检查失败只告警不阻塞发布）。
+- **代码同步与历史补发**：`.github/workflows/sync-gitee.yml`（`Sync Gitee`）在 `master` 分支或 `v*.*.*` tag 推送时自动把 GitHub `master` 同步到 Gitee `master`（仅镜像分支强推对齐，绝不把 tag HEAD 推成 `master`），并补齐 Gitee 上缺失的 tag（已有 tag 不覆盖）。需要补发历史版本时，在 GitHub Actions 手动运行 `Sync Gitee` 并填写 `release_tag`（如 `v0.5.4`）：workflow 直接用 `gh release download` 拉取 GitHub 已发布的 APK 原包补传到 Gitee，不重新构建。
+
 ## 签名管理（重要）
 
 正式包必须始终使用同一把签名证书，否则已安装用户无法覆盖升级。
@@ -31,7 +39,7 @@
    - `flutter analyze` 与 `flutter test`；
    - 用仓库密钥构建 Android APK，`apksigner` 校验签名指纹与 `ANDROID_SIGNING_SHA256` 一致；
    - 构建 Windows 便携包并压缩为 ZIP；
-   - 上传附件并创建正式 Release。
+   - 上传附件并创建 GitHub 正式 Release；随后若已配置 `GITEE_TOKEN` 与 `mirrors.json` 的 `giteeRepo`，自动把同一 APK 与 `.sha256` 同步到 Gitee Release（详见上文「Gitee 发布镜像与下载顺序」）。
 4. 需要本地验证时：
    ```powershell
    .\tools\flutter.cmd analyze
