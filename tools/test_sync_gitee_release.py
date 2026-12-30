@@ -71,6 +71,19 @@ class GiteeClientTests(unittest.TestCase):
         self.assertEqual(form["target_commitish"], ["abc1234"])
         self.assertEqual(form["body"], ["notes"])
 
+    def test_create_release_defaults_empty_body_to_non_empty_name_or_tag(self):
+        bodies = []
+
+        def fake_open(request, timeout=30):
+            bodies.append(urllib.parse.parse_qs(request.data.decode("utf-8"))["body"][0])
+            return FakeResponse({"id": 43})
+
+        with mock.patch.object(sync.urllib.request, "urlopen", side_effect=fake_open):
+            self.client.create_release("yyiln", "NEU-Better", "v0.5.3", "abc1234", body="", name="v0.5.3")
+            self.client.create_release("yyiln", "NEU-Better", "v0.5.3", "abc1234", body="", name=None)
+
+        self.assertEqual(bodies, ["v0.5.3", "v0.5.3"])
+
     def test_exception_redacts_token_from_body_and_url(self):
         with mock.patch.object(
             sync.urllib.request,
