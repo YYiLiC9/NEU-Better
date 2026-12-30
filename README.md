@@ -189,9 +189,15 @@ Android 端持久数据写入应用私有 `files` 目录（覆盖安装不丢失
 ## 设计
 
 - **Windows 桌面端**：默认「A 静蓝」方向——校识蓝为主色，浅色画布 + 白色描边内容卡，hairline 分隔，朱红只用于考试卡与当前时刻线。
-- **Android 移动端**：HyperOS / MIUIX 风格——浅色 `#F7F7F7` 画布 + `#FFFFFF` 无描边卡片，深色 `#000000` OLED 纯黑画布 + `#1C1C1E` 卡片，默认小米蓝强调色（支持 21 种预设与 Android 12+ 壁纸动态取色）。
+- **Android 移动端**：HyperOS / MIUIX 风格——浅色 `#F7F7F7` 画布 + `#FFFFFF` 无描边卡片，深色 `#000000` OLED 纯黑画布 + `#1C1C1E` 卡片，默认东大蓝强调色（支持主题色预设与 Android 12+ 壁纸动态取色）。
 
 完整颜色令牌与桌面组件规范见 [docs/design/spec.md](docs/design/spec.md)。
+
+## 鸣谢与参考
+
+感谢以下开源项目提供的思路与接口调研参考：
+
+- [UnbalancedCat/ipgw-meta](https://github.com/UnbalancedCat/ipgw-meta)（MIT License）：在「网络连接」模块的设计中，参考了其分阶段网关诊断思路（含 Clash/TUN Fake-IP 识别）、`:8800` 自助服务页面接口契约调研，以及桌面端与移动端的布局分工。NEU Better 中的对应实现均为使用 Flutter / Dart / Kotlin / C++ 独立重写。
 
 ## 许可证
 
