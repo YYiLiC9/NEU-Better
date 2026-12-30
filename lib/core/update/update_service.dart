@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:pointycastle/digests/sha256.dart';
 
 import 'github_mirrors.dart';
@@ -116,7 +117,10 @@ final class UpdateManifest {
       '$updateReleasePage/tag/${Uri.encodeComponent(tagName)}';
 
   /// 从 GitHub Releases API 的 JSON 解析最新正式版信息。
-  static UpdateManifest? fromRelease(Map<String, dynamic> json) {
+  static UpdateManifest? fromRelease(
+    Map<String, dynamic> json, {
+    List<String>? androidAbis,
+  }) {
     final rawTag = json['tag_name'];
     final tag = rawTag is String ? rawTag.trim() : '';
     if (json['draft'] == true || json['prerelease'] == true) return null;
@@ -126,19 +130,10 @@ final class UpdateManifest {
     final version = '${match.group(1)}.${match.group(2)}.${match.group(3)}';
     final build = int.tryParse(match.group(4) ?? '') ?? 0;
 
-    UpdateAsset? pick(bool Function(String lowerName) test) {
-      final raw = json['assets'];
+    final raw = json['assets'];
+
+    UpdateAsset? buildAsset(Map<String, dynamic> chosen) {
       if (raw is! List) return null;
-      Map<String, dynamic>? chosen;
-      for (final item in raw) {
-        if (item is! Map) continue;
-        final name = (item['name'] as String? ?? '').trim();
-        if (test(name.toLowerCase())) {
-          chosen = Map<String, dynamic>.from(item);
-          break;
-        }
-      }
-      if (chosen == null) return null;
       final name = chosen['name'] as String;
       final url = chosen['browser_download_url'] as String? ?? '';
       final size = (chosen['size'] as num?)?.toInt() ?? 0;
@@ -159,8 +154,63 @@ final class UpdateManifest {
       return UpdateAsset(name, url, size, sha, sha256Url: sha256Url);
     }
 
+    UpdateAsset? pick(bool Function(String lowerName) test) {
+      if (raw is! List) return null;
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final name = (item['name'] as String? ?? '').trim();
+        if (test(name.toLowerCase())) {
+          return buildAsset(Map<String, dynamic>.from(item));
+        }
+      }
+      return null;
+    }
+
+    UpdateAsset? pickAndroid() {
+      if (raw is! List) return null;
+      final candidates = <Map<String, dynamic>>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+        final name = (map['name'] as String? ?? '').trim();
+        final url = map['browser_download_url'] as String? ?? '';
+        final size = (map['size'] as num?)?.toInt() ?? 0;
+        if (name.toLowerCase().endsWith('.apk') &&
+            url.startsWith('https://') &&
+            size > 0) {
+          candidates.add(map);
+        }
+      }
+      if (candidates.isEmpty) return null;
+
+      Map<String, dynamic>? byAbiToken(String token) {
+        for (final item in candidates) {
+          final name = (item['name'] as String? ?? '').toLowerCase();
+          if (name.contains(token)) return item;
+        }
+        return null;
+      }
+
+      final abis = androidAbis ?? const <String>[];
+      if (abis.contains('arm64-v8a')) {
+        final arm64 = byAbiToken('arm64-v8a');
+        if (arm64 != null) return buildAsset(arm64);
+      }
+      if (abis.contains('armeabi-v7a') && !abis.contains('arm64-v8a')) {
+        final armv7 = byAbiToken('armeabi-v7a');
+        if (armv7 != null) return buildAsset(armv7);
+      }
+      // 回退不含 ABI 标识的通用包（universal APK）。
+      const abiTokens = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'];
+      for (final item in candidates) {
+        final name = (item['name'] as String? ?? '').toLowerCase();
+        if (!abiTokens.any(name.contains)) return buildAsset(item);
+      }
+      return buildAsset(candidates.first);
+    }
+
     final assets = <UpdateTarget, UpdateAsset>{};
-    final android = pick((n) => n.endsWith('.apk'));
+    final android = pickAndroid();
     if (android != null) assets[UpdateTarget.android] = android;
     final setup = pick((n) => n.startsWith('neu-better') && n.endsWith('.exe'));
     if (setup != null) assets[UpdateTarget.windowsSetup] = setup;
@@ -218,6 +268,10 @@ class UpdateService {
     defaultValue: 0,
   );
 
+  /// 测试专用：覆盖设备 ABI 列表；为 null 时按平台查询。
+  @visibleForTesting
+  static List<String>? debugAbisOverride;
+
   /// 先比较 `X.Y.Z` 版本名，相等且双方构建号均大于 0 时再比较构建号。
   static int compareBuildVersions(
     String versionA,
@@ -243,8 +297,15 @@ class UpdateService {
     if (_refreshMirrors) {
       unawaited(_mirrors.refresh());
     }
+    final abis = target == UpdateTarget.android
+        ? await _resolveAndroidAbis()
+        : null;
     final urls = _mirrors.apiUrls(updateApiUrl);
-    var latest = await _raceRelease(urls, settleWindow: raceSettleWindow);
+    var latest = await _raceRelease(
+      urls,
+      settleWindow: raceSettleWindow,
+      androidAbis: abis,
+    );
     if (latest == null) {
       return (status: UpdateCheckStatus.failed, manifest: null);
     }
@@ -268,18 +329,19 @@ class UpdateService {
     return (status: UpdateCheckStatus.available, manifest: latest);
   }
 
-  Future<List<String>> orderedAndroidDownloadSources(UpdateAsset asset) async {
-    await _mirrors.ensureLoaded();
-    final isApk = asset.name.toLowerCase().endsWith('.apk');
-    final gitee = isApk
-        ? _mirrors.config.giteeDownloadUrl(asset.releaseTag, asset.name)
-        : null;
-    final seen = <String>{};
-    final result = <String>[];
-    for (final url in <String>[?gitee, asset.url]) {
-      if (seen.add(url)) result.add(url);
+  Future<List<String>> _resolveAndroidAbis() async {
+    final override = debugAbisOverride;
+    if (override != null) return override;
+    if (Platform.isAndroid) {
+      try {
+        final res = await const MethodChannel('neu_better/updater')
+            .invokeMethod<List<dynamic>>('supportedAbis');
+        return res?.map((e) => e.toString()).toList() ?? const <String>[];
+      } catch (_) {
+        return const <String>[];
+      }
     }
-    return result;
+    return const <String>[];
   }
 
   Future<UpdateManifest> _backfillSha256(
@@ -332,6 +394,7 @@ class UpdateService {
   Future<UpdateManifest?> _raceRelease(
     List<String> urls, {
     Duration settleWindow = const Duration(milliseconds: 600),
+    List<String>? androidAbis,
   }) async {
     if (urls.isEmpty) return null;
     final cancelToken = CancelToken();
@@ -365,7 +428,11 @@ class UpdateService {
 
     for (final url in urls) {
       unawaited(
-        _fetchRelease(url, cancelToken: cancelToken).then<void>(
+        _fetchRelease(
+          url,
+          cancelToken: cancelToken,
+          androidAbis: androidAbis,
+        ).then<void>(
           (manifest) {
             if (completer.isCompleted) return;
             if (manifest != null) {
@@ -402,6 +469,7 @@ class UpdateService {
   Future<UpdateManifest?> _fetchRelease(
     String url, {
     CancelToken? cancelToken,
+    List<String>? androidAbis,
   }) async {
     try {
       final response = await _dio.get<dynamic>(
@@ -421,7 +489,10 @@ class UpdateService {
         }
       }
       if (decoded is! Map) return null;
-      return UpdateManifest.fromRelease(Map<String, dynamic>.from(decoded));
+      return UpdateManifest.fromRelease(
+        Map<String, dynamic>.from(decoded),
+        androidAbis: androidAbis,
+      );
     } on DioException catch (error) {
       if (CancelToken.isCancel(error)) return null;
       debugPrint('[update] manifest unavailable ($url): ${error.message}');
@@ -432,14 +503,16 @@ class UpdateService {
     }
   }
 
-  /// 通过轻量 `Range: bytes=0-0` 并发探测镜像可用性与响应延迟，返回优选顺序。
+  /// 并发拉取真实小片段（最多 1MB）测量各镜像吞吐速度，按实测速度从高到低排序。
   ///
-  /// 至少 2 个镜像通过校验（或达到 [probeTimeout]）后提前收敛，并剔除返回 HTML
-  /// 或长度/范围异常的假镜像；若所有候选都被判定无效，则回退原始候选列表。
+  /// 在 [probeTimeout] 硬超时内完成或收满探测片段的源按吞吐降序排列（速度相近时
+  /// TTFB 低者优先）；未被判死但只收到部分字节或超时的候选接在健康源之后；返回
+  /// HTML、状态码异常或 `Content-Range`/`Content-Length` 与预期不符的假镜像会被
+  /// 剔除。若所有候选都被剔除或未完成，则回退原始候选列表。
   Future<List<String>> rankDownloadSources(
     UpdateAsset asset, {
     List<String>? candidates,
-    Duration probeTimeout = const Duration(milliseconds: 2500),
+    Duration probeTimeout = const Duration(seconds: 5),
   }) async {
     if (candidates == null) {
       await _mirrors.ensureLoaded();
@@ -449,6 +522,8 @@ class UpdateService {
     );
     if (pool.length <= 1) return pool;
 
+    final probeBytes = asset.size < 1048576 ? asset.size : 1048576;
+    final rangeEnd = probeBytes > 0 ? probeBytes - 1 : 0;
     final probeClient = Dio(
       BaseOptions(
         connectTimeout: probeTimeout,
@@ -460,100 +535,181 @@ class UpdateService {
         validateStatus: (_) => true,
       ),
     );
-    final cancelToken = CancelToken();
     final completer = Completer<void>();
-    final healthy = <({String url, int elapsedMs})>[];
+    final tokens = <CancelToken>[];
+    final healthy = <({String url, double speedBps, int ttfbMs})>[];
     final rejected = <String>{};
     var remaining = pool.length;
-    final overall = Stopwatch()..start();
 
-    void finishIfReady() {
-      if (completer.isCompleted) return;
-      final convergedEarly =
-          healthy.length >= 2 && overall.elapsed <= probeTimeout;
-      if (convergedEarly || remaining <= 0) {
-        completer.complete();
-        if (!cancelToken.isCancelled) {
-          cancelToken.cancel('mirror ranking complete');
-        }
+    void cancelAllTokens(String reason) {
+      for (final token in tokens) {
+        if (!token.isCancelled) token.cancel(reason);
       }
     }
 
     final timer = Timer(probeTimeout, () {
-      if (!completer.isCompleted) {
-        completer.complete();
-        if (!cancelToken.isCancelled) {
-          cancelToken.cancel('mirror probe timeout');
+      if (completer.isCompleted) return;
+      cancelAllTokens('mirror probe timeout');
+      completer.complete();
+    });
+
+    Future<void> probeOne(String url) async {
+      final token = CancelToken();
+      tokens.add(token);
+      final sw = Stopwatch()..start();
+      StreamSubscription<List<int>>? sub;
+      var received = 0;
+      var firstByte = false;
+      var ttfbMs = 0;
+      var streamCompleted = false;
+      var rejectedFlag = false;
+      var timedOut = false;
+      var status = 0;
+      final streamDone = Completer<void>();
+
+      void stopStream() {
+        final currentSub = sub;
+        sub = null;
+        if (currentSub != null) {
+          unawaited(currentSub.cancel());
+        }
+        if (!streamDone.isCompleted) streamDone.complete();
+      }
+
+      final hardTimer = Timer(probeTimeout, () {
+        timedOut = true;
+        if (!token.isCancelled) token.cancel('mirror probe hard timeout');
+        stopStream();
+      });
+
+      try {
+        final response = await probeClient.get<ResponseBody>(
+          url,
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.stream,
+            connectTimeout: probeTimeout,
+            receiveTimeout: probeTimeout,
+            followRedirects: true,
+            maxRedirects: 5,
+            headers: {
+              'Range': 'bytes=0-$rangeEnd',
+              'Accept-Encoding': 'identity',
+              'User-Agent': 'NEU-Better-Updater',
+            },
+            validateStatus: (_) => true,
+          ),
+        );
+        status = response.statusCode ?? 0;
+        final body = response.data;
+        final contentType =
+            (response.headers.value(Headers.contentTypeHeader) ?? '')
+                .toLowerCase();
+        final contentRange = (response.headers.value('content-range') ?? '')
+            .trim()
+            .toLowerCase();
+        final contentLength = response.headers
+            .value(Headers.contentLengthHeader)
+            ?.trim();
+        var valid = status == 200 || status == 206;
+        if (contentType.contains('text/html')) valid = false;
+        if (status == 206) {
+          final match = RegExp(r'^bytes\s+(\d+)-(\d+)/(\d+)$')
+              .firstMatch(contentRange);
+          final start = match == null ? null : int.tryParse(match.group(1)!);
+          final end = match == null ? null : int.tryParse(match.group(2)!);
+          final total = match == null ? null : int.tryParse(match.group(3)!);
+          if (start == null ||
+              start != 0 ||
+              end == null ||
+              end < start ||
+              total != asset.size) {
+            valid = false;
+          }
+        } else if (status == 200 && contentLength != null) {
+          if (int.tryParse(contentLength) != asset.size) valid = false;
+        }
+        if (!valid || body == null) {
+          rejectedFlag = true;
+          if (!token.isCancelled) token.cancel('invalid probe response');
+          return;
+        }
+
+        sub = body.stream.listen(
+          (chunk) {
+            if (!firstByte) {
+              firstByte = true;
+              ttfbMs = sw.elapsedMilliseconds;
+            }
+            received += chunk.length;
+            if (received >= probeBytes || received >= asset.size) {
+              if (!token.isCancelled) token.cancel('probe sample complete');
+              stopStream();
+            }
+          },
+          onError: (Object _) {
+            if (!streamDone.isCompleted) streamDone.complete();
+          },
+          onDone: () {
+            streamCompleted = true;
+            if (!streamDone.isCompleted) streamDone.complete();
+          },
+        );
+        await streamDone.future;
+      } on DioException catch (error) {
+        if (!CancelToken.isCancel(error) && !timedOut) {
+          rejectedFlag = true;
+        }
+      } catch (_) {
+        if (!timedOut) rejectedFlag = true;
+      } finally {
+        hardTimer.cancel();
+        stopStream();
+        sw.stop();
+        final gotEnough =
+            received > 0 &&
+            (received >= probeBytes ||
+                received >= asset.size ||
+                (streamCompleted && status == 200 && received == asset.size));
+        if (rejectedFlag) {
+          rejected.add(url);
+        } else if (gotEnough && status != 0) {
+          final elapsedMs = sw.elapsedMicroseconds <= 0
+              ? 1.0
+              : sw.elapsedMicroseconds / 1000.0;
+          healthy.add((
+            url: url,
+            speedBps: received * 1000.0 / elapsedMs,
+            ttfbMs: firstByte ? ttfbMs : sw.elapsedMilliseconds,
+          ));
+        }
+        remaining--;
+        if (remaining <= 0 && !completer.isCompleted) {
+          completer.complete();
         }
       }
-    });
+    }
 
     try {
       for (final url in pool) {
-        unawaited(() async {
-          final sw = Stopwatch()..start();
-          try {
-            final response = await probeClient.get<ResponseBody>(
-              url,
-              cancelToken: cancelToken,
-              options: Options(
-                responseType: ResponseType.stream,
-                headers: const {
-                  'Range': 'bytes=0-0',
-                  'Accept-Encoding': 'identity',
-                  'User-Agent': 'NEU-Better-Updater',
-                },
-              ),
-            );
-            final body = response.data;
-            final status = response.statusCode;
-            final contentType =
-                (response.headers.value(Headers.contentTypeHeader) ?? '')
-                    .toLowerCase();
-            final contentRange = (response.headers.value('content-range') ?? '')
-                .trim()
-                .toLowerCase();
-            final contentLength = response.headers
-                .value(Headers.contentLengthHeader)
-                ?.trim();
-            final isHtml = contentType.contains('text/html');
-            final valid206 =
-                status == 206 &&
-                !isHtml &&
-                contentRange == 'bytes 0-0/${asset.size}';
-            final valid200 =
-                status == 200 && !isHtml && contentLength == '${asset.size}';
-            if (body != null) {
-              await body.stream.listen(null).cancel();
-            }
-            if (valid206 || valid200) {
-              healthy.add((url: url, elapsedMs: sw.elapsedMilliseconds));
-            } else {
-              rejected.add(url);
-            }
-          } on DioException catch (error) {
-            if (!CancelToken.isCancel(error)) {
-              rejected.add(url);
-            }
-          } catch (_) {
-            rejected.add(url);
-          } finally {
-            remaining--;
-            finishIfReady();
-          }
-        }());
+        unawaited(
+          probeOne(url).catchError((Object _) {
+            // probeOne 内部已捕获异常并清理资源，这里兜底防止未处理异步错误。
+          }),
+        );
       }
 
       await completer.future;
     } finally {
       timer.cancel();
-      if (!cancelToken.isCancelled) {
-        cancelToken.cancel('mirror probe done');
-      }
+      cancelAllTokens('mirror probe done');
       probeClient.close(force: true);
     }
 
-    healthy.sort((a, b) => a.elapsedMs.compareTo(b.elapsedMs));
+    healthy.sort((a, b) {
+      final bySpeed = b.speedBps.compareTo(a.speedBps);
+      return bySpeed != 0 ? bySpeed : a.ttfbMs.compareTo(b.ttfbMs);
+    });
     final healthyUrls = healthy.map((e) => e.url).toSet();
     final ranked = <String>[
       for (final entry in healthy) entry.url,
@@ -562,8 +718,8 @@ class UpdateService {
     ];
     final result = ranked.isEmpty ? pool : ranked;
     debugPrint(
-      '[update] mirror ranking (${healthy.length} ok, ${rejected.length} rejected): '
-      '${healthy.map((e) => '${e.url}(${e.elapsedMs}ms)').join(', ')}',
+      '[update] throughput ranking (${healthy.length} ok, ${rejected.length} rejected): '
+      '${healthy.map((e) => '${e.url}(${(e.speedBps / 1024).toStringAsFixed(1)}KB/s, ttfb=${e.ttfbMs}ms)').join(', ')}',
     );
     return result;
   }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../platform/external_url.dart';
+import 'release_notes_view.dart';
 import 'update_manager.dart';
 import 'update_service.dart';
 
@@ -50,14 +51,15 @@ Future<void> checkForUpdates(
 Future<String?> _ask(
   BuildContext context, {
   required String title,
-  required String message,
+  String? message,
+  Widget? contentWidget,
   required String confirmText,
   String? secondaryText,
 }) => showDialog<String>(
   context: context,
   builder: (dialogContext) => AlertDialog(
     title: Text(title),
-    content: SingleChildScrollView(child: Text(message)),
+    content: contentWidget ?? SingleChildScrollView(child: Text(message ?? '')),
     actions: [
       TextButton(
         onPressed: () => Navigator.of(dialogContext).pop(),
@@ -139,14 +141,16 @@ Future<void> _showMissingPackage(BuildContext context, UpdateManifest info) =>
       ),
     );
 
-Future<void> _showAvailable(BuildContext context, UpdateManifest info) async {
+Future<void> _showAvailable(
+  BuildContext context,
+  UpdateManifest info, {
+  Future<void> Function(String url)? onOpenUrl,
+}) async {
   final manager = UpdateManager.instance;
   final choice = await _ask(
     context,
     title: '发现新版本 ${info.tagName}',
-    message:
-        '当前版本 ${UpdateService.currentVersion} → ${info.version}'
-        '${info.notes.isEmpty ? '' : '\n\n${info.notes}'}',
+    contentWidget: _AvailableUpdateContent(info: info, onOpenUrl: onOpenUrl),
     confirmText: '立即更新',
     secondaryText: '后台下载',
   );
@@ -156,6 +160,81 @@ Future<void> _showAvailable(BuildContext context, UpdateManifest info) async {
     _message(context, '已开始后台下载');
   } else {
     await _downloadWithRetry(context);
+  }
+}
+
+/// 仅供测试直接驱动「发现新版本」弹窗，避免真实网络检查更新。
+@visibleForTesting
+Future<void> debugShowAvailableForTesting(
+  BuildContext context,
+  UpdateManifest info, {
+  Future<void> Function(String url)? onOpenUrl,
+}) => _showAvailable(context, info, onOpenUrl: onOpenUrl);
+
+class _AvailableUpdateContent extends StatelessWidget {
+  const _AvailableUpdateContent({required this.info, this.onOpenUrl});
+
+  final UpdateManifest info;
+  final Future<void> Function(String url)? onOpenUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+        minWidth: 260,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '当前版本 ${UpdateService.currentVersion}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_forward,
+                  size: 16,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    info.tagName,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Divider(height: 1, color: colorScheme.outlineVariant),
+            ),
+            ReleaseNotesView(notes: info.notes, onOpenUrl: onOpenUrl),
+          ],
+        ),
+      ),
+    );
   }
 }
 

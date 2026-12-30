@@ -20,7 +20,6 @@ class GitHubMirrorConfig {
     required this.apiProxies,
     required this.downloadProxies,
     required this.rawProxies,
-    this.giteeRepo = 'yyiln/NEU-Better',
   });
 
   static const int maxEntriesPerList = 12;
@@ -50,19 +49,14 @@ class GitHubMirrorConfig {
       'https://tvv.tw/',
       'https://ghproxy.net/',
     ],
-    giteeRepo: 'yyiln/NEU-Better',
   );
 
   final int version;
   final List<String> apiProxies;
   final List<String> downloadProxies;
   final List<String> rawProxies;
-  final String giteeRepo;
 
   static final RegExp _whitespace = RegExp(r'\s');
-  static final RegExp _giteeRepoPattern = RegExp(
-    r'^[A-Za-z0-9_-]+/[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$',
-  );
 
   /// 校验并归一化镜像前缀；不合法返回 `null`。
   static String? normalizePrefix(Object? raw) {
@@ -82,27 +76,6 @@ class GitHubMirrorConfig {
       return null;
     }
     return raw.endsWith('/') ? raw : '$raw/';
-  }
-
-  /// 校验 Gitee 镜像仓库 `owner/repo`；空字符串表示显式关闭，非法值返回 `null`。
-  static String? normalizeGiteeRepo(Object? raw) {
-    if (raw is! String) return null;
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return '';
-    if (trimmed.length > 200 ||
-        _whitespace.hasMatch(trimmed) ||
-        trimmed.contains('..') ||
-        !_giteeRepoPattern.hasMatch(trimmed)) {
-      return null;
-    }
-    return trimmed;
-  }
-
-  /// 拼接 Gitee Release 附件下载地址；未配置仓库或缺少 tag 时返回 `null`。
-  String? giteeDownloadUrl(String? tagName, String fileName) {
-    if (giteeRepo.isEmpty || tagName == null || tagName.isEmpty) return null;
-    return 'https://gitee.com/$giteeRepo/releases/download/'
-        '${Uri.encodeComponent(tagName)}/${Uri.encodeComponent(fileName)}';
   }
 
   /// 解析远端或缓存的镜像 JSON。
@@ -151,16 +124,11 @@ class GitHubMirrorConfig {
 
     if (validRemoteCount == 0) return null;
 
-    final giteeRepo = map.containsKey('giteeRepo')
-        ? (normalizeGiteeRepo(map['giteeRepo']) ?? defaults.giteeRepo)
-        : defaults.giteeRepo;
-
     return GitHubMirrorConfig(
       version: version,
       apiProxies: apiProxies,
       downloadProxies: downloadProxies,
       rawProxies: rawProxies,
-      giteeRepo: giteeRepo,
     );
   }
 
@@ -169,7 +137,6 @@ class GitHubMirrorConfig {
     'apiProxies': apiProxies,
     'downloadProxies': downloadProxies,
     'rawProxies': rawProxies,
-    'giteeRepo': giteeRepo,
   };
 }
 
@@ -372,8 +339,4 @@ class GitHubMirrorRegistry {
 
   /// 生成 raw 文件候选列表：国内镜像优先，GitHub 直连兜底。
   List<String> rawUrls(String rawUrl) => _buildUrls(_config.rawProxies, rawUrl);
-
-  /// 拼接 Gitee Release 附件下载地址，委托当前配置。
-  String? giteeDownloadUrl(String? tagName, String fileName) =>
-      _config.giteeDownloadUrl(tagName, fileName);
 }
