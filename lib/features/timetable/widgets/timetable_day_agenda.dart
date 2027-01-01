@@ -4,10 +4,12 @@ class _DayAgenda extends StatefulWidget {
   const _DayAgenda({
     required this.weekStart,
     required this.selectedDate,
+    this.selectedDay = 1,
     required this.sessions,
     required this.exams,
     required this.days,
     required this.onDateChanged,
+    this.onDayChanged,
     this.onOpenCourse,
     this.onOpenExam,
     this.onEditCourse,
@@ -16,16 +18,18 @@ class _DayAgenda extends StatefulWidget {
 
   final DateTime? weekStart;
   final DateTime selectedDate;
+  final int selectedDay;
   final List<CourseSession> sessions;
   final List<ExamEntry> exams;
 
   /// 7 个星期标签的显示顺序（1=周一 … 7=周日），由「每周起始日」决定。
   final List<int> days;
   final ValueChanged<DateTime> onDateChanged;
-  final void Function(CourseSession session, DateTime date)? onOpenCourse;
+  final ValueChanged<int>? onDayChanged;
+  final void Function(CourseSession session, DateTime? date)? onOpenCourse;
   final void Function(ExamEntry exam)? onOpenExam;
 
-  final void Function(CourseSession session, DateTime date)? onEditCourse;
+  final void Function(CourseSession session, DateTime? date)? onEditCourse;
   final Set<String> notedCourseIds;
 
   @override
@@ -38,7 +42,11 @@ class _DayAgendaState extends State<_DayAgenda> {
   @override
   void didUpdateWidget(covariant _DayAgenda oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.selectedDate.isAtSameMomentAs(widget.selectedDate)) {
+    if (widget.weekStart == null && oldWidget.selectedDay != widget.selectedDay) {
+      final oldIdx = widget.days.indexOf(oldWidget.selectedDay);
+      final newIdx = widget.days.indexOf(widget.selectedDay);
+      _forward = newIdx >= oldIdx;
+    } else if (!oldWidget.selectedDate.isAtSameMomentAs(widget.selectedDate)) {
       _forward = widget.selectedDate.isAfter(oldWidget.selectedDate);
     }
   }
@@ -47,10 +55,12 @@ class _DayAgendaState extends State<_DayAgenda> {
   Widget build(BuildContext context) {
     final weekStart = widget.weekStart;
     final selectedDate = widget.selectedDate;
+    final selectedDay = widget.selectedDay;
     final sessions = widget.sessions;
     final exams = widget.exams;
     final days = widget.days;
     final onDateChanged = widget.onDateChanged;
+    final onDayChanged = widget.onDayChanged;
     final onOpenCourse = widget.onOpenCourse;
     final onOpenExam = widget.onOpenExam;
     final onEditCourse = widget.onEditCourse;
@@ -58,7 +68,9 @@ class _DayAgendaState extends State<_DayAgenda> {
 
     final body = Column(
       key: ValueKey<String>(
-        'agenda-${selectedDate.year}-${selectedDate.month}-${selectedDate.day}',
+        weekStart == null
+            ? 'agenda-day-$selectedDay'
+            : 'agenda-${selectedDate.year}-${selectedDate.month}-${selectedDate.day}',
       ),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -107,15 +119,22 @@ class _DayAgendaState extends State<_DayAgenda> {
                   notedCourseIds.contains(session.id),
               onTap: onOpenCourse == null
                   ? null
-                  : () => onOpenCourse(session, selectedDate),
-              onLongPress:
-                  onEditCourse == null
-                      ? null
-                      : () => onEditCourse(session, selectedDate),
-              onSecondaryTap:
-                  onEditCourse == null
-                      ? null
-                      : () => onEditCourse(session, selectedDate),
+                  : () => onOpenCourse(
+                      session,
+                      weekStart == null ? null : selectedDate,
+                    ),
+              onLongPress: onEditCourse == null
+                  ? null
+                  : () => onEditCourse(
+                      session,
+                      weekStart == null ? null : selectedDate,
+                    ),
+              onSecondaryTap: onEditCourse == null
+                  ? null
+                  : () => onEditCourse(
+                      session,
+                      weekStart == null ? null : selectedDate,
+                    ),
             ),
             const SizedBox(height: 8),
           ],
@@ -136,10 +155,14 @@ class _DayAgendaState extends State<_DayAgenda> {
                 _DayChip(
                   label: _weekdays[days[index] - 1],
                   date: weekStart?.add(Duration(days: index)),
-                  active: weekStart != null &&
-                      _sameDay(weekStart.add(Duration(days: index)), selectedDate),
+                  active: weekStart == null
+                      ? days[index] == selectedDay
+                      : _sameDay(
+                          weekStart.add(Duration(days: index)),
+                          selectedDate,
+                        ),
                   onTap: weekStart == null
-                      ? () {}
+                      ? () => onDayChanged?.call(days[index])
                       : () => onDateChanged(
                           weekStart.add(Duration(days: index)),
                         ),

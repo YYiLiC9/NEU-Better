@@ -4,6 +4,7 @@ class _WeekGrid extends StatelessWidget {
   const _WeekGrid({
     required this.weekStart,
     required this.sessionsForDate,
+    this.sessionsForDay,
     required this.examsForDate,
     required this.onWeekDrag,
     required this.slotHeight,
@@ -22,11 +23,12 @@ class _WeekGrid extends StatelessWidget {
 
   final DateTime? weekStart;
   final List<CourseSession> Function(DateTime date) sessionsForDate;
+  final List<CourseSession> Function(int day)? sessionsForDay;
   final List<ExamEntry> Function(DateTime date) examsForDate;
   final double slotHeight;
   final double gutterWidth;
   final bool dense;
-  final void Function(CourseSession session, DateTime date)? onOpenCourse;
+  final void Function(CourseSession session, DateTime? date)? onOpenCourse;
   final void Function(ExamEntry exam)? onOpenExam;
   final Set<String> notedCourseIds;
 
@@ -35,7 +37,7 @@ class _WeekGrid extends StatelessWidget {
   final void Function(int day, int period, DateTime? date)? onCellSecondaryTap;
 
   /// 已有课程卡右键 / 长按：进入修改界面；单击进入详情。
-  final void Function(CourseSession session, DateTime date)? onEditCourse;
+  final void Function(CourseSession session, DateTime? date)? onEditCourse;
 
   /// 当前被「框选」的格子（右键空白格时高亮）。
   final int? selectedDay;
@@ -152,7 +154,7 @@ class _WeekGrid extends StatelessWidget {
                             day: days[col],
                             date: weekStart?.add(Duration(days: col)),
                             sessions: weekStart == null
-                                ? const []
+                                ? (sessionsForDay?.call(days[col]) ?? const [])
                                 : sessionsForDate(
                                     weekStart!.add(Duration(days: col)),
                                   ),
@@ -347,10 +349,10 @@ class _DayColumn extends StatelessWidget {
   final bool isToday;
   final double slotHeight;
   final bool dense;
-  final void Function(CourseSession session, DateTime date)? onOpenCourse;
+  final void Function(CourseSession session, DateTime? date)? onOpenCourse;
   final void Function(ExamEntry exam)? onOpenExam;
   final Set<String> notedCourseIds;
-  final void Function(CourseSession session, DateTime date)? onEditCourse;
+  final void Function(CourseSession session, DateTime? date)? onEditCourse;
   final int? selectedDay;
   final int? selectedPeriod;
   final void Function(int day, int period, DateTime? date)? onCellLongPress;
@@ -436,13 +438,13 @@ class _DayColumn extends StatelessWidget {
                     notedCourseIds.contains(session.id),
                 onTap: onOpenCourse == null
                     ? null
-                    : () => date == null ? null : onOpenCourse!(session, date!),
+                    : () => onOpenCourse!(session, date),
                 onLongPress: onEditCourse == null
                     ? null
-                    : () => date == null ? null : onEditCourse!(session, date!),
+                    : () => onEditCourse!(session, date),
                 onSecondaryTap: onEditCourse == null
                     ? null
-                    : () => date == null ? null : onEditCourse!(session, date!),
+                    : () => onEditCourse!(session, date),
               ),
             ),
           for (final exam in exams) _examPositioned(exam, gridHeight),

@@ -34,6 +34,32 @@ class TimetableSchedule {
 
   int nowWeek([DateTime? now]) => data.weekFor(now ?? DateTime.now());
 
+  /// 未截断的原始周次；[data.termStartDate] 缺失时返回 null。
+  int? rawWeekOf(DateTime date) => data.termStartDate == null
+      ? null
+      : TimetableData.weekOfDate(date, data.termStartDate);
+
+  /// [date] 是否落在当前学期的有效教学周（1..[TimetableData.weekLimit]）内。
+  bool isDateInTerm(DateTime date) {
+    final start = data.termStartDate;
+    if (start == null) return data.currentWeek > 0;
+    final week = TimetableData.weekOfDate(date, start);
+    return week >= 1 && week <= data.weekLimit;
+  }
+
+  /// 若 [now] 处于当前学期的教学周内返回周次，寒暑假/非教学周返回 null。
+  int? activeNowWeek([DateTime? now]) {
+    final d = now ?? DateTime.now();
+    final start = data.termStartDate;
+    if (start != null) {
+      final week = TimetableData.weekOfDate(d, start);
+      return (week >= 1 && week <= data.weekLimit) ? week : null;
+    }
+    return (data.currentWeek >= 1 && data.currentWeek <= data.weekLimit)
+        ? data.currentWeek
+        : null;
+  }
+
   /// 返回显示页中窗口包含 [date] 的页周（周一显示页的周日归属上一页）。
   ///
   /// 逻辑周固定周日～周六，周日属于逻辑周 N；但周一起始的显示页 N 从该逻辑周
@@ -96,13 +122,19 @@ class TimetableSchedule {
 
   /// 具体某一天 [date] 的课程（按这一天所属的逻辑周过滤 `weeks`）。
   ///
-  /// 逻辑周用未截断的 [TimetableData.weekOfDate] 计算，再按 [TimetableData.weekLimit]
-  /// 兜底，保证浏览第 19/20 周时不会误匹配到被截断到第 18 周的课程。
+  /// 寒暑假/学期外日期（未截断周次 `< 1` 或 `> weekLimit`）直接返回空列表，
+  /// 避免把第 1 周或末周课程误显示为假期当天的课程。
   List<CourseSession> sessionsOnDate(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
-    var week = TimetableData.weekOfDate(day, data.termStartDate);
-    if (week <= 0) week = data.currentWeek;
-    week = week.clamp(1, data.weekLimit);
+    final start = data.termStartDate;
+    int week;
+    if (start != null) {
+      week = TimetableData.weekOfDate(day, start);
+      if (week < 1 || week > data.weekLimit) return const <CourseSession>[];
+    } else {
+      if (data.currentWeek < 1) return const <CourseSession>[];
+      week = data.currentWeek.clamp(1, data.weekLimit);
+    }
     return _dateSessions.putIfAbsent(
       day,
       () => List.unmodifiable(data.forDay(day.weekday, week)),
@@ -153,20 +185,35 @@ class TimetableSchedule {
 
   /// The next class after [now]: still upcoming today, later in the current
   /// logic week, or in the next logic week (prefixed with `下`).
+  ///
+  /// 假期/非教学周自动跳过，不把学期外日期误算作有课。
   (CourseSession, String)? nextSession({DateTime? now}) {
+    final start = data.termStartDate;
+    if (start == null && data.currentWeek <= 0) return null;
     final clock = now ?? DateTime.now();
     final today = DateTime(clock.year, clock.month, clock.day);
     final minutesNow = clock.hour * 60 + clock.minute;
-    final thisLogicWeek = data.weekFor(today);
+    final todayRawWeek = start == null
+        ? null
+        : TimetableData.weekOfDate(today, start);
     for (var offset = 0; offset < 14; offset++) {
       final date = today.add(Duration(days: offset));
-      final weekForDay = data.weekFor(date);
+      final int weekForDay;
+      if (start != null) {
+        final rawWeek = TimetableData.weekOfDate(date, start);
+        if (rawWeek < 1 || rawWeek > data.weekLimit) continue;
+        weekForDay = rawWeek;
+      } else {
+        weekForDay = data.currentWeek.clamp(1, data.weekLimit);
+      }
       final sessions = data.forDay(date.weekday, weekForDay).toList()
         ..sort((a, b) => a.startPeriod.compareTo(b.startPeriod));
       for (final session in sessions) {
         if (offset > 0 ||
             PeriodTimes.startMinutes(session.startPeriod) > minutesNow) {
-          final isNextWeek = weekForDay > thisLogicWeek;
+          final isNextWeek = todayRawWeek != null && todayRawWeek >= 1
+              ? weekForDay > todayRawWeek
+              : false;
           return (session, isNextWeek ? '下' : '');
         }
       }

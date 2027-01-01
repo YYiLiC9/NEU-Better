@@ -26,7 +26,13 @@ class TimetableWidgetService {
   }) async {
     if (!Platform.isAndroid) return;
     final key = AccountScope.scopedName('timetable', account: account);
-    final overlay = await CourseOverrideStore(account: account).read();
+    final overlay = await CourseOverrideStore(
+      account: account,
+      termCode: official.effectiveTermCode.isEmpty
+          ? null
+          : official.effectiveTermCode,
+      migrateLegacy: true,
+    ).read();
     if (key == AccountScope.scopedName('timetable')) {
       await sync(applyOverlay(official, overlay), campus: campus);
     }
@@ -41,8 +47,11 @@ class TimetableWidgetService {
       final resolvedCampus = campus ?? PeriodTimes.activeCampus;
       final schedule = TimetableSchedule(data);
       final week = schedule.nowWeek();
-      final weekStart =
-          schedule.logicWeekStartFor(week) ?? TimetableData.sundayOf(DateTime.now());
+      final anchorDate = data.termStartDate != null
+          ? TimetableData.sundayOf(data.termStartDate!)
+          : (schedule.logicWeekStartFor(week) ??
+                TimetableData.sundayOf(DateTime.now()));
+      final anchorWeek = data.termStartDate != null ? 1 : week;
       final courses = data.sessions
           .map(
             (s) => <String, dynamic>{
@@ -75,8 +84,9 @@ class TimetableWidgetService {
           )
           .toList();
       final payload = jsonEncode(<String, dynamic>{
-        'anchorDate': _date(weekStart),
-        'anchorWeek': week,
+        'anchorDate': _date(anchorDate),
+        'anchorWeek': anchorWeek,
+        'totalWeeks': data.weekLimit,
         'courses': courses,
         'exams': exams,
       });

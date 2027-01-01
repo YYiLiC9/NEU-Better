@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +10,6 @@ import '../../core/auth/credential_store.dart';
 import '../../core/network/neu_service_session.dart';
 import '../../core/network/yjs_timetable_client.dart';
 import '../auth/auth_controller.dart';
-import 'timetable_import.dart';
 import 'timetable_models.dart';
 import 'timetable_sync.dart';
 
@@ -23,7 +21,11 @@ import 'timetable_sync.dart';
 /// can sync without ever storing a password. A saved account/password is kept
 /// as a fallback for expired sessions.
 class YjsTimetablePage extends ConsumerStatefulWidget {
-  const YjsTimetablePage({super.key});
+  const YjsTimetablePage({super.key, this.termCode, this.termName});
+
+  /// 指定要同步的学期码；为空时自动同步当前学期。
+  final String? termCode;
+  final String? termName;
 
   @override
   ConsumerState<YjsTimetablePage> createState() => _YjsTimetablePageState();
@@ -57,47 +59,31 @@ class _YjsTimetablePageState extends ConsumerState<YjsTimetablePage> {
       if (raw == null) {
         throw const FormatException('研究生系统没有返回响应');
       }
-      final envelope = jsonDecode(raw);
-      if (envelope is! Map) {
-        throw const FormatException('研究生系统返回格式不正确');
-      }
-      final error = envelope['error'];
-      if (error is String && error.trim().isNotEmpty) {
-        throw FormatException(error);
-      }
-      final body = envelope['body'];
-      if (body is! String || body.trim().isEmpty) {
+      final requestedTerm = widget.termCode?.trim() ?? '';
+      final isExplicitTerm = requestedTerm.isNotEmpty;
+      var data = TimetableSyncService.parseEnvelope(
+        raw,
+        allowEmpty: isExplicitTerm,
+      );
+      if (data == null) {
         throw const FormatException('研究生系统没有返回课表数据');
       }
-      var data = YjsTimetableParser.parse(
-        body,
-        fallbackTermName: '研究生课程表',
-        currentWeek: (envelope['currentWeek'] as num?)?.toInt(),
-        examBody: envelope['examBody'] as String?,
-        termStartDate: DateTime.tryParse(
-          envelope['termStartDate'] as String? ?? '',
-        ),
-      );
       // 考试接口偶发 404（部分后端节点未部署）。重新登录几次拿考试，
       // 避免「课表有了但考试没有」。
       if (data.exams.isEmpty) {
         final auth = ref.read(authControllerProvider);
+        final recoverTerm = data.effectiveTermCode.isNotEmpty
+            ? data.effectiveTermCode
+            : (isExplicitTerm ? requestedTerm : null);
         final recovered = await TimetableSyncService.recoverExams(
           auth is AuthAuthenticated ? auth.session : null,
+          term: recoverTerm,
         ).timeout(
           const Duration(seconds: 20),
           onTimeout: () => const <ExamEntry>[],
         );
         if (recovered.isNotEmpty) {
-          data = TimetableData(
-            termName: data.termName,
-            totalWeeks: data.totalWeeks,
-            sessions: data.sessions,
-            isSample: data.isSample,
-            currentWeek: data.currentWeek,
-            termStartDate: data.termStartDate,
-            exams: recovered,
-          ).withExamWeeksCovered();
+          data = data.copyWith(exams: recovered).withExamWeeksCovered();
         }
       }
       if (!mounted) return;
@@ -148,9 +134,11 @@ class _YjsTimetablePageState extends ConsumerState<YjsTimetablePage> {
     final AuthSession? session = auth is AuthAuthenticated
         ? auth.session
         : null;
+    final requestedTerm = widget.termCode?.trim() ?? '';
+    final termArg = requestedTerm.isEmpty ? null : requestedTerm;
     if (session != null && session.hasCookies) {
       try {
-        return await client.fetchWithSession(session: session);
+        return await client.fetchWithSession(session: session, term: termArg);
       } catch (error) {
         sessionError = error;
         // 只有“会话过期”才值得用保存的密码再整轮登录一次；网络超时/连接
@@ -167,6 +155,7 @@ class _YjsTimetablePageState extends ConsumerState<YjsTimetablePage> {
       return client.fetch(
         username: credentials.username,
         password: credentials.password!,
+        term: termArg,
       );
     }
 
@@ -206,7 +195,13 @@ class _YjsTimetablePageState extends ConsumerState<YjsTimetablePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      appBar: AppBar(title: const Text('同步研究生课表')),
+      appBar: AppBar(
+        title: Text(
+          widget.termName != null && widget.termName!.trim().isNotEmpty
+              ? '同步 ${widget.termName!.trim()}'
+              : '同步研究生课表',
+        ),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),

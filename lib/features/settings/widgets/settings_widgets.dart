@@ -424,8 +424,18 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
     return keys;
   }
 
+  Future<CourseOverrideStore> _activeStore() async {
+    final official = await const TimetableStore().read();
+    final code = official?.effectiveTermCode ?? '';
+    return CourseOverrideStore(
+      termCode: code.isEmpty ? null : code,
+      migrateLegacy: true,
+    );
+  }
+
   Future<void> _refresh() async {
-    final overlay = await const CourseOverrideStore().read();
+    final store = await _activeStore();
+    final overlay = await store.read();
     final keys = await _officialKeys();
     var orphans = 0;
     for (final modification in overlay.modified) {
@@ -467,12 +477,17 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
       ),
     );
     if (confirmed != true) return;
-    await const CourseOverrideStore().clear();
+    final store = await _activeStore();
+    await store.clear();
+    if (store.termCode != null) {
+      await const CourseOverrideStore().clear();
+    }
     await _refresh();
   }
 
   Future<void> _clearOrphans() async {
-    final overlay = await const CourseOverrideStore().read();
+    final store = await _activeStore();
+    final overlay = await store.read();
     final keys = await _officialKeys();
     final next = TimetableOverlay(
       added: overlay.added,
@@ -483,12 +498,13 @@ class _CourseOverlaySectionState extends State<_CourseOverlaySection> {
           .where((d) => keys.contains(d.targetKey))
           .toList(),
     );
-    await const CourseOverrideStore().save(next);
+    await store.save(next);
     await _refresh();
   }
 
   Future<void> _showDetails() async {
-    final overlay = await const CourseOverrideStore().read();
+    final store = await _activeStore();
+    final overlay = await store.read();
     if (!mounted) return;
     await showDialog<void>(
       context: context,

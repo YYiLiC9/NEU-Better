@@ -14,9 +14,12 @@ abstract final class YjsTimetableParser {
   static TimetableData parse(
     String payload, {
     String? fallbackTermName,
+    String? termCode,
+    List<AcademicTerm> availableTerms = const <AcademicTerm>[],
     int? currentWeek,
     String? examBody,
     DateTime? termStartDate,
+    bool allowEmpty = false,
   }) {
     final decoded = jsonDecode(payload);
     if (decoded is! Map) {
@@ -26,7 +29,38 @@ abstract final class YjsTimetableParser {
     final datas = YjsxkTimetableParser._asMap(root['datas']);
     final schedule = YjsxkTimetableParser._asMap(datas['xspkjgcx']);
     final rows = YjsxkTimetableParser._asList(schedule['rows']);
+    final exams = examBody == null || examBody.trim().isEmpty
+        ? const <ExamEntry>[]
+        : parseExams(examBody);
+    final explicitCode = termCode?.trim() ?? '';
+    String resolveCode(String rawTerm) => AcademicTerm.isValidCode(explicitCode)
+        ? explicitCode
+        : (AcademicTerm.codeFromText(rawTerm) ?? '');
+    String resolveName(String resolvedCode, String rawTerm) =>
+        resolvedCode.isNotEmpty
+        ? AcademicTerm.formatName(resolvedCode)
+        : (YjsxkTimetableParser._firstNonEmpty([
+                rawTerm,
+                fallbackTermName,
+                '研究生课程表',
+              ]) ??
+              '研究生课程表');
+
     if (rows.isEmpty) {
+      if (allowEmpty && datas.containsKey('xspkjgcx')) {
+        final code = resolveCode('');
+        return TimetableData(
+          termName: resolveName(code, ''),
+          termCode: code,
+          totalWeeks: 16,
+          currentWeek: currentWeek ?? 1,
+          sessions: const [],
+          isSample: false,
+          termStartDate: termStartDate,
+          exams: exams,
+          availableTerms: availableTerms,
+        ).withExamWeeksCovered();
+      }
       final message = YjsxkTimetableParser._firstNonEmpty([
         YjsxkTimetableParser._string(root['msg']),
         YjsxkTimetableParser._string(root['message']),
@@ -87,25 +121,18 @@ abstract final class YjsTimetableParser {
       throw const FormatException('教务系统没有返回可显示的课程');
     }
     final rawTerm = _value(rows.first, const ['XNXQMC', 'XNXQ', 'XNXQDM']);
-    final termName = rawTerm == '20261'
-        ? '2026–2027 秋季学期'
-        : (YjsxkTimetableParser._firstNonEmpty([
-                rawTerm,
-                fallbackTermName,
-                '研究生课程表',
-              ]) ??
-              '研究生课程表');
-    final exams = examBody == null || examBody.trim().isEmpty
-        ? const <ExamEntry>[]
-        : parseExams(examBody);
+    final resolvedCode = resolveCode(rawTerm);
+    final termName = resolveName(resolvedCode, rawTerm);
     return TimetableData(
       termName: termName,
+      termCode: resolvedCode,
       totalWeeks: maxWeek < 16 ? 16 : maxWeek,
-      currentWeek: currentWeek ?? 8,
+      currentWeek: currentWeek ?? 1,
       sessions: unique,
       isSample: false,
       termStartDate: termStartDate,
       exams: exams,
+      availableTerms: availableTerms,
     ).withExamWeeksCovered();
   }
 
