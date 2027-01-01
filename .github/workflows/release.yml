@@ -23,8 +23,8 @@ jobs:
     # 测试包含 Windows 平台用例（标题栏、字体、安装目录识别等），需在 Windows runner 上执行。
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -72,8 +72,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -194,7 +194,7 @@ jobs:
               exit 1
             fi
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-release
           path: |
@@ -207,7 +207,7 @@ jobs:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_windows) }}
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -221,7 +221,7 @@ jobs:
           $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Split('+')[0]
           Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "NEU-Better-$version-windows-x64.zip" -Force
           .\tools\build_windows_installer.ps1 -Version $version -NoBuild -OutputDirectory (Get-Location).Path
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-release
           path: |
@@ -234,7 +234,7 @@ jobs:
     if: ${{ always() && github.ref_type == 'tag' && needs.android.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: '*-release'
           merge-multiple: true
