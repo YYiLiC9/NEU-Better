@@ -70,6 +70,7 @@ object TimetableWidgetData {
         val root = JSONObject(payload)
         val anchorRaw = root.optString("anchorDate")
         val anchorWeek = root.optInt("anchorWeek", 1)
+        val totalWeeks = root.optInt("totalWeeks", 20)
         val anchor = dateFormat.parse(anchorRaw)
             ?: return Lines(null, null, false, "今日课程已上完", dayLabelOf(now), "")
 
@@ -85,29 +86,32 @@ object TimetableWidgetData {
         }
         val diffDays = ((todayCal.timeInMillis - anchorCal.timeInMillis) / 86400000L).toInt()
         val week = anchorWeek + Math.floorDiv(diffDays, 7)
+        val inTerm = week in 1..totalWeeks
         val isoDow = isoDowOf(now)
         val dayLabel = "今日 · " + weekdayNames[isoDow - 1]
-        val weekLabel = "第${week}周"
+        val weekLabel = if (inTerm) "第${week}周" else "假期中"
         val todayStr = dateFormat.format(now.time)
         val nowMinutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
 
         val items = ArrayList<WidgetItem>()
 
-        val courses = root.optJSONArray("courses") ?: JSONArray()
-        for (i in 0 until courses.length()) {
-            val o = courses.getJSONObject(i)
-            if (o.optInt("day") != isoDow) continue
-            val weeks = o.optJSONArray("weeks") ?: continue
-            var active = false
-            for (j in 0 until weeks.length()) {
-                if (weeks.getInt(j) == week) { active = true; break }
+        if (inTerm) {
+            val courses = root.optJSONArray("courses") ?: JSONArray()
+            for (i in 0 until courses.length()) {
+                val o = courses.getJSONObject(i)
+                if (o.optInt("day") != isoDow) continue
+                val weeks = o.optJSONArray("weeks") ?: continue
+                var active = false
+                for (j in 0 until weeks.length()) {
+                    if (weeks.getInt(j) == week) { active = true; break }
+                }
+                if (!active) continue
+                val start = o.optString("startTime")
+                val end = o.optString("endTime")
+                val sm = parseMinutes(start) ?: continue
+                val em = parseMinutes(end) ?: (sm + 45)
+                items.add(WidgetItem(o.optString("name"), o.optString("room"), o.optString("teacher"), start, end, false, sm, em))
             }
-            if (!active) continue
-            val start = o.optString("startTime")
-            val end = o.optString("endTime")
-            val sm = parseMinutes(start) ?: continue
-            val em = parseMinutes(end) ?: (sm + 45)
-            items.add(WidgetItem(o.optString("name"), o.optString("room"), o.optString("teacher"), start, end, false, sm, em))
         }
 
         val exams = root.optJSONArray("exams") ?: JSONArray()
@@ -132,7 +136,14 @@ object TimetableWidgetData {
         return if (upcoming.isNotEmpty()) {
             Lines(upcoming.getOrNull(0), upcoming.getOrNull(1), false, null, dayLabel, weekLabel)
         } else {
-            Lines(null, null, false, "今日课程已上完", dayLabel, weekLabel)
+            Lines(
+                null,
+                null,
+                false,
+                if (inTerm) "今日课程已上完" else "当前为非教学周",
+                dayLabel,
+                weekLabel,
+            )
         }
     }
 

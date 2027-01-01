@@ -937,11 +937,10 @@ class _HomePageState extends ConsumerState<HomePage>
       final sinceLogin = DateTime.now().difference(widget.session.createdAt);
       final justLoggedIn =
           !sinceLogin.isNegative && sinceLogin < const Duration(minutes: 3);
-      // 旧版用周一反推第 1 周起点，周日会整体提前一周；周一缓存视为旧数据，
-      // 触发一次后台重同步以自愈，新结果固定为周日，不会反复触发。
-      final legacyMondayStart =
-          cached?.termStartDate?.weekday == DateTime.monday;
-      if (cacheEmpty || justLoggedIn || legacyMondayStart) {
+      // 检测旧周一开学日、总周次爆表（如跨年误算 67 周）、开学日与学期不符或缓存学期落后，
+      // 触发一次后台重同步自愈。
+      final needsHeal = cached != null && cached.needsSyncHeal();
+      if (cacheEmpty || justLoggedIn || needsHeal) {
         await _autoSyncTimetable();
       }
     } catch (error) {
@@ -1788,7 +1787,7 @@ class _HomePageState extends ConsumerState<HomePage>
     int? week;
     if (data != null) {
       try {
-        week = TimetableSchedule(data).nowWeek();
+        week = TimetableSchedule(data).activeNowWeek();
       } catch (_) {
         week = null;
       }

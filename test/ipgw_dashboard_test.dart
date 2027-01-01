@@ -426,7 +426,13 @@ void main() {
   testWidgets('CampusTrafficHeatmapCard and CampusNetworkLogsPage render cleanly', (
     tester,
   ) async {
+    // PC wide dual-column layout: strictly filters out prior-month stale records.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 700);
+    addTearDown(tester.view.reset);
+
     final daily = const [
+      IpgwDailyTraffic(date: '2026-11-30', trafficBytes: 99000000000),
       IpgwDailyTraffic(date: '2026-12-05', trafficBytes: 1000000000),
       IpgwDailyTraffic(date: '2026-12-28', trafficBytes: 1500000000),
       IpgwDailyTraffic(date: '2026-12-29', trafficBytes: 500000000),
@@ -434,19 +440,64 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: CampusTrafficHeatmapCard(
-            records: daily,
-            compact: true,
-            now: () => DateTime(2026, 12, 30),
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: CampusTrafficHeatmapCard(
+              records: daily,
+              compact: false,
+              now: () => DateTime(2026, 12, 30),
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('每日流量'), findsOneWidget);
-    expect(find.text('3.00 GB'), findsOneWidget); // 本月累计
-    expect(find.text('2.00 GB'), findsOneWidget); // 近 7 日
-    expect(find.text('1.00 GB'), findsOneWidget); // 日均流量
+    expect(find.text('本月每日流量'), findsOneWidget);
+    expect(find.text('本月累计'), findsOneWidget);
+    expect(find.text('3.00 GB'), findsOneWidget);
+    expect(find.text('单日峰值'), findsOneWidget);
+    expect(find.text('1.50 GB'), findsOneWidget);
+    expect(find.text('日均流量'), findsOneWidget);
+    expect(find.text('100.00 MB'), findsOneWidget);
+    expect(find.text('99.00 GB'), findsNothing);
+    expect(find.text('今日'), findsOneWidget);
+    expect(find.text('2026-12-30'), findsOneWidget);
+
+    // 2026-12-01 is Tuesday (leadingBlanks=1), so day 28 is row=4, col=0.
+    // cellSize=28, gap=5 -> step=33 -> center of (0,4) is (14, 146).
+    final grid = find.byKey(const ValueKey('campus-month-heatmap-grid'));
+    await tester.tapAt(tester.getTopLeft(grid) + const Offset(14, 146));
+    await tester.pumpAndSettle();
+    expect(find.text('已选中'), findsOneWidget);
+    expect(find.text('2026-12-28'), findsOneWidget);
+    expect(find.text('1.50 GB'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+
+    // Android narrow layout on Jan 1 reset day.
+    tester.view.physicalSize = const Size(390, 800);
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('mobile-heatmap'),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: CampusTrafficHeatmapCard(
+              records: const [
+                IpgwDailyTraffic(date: '2027-01-01', trafficBytes: 0),
+              ],
+              compact: true,
+              now: () => DateTime(2027, 1, 1),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('本月每日流量'), findsOneWidget);
+    expect(find.text('本月累计'), findsOneWidget);
+    expect(find.text('单日峰值'), findsOneWidget);
+    expect(find.text('日均流量'), findsOneWidget);
+    expect(find.textContaining('2027-01-01'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     final home = IpgwDashboardParser.parseHome(_homeHtml);
@@ -536,6 +587,8 @@ void main() {
         expect(find.text('1001'), findsOneWidget);
         expect(find.text('1002'), findsOneWidget);
         expect(find.text('下线其他设备'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('本月每日流量'), 200);
+        expect(find.text('本月每日流量'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('运行期间断线自动重连'), 300);
         expect(find.text('运行期间断线自动重连'), findsOneWidget);
         expect(find.text('出口网卡'), findsOneWidget);
@@ -545,6 +598,9 @@ void main() {
         expect(find.text('下线其他设备'), findsOneWidget);
         expect(find.text('运行期间断线自动重连'), findsNothing);
         expect(find.text('出口网卡'), findsNothing);
+        await tester.scrollUntilVisible(find.text('本月每日流量'), 200);
+        expect(find.text('本月每日流量'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('下线其他设备'), -200);
       }
       expect(tester.takeException(), isNull);
     }

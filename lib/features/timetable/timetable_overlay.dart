@@ -327,15 +327,7 @@ TimetableData applyOverlay(
   // 3) 追加新增
   sessions = [...sessions, ...overlay.added];
 
-  return TimetableData(
-    termName: official.termName,
-    totalWeeks: official.totalWeeks,
-    sessions: sessions,
-    isSample: official.isSample,
-    currentWeek: official.currentWeek,
-    termStartDate: official.termStartDate,
-    exams: official.exams,
-  ).withExamWeeksCovered();
+  return official.copyWith(sessions: sessions).withExamWeeksCovered();
 }
 
 const _cnWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];

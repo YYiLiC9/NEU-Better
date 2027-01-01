@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../features/timetable/timetable_models.dart';
 import '../auth/auth_session.dart';
 import 'neu_cas_client.dart';
 import 'neu_service_session.dart';
@@ -23,7 +24,7 @@ class YjsTimetableClient {
   /// again (or fall back to [fetch] when a password is still available).
   Future<String?> fetchWithSession({
     required AuthSession session,
-    String term = '20261',
+    String? term,
   }) async {
     final login = await NeuServiceSession().establish(
       sessionCookies: session.cookies,
@@ -39,9 +40,11 @@ class YjsTimetableClient {
 
   /// Syncs using an already established yjs cookie jar. Split out from
   /// [fetchWithSession] so tests and probes can inject a real jar.
+  /// When [term] is omitted or invalid, the current term is resolved from
+  /// `kfdxnxqcx.do` → `welcomeWords` → calendar fallback.
   Future<String?> fetchWithCookies({
     required Map<String, String> cookies,
-    String term = '20261',
+    String? term,
   }) async {
     final dio = Dio(
       BaseOptions(
@@ -105,14 +108,45 @@ class YjsTimetableClient {
     );
     _captureCookies(cookies, appPage.headers);
 
+    final referer = 'https://yjs.neu.edu.cn$appUrl';
+    final openTerms = await _fetchOpenTerms(
+      dio: dio,
+      headers: headers,
+      cookies: cookies,
+      referer: referer,
+    );
+    final welcomeWords = data is Map ? '${data['welcomeWords'] ?? ''}' : '';
+    final welcomeTerm = AcademicTerm.codeFromText(welcomeWords);
+    final requested = term?.trim() ?? '';
+    final currentOpen = openTerms.where((t) => t.isCurrent).firstOrNull;
+    final resolvedTerm = AcademicTerm.isValidCode(requested)
+        ? requested
+        : (currentOpen?.code ??
+              welcomeTerm ??
+              (openTerms.isNotEmpty
+                  ? openTerms.first.code
+                  : AcademicTerm.defaultCodeForDate(DateTime.now())));
+
+    final availableTerms = <AcademicTerm>[...openTerms];
+    if (!availableTerms.any((t) => t.code == resolvedTerm)) {
+      availableTerms.add(
+        AcademicTerm(
+          code: resolvedTerm,
+          name: AcademicTerm.formatName(resolvedTerm),
+          isCurrent: availableTerms.isEmpty || resolvedTerm == welcomeTerm,
+        ),
+      );
+    }
+    availableTerms.sort((a, b) => b.code.compareTo(a.code));
+
     final timetable = await dio.post<String>(
       '/gsapp/sys/wdkbapp/modules/xskcb/xspkjgcx.do',
-      data: 'XNXQDM=${Uri.encodeQueryComponent(term)}&*order=-ZCBH',
+      data: 'XNXQDM=${Uri.encodeQueryComponent(resolvedTerm)}&*order=-ZCBH',
       options: Options(
         headers: {
           ...headers,
           'cookie': _cookieHeader(cookies),
-          'Referer': 'https://yjs.neu.edu.cn$appUrl',
+          'Referer': referer,
         },
       ),
     );
@@ -131,13 +165,20 @@ class YjsTimetableClient {
       cookies: cookies,
       roleId: roleId,
       appIndex: examAppIndex,
-      term: term,
+      term: resolvedTerm,
     ).timeout(const Duration(seconds: 18), onTimeout: () => null);
 
+    final matchesWelcomeTerm =
+        welcomeTerm == null || welcomeTerm == resolvedTerm;
     return jsonEncode({
       'body': timetable.data,
-      'currentWeek': _currentWeek(data),
-      'termStartDate': termStartDateFromWelcome(data, term)?.toIso8601String(),
+      'termCode': resolvedTerm,
+      'availableTerms': availableTerms.map((t) => t.toJson()).toList(),
+      'currentWeek': matchesWelcomeTerm ? _currentWeek(data) : 0,
+      'termStartDate': termStartDateFromWelcome(
+        data,
+        resolvedTerm,
+      )?.toIso8601String(),
       'examBody': examBody,
     });
   }
@@ -147,7 +188,7 @@ class YjsTimetableClient {
   Future<String?> fetch({
     required String username,
     required String password,
-    String term = '20261',
+    String? term,
   }) async {
     final cas = await NeuCasClient().login(
       username: username,
@@ -338,38 +379,118 @@ class YjsTimetableClient {
     return null;
   }
 
+  /// 拉取学校开放的课表学期列表（best-effort，失败时返回空列表）。
+  Future<List<AcademicTerm>> _fetchOpenTerms({
+    required Dio dio,
+    required Map<String, String> headers,
+    required Map<String, String> cookies,
+    required String referer,
+  }) async {
+    try {
+      final response = await dio.post<String>(
+        '/gsapp/sys/wdkbapp/modules/xskcb/kfdxnxqcx.do',
+        data: '',
+        options: Options(
+          headers: {
+            ...headers,
+            'cookie': _cookieHeader(cookies),
+            'Referer': referer,
+          },
+          receiveTimeout: const Duration(seconds: 10),
+        ),
+      );
+      _captureCookies(cookies, response.headers);
+      if ((response.statusCode ?? 0) < 200 ||
+          (response.statusCode ?? 0) >= 400) {
+        return const [];
+      }
+      final decoded = _decode(response.data);
+      final datas = decoded?['datas'];
+      if (datas is! Map) return const [];
+      final table = datas['kfdxnxqcx'];
+      Object? rawRows = table is Map ? table['rows'] : null;
+      if (rawRows is! List) {
+        for (final value in datas.values) {
+          if (value is Map && value['rows'] is List) {
+            rawRows = value['rows'];
+            break;
+          }
+        }
+      }
+      if (rawRows is! List) return const [];
+
+      final byCode = <String, AcademicTerm>{};
+      for (final item in rawRows) {
+        if (item is! Map) continue;
+        final code = '${item['DM'] ?? item['XNXQDM'] ?? ''}'.trim();
+        if (!AcademicTerm.isValidCode(code)) continue;
+        final rawName = '${item['MC'] ?? item['XNXQMC'] ?? ''}'.trim();
+        final isCurrent = '${item['SFDQXQ'] ?? ''}'.trim() == '1';
+        final existing = byCode[code];
+        byCode[code] = AcademicTerm(
+          code: code,
+          name: rawName.isEmpty ? AcademicTerm.formatName(code) : rawName,
+          isCurrent: isCurrent || (existing?.isCurrent ?? false),
+        );
+      }
+      final result = byCode.values.toList()
+        ..sort((a, b) => b.code.compareTo(a.code));
+      return result;
+    } catch (error) {
+      debugPrint('[yjs] open terms lookup skipped: $error');
+      return const [];
+    }
+  }
+
   /// Derives the Sunday of teaching week 1 from the portal welcome message,
   /// which reads like "今天是11月10日 星期二,2026-2027秋季学期 第11周".
   ///
-  /// 学校教学周从周日起算（周日～周六）：先取当前周的周日，再回退
-  /// `(week - 1)` 个整周。
+  /// 跨年与春季修正：
+  /// - 若欢迎语自带的学期码与请求的 [term] 不一致（拉取非当前学期课表），返回 null；
+  /// - 依据学期语义推算公历年份（秋季 1–6 月及春/夏季全年属学年起始年 + 1），
+  ///   不再硬截取学期码前 4 位；
+  /// - 学校教学周从周日起算（周日～周六）：先取当前周周日，再回退 `(week - 1)` 个整周。
   @visibleForTesting
-  static DateTime? termStartDateFromWelcome(Object? data, String term) {
+  static DateTime? termStartDateFromWelcome(
+    Object? data,
+    String term, {
+    DateTime? now,
+  }) {
     if (data is! Map) return null;
     final words = '${data['welcomeWords'] ?? ''}';
+    final welcomeTerm = AcademicTerm.codeFromText(words);
+    if (welcomeTerm != null &&
+        AcademicTerm.isValidCode(term) &&
+        welcomeTerm != term.trim()) {
+      return null;
+    }
     final weekMatch = RegExp(r'第\s*(\d+)\s*周').firstMatch(words);
     final dateMatch = RegExp(r'(\d{1,2})月(\d{1,2})日').firstMatch(words);
     var week = int.tryParse(weekMatch?.group(1) ?? '');
     week ??= _currentWeek(data);
     if (week == null || week < 1 || week > 40) return null;
-    final year =
-        int.tryParse(term.length >= 4 ? term.substring(0, 4) : '') ??
-        DateTime.now().year;
-    // 有明确日期就用它；没有日期文本时退回“今天”，仍能按已知周次反推学期起点，
-    // 保证考试能按周正确归位（否则 termStartDate 为空会让考试 getAll 为空）。
+    // 有明确日期就按学期语义 + 星期校验推算公历年；没有日期文本时退回参考时间。
     DateTime today;
     if (dateMatch != null) {
       try {
-        today = DateTime(
-          year,
-          int.parse(dateMatch.group(1)!),
-          int.parse(dateMatch.group(2)!),
+        final month = int.parse(dateMatch.group(1)!);
+        final day = int.parse(dateMatch.group(2)!);
+        final expectedWeekday = AcademicTerm.weekdayFromWelcome(words);
+        final year = AcademicTerm.calendarYearForTermMonth(
+          month: month,
+          day: day,
+          termCode: welcomeTerm ?? term,
+          referenceNow: now,
+          expectedWeekday: expectedWeekday,
         );
+        today = DateTime(year, month, day);
+        if (today.month != month || today.day != day) return null;
       } catch (_) {
         return null;
       }
     } else {
-      today = DateTime.now();
+      final ref = now ?? DateTime.now();
+      today = DateTime(ref.year, ref.month, ref.day);
     }
     // 学校教学周从周日起算：先取当前周周日，再回退 (week - 1) 个整周。
     final weekStart = today.subtract(Duration(days: today.weekday % 7));

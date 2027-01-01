@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:webview_flutter_windows/webview_flutter_windows.dart';
 
+import '../../features/timetable/timetable_models.dart';
 import '../auth/student_identity.dart';
 import 'portal_identity_client.dart';
 
@@ -81,10 +82,13 @@ class WindowsPortalIdentityClient
   Future<String?> fetchYjsTimetable({
     required String username,
     required String password,
-    String term = '20261',
+    String? term,
     String? roleId,
   }) async {
-    _debugLog('fetchYjsTimetable start user=$username term=$term');
+    final resolvedTerm = (term != null && AcademicTerm.isValidCode(term))
+        ? term.trim()
+        : AcademicTerm.defaultCodeForDate(DateTime.now());
+    _debugLog('fetchYjsTimetable start user=$username term=$resolvedTerm');
     return _withController((controller) async {
       final logged = await _loginWithCredentials(
         controller,
@@ -178,7 +182,7 @@ class WindowsPortalIdentityClient
       final pageTitle = await controller.executeScript('document.title');
       _debugLog('page url=$pageUrl title=$pageTitle');
       debugPrint('[yjs] page url=$pageUrl title=$pageTitle');
-      final escapedTerm = jsonEncode(term);
+      final escapedTerm = jsonEncode(resolvedTerm);
       final raw = await controller.executeScript('''
         (() => {
           try {

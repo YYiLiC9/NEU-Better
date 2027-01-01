@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:neu_better_pro/core/settings/app_settings.dart';
+import 'package:neu_better_pro/core/storage/account_scope.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:neu_better_pro/features/timetable/course_override_store.dart';
 import 'package:neu_better_pro/features/timetable/timetable_import.dart';
 import 'package:neu_better_pro/features/timetable/timetable_models.dart';
+import 'package:neu_better_pro/features/timetable/timetable_overlay.dart';
 import 'package:neu_better_pro/features/timetable/timetable_schedule.dart';
 
 void main() {
@@ -701,6 +705,100 @@ void main() {
       expect(next?.$2, '');
       // 周四课后，第 11 逻辑周（周日 11/8～周六 11/14）已无其它课，返回 null。
       expect(schedule.nextSession(now: DateTime(2026, 11, 12, 9)), isNull);
+    });
+
+    test('假期或非教学周不误显示第 1 周或末周课程', () {
+      final schedule = TimetableSchedule(data);
+      // 2026-08-30 为第 1 周周日，2026-08-29 为开学前；2027-02-01 为结课后。
+      expect(schedule.isDateInTerm(DateTime(2026, 11, 11)), isTrue);
+      expect(schedule.activeNowWeek(DateTime(2026, 11, 11)), 11);
+      expect(schedule.isDateInTerm(DateTime(2026, 8, 29)), isFalse);
+      expect(schedule.activeNowWeek(DateTime(2026, 8, 29)), isNull);
+      expect(schedule.sessionsOnDate(DateTime(2026, 8, 29)), isEmpty);
+      expect(schedule.isDateInTerm(DateTime(2027, 2, 1)), isFalse);
+      expect(schedule.activeNowWeek(DateTime(2027, 2, 1)), isNull);
+      expect(schedule.sessionsOnDate(DateTime(2027, 2, 1)), isEmpty);
+      expect(schedule.nextSession(now: DateTime(2027, 2, 1, 8)), isNull);
+    });
+
+    test('isSameTerm 与 availableTerms JSON 往返', () {
+      final a = TimetableData(
+        termName: '2026–2027 秋季学期',
+        termCode: '20261',
+        totalWeeks: 18,
+        sessions: const [],
+        availableTerms: const [
+          AcademicTerm(code: '20262', name: '2026–2027 春季学期'),
+          AcademicTerm(code: '20261', name: '2026–2027 秋季学期', isCurrent: true),
+        ],
+      );
+      final b = TimetableData.fromJson(a.toJson());
+      final c = TimetableData(
+        termName: '2026–2027 春季学期',
+        termCode: '20262',
+        totalWeeks: 18,
+        sessions: const [],
+      );
+      expect(a.isSameTerm(b), isTrue);
+      expect(a.isSameTerm(c), isFalse);
+      expect(b.availableTerms.map((t) => t.code), ['20262', '20261']);
+      expect(b.availableTerms.last.isCurrent, isTrue);
+    });
+
+    test('YjsTimetableParser 支持任意学期名格式化与空未来学期 allowEmpty', () {
+      final emptyPayload = jsonEncode({
+        'datas': {
+          'xspkjgcx': {'rows': []},
+        },
+      });
+      final parsed = YjsTimetableParser.parse(
+        emptyPayload,
+        termCode: '20262',
+        allowEmpty: true,
+      );
+      expect(parsed.termCode, '20262');
+      expect(parsed.termName, '2026–2027 春季学期');
+      expect(parsed.sessions, isEmpty);
+    });
+
+    test('CourseOverrideStore 按学期隔离并仅迁移旧文件一次', () async {
+      final dir = await Directory.systemTemp.createTemp('override_term_test_');
+      AccountScope.setStorageRootForTest(dir.path);
+      addTearDown(() async {
+        AccountScope.setStorageRootForTest(null);
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+
+      final legacy = const CourseOverrideStore(account: '20260001');
+      final overlay = TimetableOverlay.empty.addCourse(
+        const CourseSession(
+          id: 'user-1',
+          name: '自定义课',
+          teacher: '',
+          room: '',
+          className: '',
+          day: 1,
+          startPeriod: 1,
+          endPeriod: 2,
+          weeks: {1},
+        ),
+      );
+      await legacy.save(overlay);
+
+      final fall = const CourseOverrideStore(
+        account: '20260001',
+        termCode: '20261',
+        migrateLegacy: true,
+      );
+      final spring = const CourseOverrideStore(
+        account: '20260001',
+        termCode: '20262',
+        migrateLegacy: true,
+      );
+      expect((await fall.read()).added.map((s) => s.id), ['user-1']);
+      expect((await spring.read()).isEmpty, isTrue);
+      await fall.clear();
+      expect((await fall.read()).isEmpty, isTrue);
     });
   });
 }

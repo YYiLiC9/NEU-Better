@@ -301,18 +301,215 @@ class CourseSession {
   }
 }
 
+/// 学期元数据（来自学校 `kfdxnxqcx.do` 或学期码推算）。
+class AcademicTerm {
+  const AcademicTerm({
+    required this.code,
+    required this.name,
+    this.isCurrent = false,
+  });
+
+  final String code;
+  final String name;
+  final bool isCurrent;
+
+  static final RegExp _bareCodeRe = RegExp(r'^\d{4}[123]$');
+  static final RegExp _seasonTextRe = RegExp(
+    r'(\d{4})\s*[-–—]\s*\d{4}\s*(?:学年)?\s*(秋|春|夏)',
+  );
+  static final RegExp _ordinalTextRe = RegExp(
+    r'(\d{4})\s*[-–—]\s*\d{4}\s*(?:学年)?\s*第?\s*([123一二三])\s*学期',
+  );
+  static final RegExp _dashCodeRe = RegExp(
+    r'(\d{4})\s*[-–—]\s*\d{4}\s*[-–—]\s*([123])',
+  );
+
+  static bool isValidCode(String raw) => _bareCodeRe.hasMatch(raw.trim());
+
+  /// 将 5 位学期码（如 `'20261'`）格式化为统一展示名（如 `'2026–2027 秋季学期'`）。
+  static String formatName(String code) {
+    final trimmed = code.trim();
+    if (!isValidCode(trimmed)) {
+      return trimmed.isEmpty ? '研究生课程表' : trimmed;
+    }
+    final year = int.parse(trimmed.substring(0, 4));
+    final season = switch (trimmed[4]) {
+      '1' => '秋季学期',
+      '2' => '春季学期',
+      '3' => '夏季学期',
+      _ => '第${trimmed[4]}学期',
+    };
+    return '$year–${year + 1} $season';
+  }
+
+  /// 从学期码或中文描述文本中提取 5 位学期码（如 `'2026-2027秋季学期'` → `'20261'`）。
+  static String? codeFromText(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    if (isValidCode(trimmed)) return trimmed;
+    final seasonMatch = _seasonTextRe.firstMatch(trimmed);
+    if (seasonMatch != null) {
+      final year = seasonMatch.group(1)!;
+      final suffix = switch (seasonMatch.group(2)) {
+        '秋' => '1',
+        '春' => '2',
+        '夏' => '3',
+        _ => null,
+      };
+      if (suffix != null) return '$year$suffix';
+    }
+    final ordinalMatch = _ordinalTextRe.firstMatch(trimmed);
+    if (ordinalMatch != null) {
+      final year = ordinalMatch.group(1)!;
+      final suffix = switch (ordinalMatch.group(2)) {
+        '1' || '一' => '1',
+        '2' || '二' => '2',
+        '3' || '三' => '3',
+        _ => null,
+      };
+      if (suffix != null) return '$year$suffix';
+    }
+    final dashMatch = _dashCodeRe.firstMatch(trimmed);
+    if (dashMatch != null) {
+      return '${dashMatch.group(1)!}${dashMatch.group(2)!}';
+    }
+    return null;
+  }
+
+  /// 无法从接口取得当前学期时，按本地自然月兜底推算学期码。
+  static String defaultCodeForDate(DateTime date) {
+    if (date.month >= 8) return '${date.year}1';
+    if (date.month == 1) return '${date.year - 1}1';
+    return '${date.year - 1}2';
+  }
+
+  /// 从欢迎语（如 `星期五` / `周五`）解析 ISO 星期（1=周一 … 7=周日）。
+  static int? weekdayFromWelcome(String words) {
+    final match = RegExp(r'(?:星期|周)([一二三四五六日天])').firstMatch(words);
+    if (match == null) return null;
+    return switch (match.group(1)) {
+      '一' => DateTime.monday,
+      '二' => DateTime.tuesday,
+      '三' => DateTime.wednesday,
+      '四' => DateTime.thursday,
+      '五' => DateTime.friday,
+      '六' => DateTime.saturday,
+      '日' || '天' => DateTime.sunday,
+      _ => null,
+    };
+  }
+
+  /// 按学期语义（及可选本地参考日期/星期校验）推算 `M月D日` 所属公历年份。
+  ///
+  /// 规则：
+  /// - 若提供有效 [termCode]：
+  ///   - 秋季（`YYYY1`）：7–12 月属 `YYYY`，1–6 月属 `YYYY + 1`（修复元旦跨年早一年 Bug）；
+  ///   - 春/夏季（`YYYY2`/`YYYY3`）：全年均属 `YYYY + 1`。
+  /// - 否则在 `ref.year - 1 .. ref.year + 1` 中优先匹配 [expectedWeekday]，再选距 [referenceNow] 最近者。
+  static int calendarYearForTermMonth({
+    required int month,
+    int? day,
+    String? termCode,
+    DateTime? referenceNow,
+    int? expectedWeekday,
+  }) {
+    final code = termCode?.trim() ?? '';
+    if (isValidCode(code)) {
+      final startYear = int.parse(code.substring(0, 4));
+      final season = code[4];
+      if (season == '1') {
+        return month >= 7 ? startYear : startYear + 1;
+      }
+      return startYear + 1;
+    }
+
+    final ref = referenceNow ?? DateTime.now();
+    final refDay = DateTime(ref.year, ref.month, ref.day);
+    final safeDay = day ?? 1;
+    final candidates = <DateTime>[];
+    for (var y = ref.year - 1; y <= ref.year + 1; y++) {
+      final candidate = DateTime(y, month, safeDay);
+      if (candidate.month == month && candidate.day == safeDay) {
+        candidates.add(candidate);
+      }
+    }
+    if (candidates.isEmpty) return ref.year;
+
+    List<DateTime> pool = candidates;
+    if (expectedWeekday != null) {
+      final matched = candidates
+          .where((c) => c.weekday == expectedWeekday)
+          .toList();
+      if (matched.isNotEmpty) pool = matched;
+    }
+    pool.sort(
+      (a, b) => a
+          .difference(refDay)
+          .inDays
+          .abs()
+          .compareTo(b.difference(refDay).inDays.abs()),
+    );
+    return pool.first.year;
+  }
+
+  /// 校对第 1 周起点是否落在该学期的合理开课窗口内。
+  static bool isStartDatePlausibleForCode(DateTime startDate, String termCode) {
+    final code = termCode.trim();
+    if (!isValidCode(code)) return true;
+    final y = int.parse(code.substring(0, 4));
+    final season = code[4];
+    final d = DateTime(startDate.year, startDate.month, startDate.day);
+    return switch (season) {
+      '1' => !d.isBefore(DateTime(y, 7, 1)) && !d.isAfter(DateTime(y, 11, 30)),
+      '2' =>
+        !d.isBefore(DateTime(y + 1, 1, 15)) &&
+            !d.isAfter(DateTime(y + 1, 5, 31)),
+      '3' =>
+        !d.isBefore(DateTime(y + 1, 5, 1)) &&
+            !d.isAfter(DateTime(y + 1, 9, 30)),
+      _ => true,
+    };
+  }
+
+  Map<String, dynamic> toJson() => {
+    'code': code,
+    'name': name,
+    if (isCurrent) 'isCurrent': true,
+  };
+
+  factory AcademicTerm.fromJson(Map<String, dynamic> json) {
+    final code = '${json['code'] ?? ''}'.trim();
+    final rawName = '${json['name'] ?? ''}'.trim();
+    return AcademicTerm(
+      code: code,
+      name: rawName.isEmpty ? formatName(code) : rawName,
+      isCurrent: json['isCurrent'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || (other is AcademicTerm && other.code == code);
+
+  @override
+  int get hashCode => code.hashCode;
+}
+
 class TimetableData {
   const TimetableData({
     required this.termName,
+    this.termCode = '',
     required this.totalWeeks,
     required this.sessions,
     this.isSample = false,
     this.currentWeek = 8,
     this.termStartDate,
     this.exams = const [],
+    this.availableTerms = const [],
   });
 
   final String termName;
+  final String termCode;
   final int totalWeeks;
   final List<CourseSession> sessions;
   final bool isSample;
@@ -321,8 +518,28 @@ class TimetableData {
   /// 课表支持的最大周次：课程/考试/手动增删改查均允许到第 20 周。
   static const int maxWeeks = 20;
 
-  /// 实际可浏览/可编辑的周次上限，至少覆盖到 [maxWeeks]。
-  int get weekLimit => totalWeeks < maxWeeks ? maxWeeks : totalWeeks;
+  /// 合理学期总周次上限：避免异常开学日/跨年考试把总周次撑爆（如 67 周）。
+  static const int maxSaneWeeks = 26;
+
+  /// 实际可浏览/可编辑的周次上限，至少覆盖到 [maxWeeks]，不超过 [maxSaneWeeks]。
+  int get weekLimit => totalWeeks < maxWeeks
+      ? maxWeeks
+      : (totalWeeks > maxSaneWeeks ? maxSaneWeeks : totalWeeks);
+
+  /// 可靠学期码：优先使用显式 [termCode]，缺失时从 [termName] 推断。
+  String get effectiveTermCode {
+    final trimmed = termCode.trim();
+    if (AcademicTerm.isValidCode(trimmed)) return trimmed;
+    return AcademicTerm.codeFromText(termName) ?? '';
+  }
+
+  /// 是否与 [other] 属于同一学期（防止换学期后误沿用旧学期考试）。
+  bool isSameTerm(TimetableData other) {
+    final a = effectiveTermCode;
+    final b = other.effectiveTermCode;
+    if (a.isNotEmpty && b.isNotEmpty) return a == b;
+    return termName.trim() == other.termName.trim();
+  }
 
   /// 空课表占位：首启动/无缓存时用它，避免显示示例课表。
   static const TimetableData empty = TimetableData(
@@ -332,11 +549,58 @@ class TimetableData {
     currentWeek: 1,
   );
 
-  /// Monday of teaching week 1. Used to derive the current week from the
-  /// calendar; null keeps the stored [currentWeek] fallback.
+  /// Sunday (or legacy Monday) of teaching week 1. Used to derive the current
+  /// week from the calendar; null keeps the stored [currentWeek] fallback.
   final DateTime? termStartDate;
 
   final List<ExamEntry> exams;
+
+  /// 学校开放的学期列表（按学期码降序）。
+  final List<AcademicTerm> availableTerms;
+
+  TimetableData copyWith({
+    String? termName,
+    String? termCode,
+    int? totalWeeks,
+    List<CourseSession>? sessions,
+    bool? isSample,
+    int? currentWeek,
+    DateTime? termStartDate,
+    bool clearTermStartDate = false,
+    List<ExamEntry>? exams,
+    List<AcademicTerm>? availableTerms,
+  }) {
+    return TimetableData(
+      termName: termName ?? this.termName,
+      termCode: termCode ?? this.termCode,
+      totalWeeks: totalWeeks ?? this.totalWeeks,
+      sessions: sessions ?? this.sessions,
+      isSample: isSample ?? this.isSample,
+      currentWeek: currentWeek ?? this.currentWeek,
+      termStartDate: clearTermStartDate
+          ? null
+          : (termStartDate ?? this.termStartDate),
+      exams: exams ?? this.exams,
+      availableTerms: availableTerms ?? this.availableTerms,
+    );
+  }
+
+  /// 判断缓存是否存在已知异常（旧周一开学日、总周次爆表、开学日与学期不符、
+  /// 或缓存学期落后于当前自然学期），供启动时自动重同步自愈。
+  bool needsSyncHeal({DateTime? now}) {
+    if (isSample || sessions.isEmpty) return false;
+    if (termStartDate?.weekday == DateTime.monday) return true;
+    if (totalWeeks > maxSaneWeeks) return true;
+    final code = effectiveTermCode;
+    if (termStartDate != null &&
+        code.isNotEmpty &&
+        !AcademicTerm.isStartDatePlausibleForCode(termStartDate!, code)) {
+      return true;
+    }
+    final expected = AcademicTerm.defaultCodeForDate(now ?? DateTime.now());
+    if (code.isNotEmpty && code.compareTo(expected) < 0) return true;
+    return false;
+  }
 
   Set<String> get courseIds => sessions.map((session) => session.id).toSet();
 
@@ -375,19 +639,23 @@ class TimetableData {
     Iterable<CourseSession> sessions = const [],
     int currentWeek = 0,
   }) {
-    var total = baseTotalWeeks < 16 ? 16 : baseTotalWeeks;
+    var total = baseTotalWeeks.clamp(16, maxSaneWeeks);
     for (final session in sessions) {
       for (final week in session.weeks) {
-        if (week > total) total = week;
+        if (week > total && week <= maxSaneWeeks) total = week;
       }
     }
     if (termStartDate != null) {
       for (final exam in exams) {
         final week = weekOfDate(exam.date, termStartDate);
-        if (week > total) total = week;
+        if (week >= 1 && week > total && week <= maxSaneWeeks) total = week;
       }
     }
-    if (currentWeek > total) total = currentWeek;
+    if (currentWeek >= 1 &&
+        currentWeek > total &&
+        currentWeek <= maxSaneWeeks) {
+      total = currentWeek;
+    }
     return total;
   }
 
@@ -402,15 +670,7 @@ class TimetableData {
       currentWeek: currentWeek,
     );
     if (effective == totalWeeks) return this;
-    return TimetableData(
-      termName: termName,
-      totalWeeks: effective,
-      sessions: sessions,
-      isSample: isSample,
-      currentWeek: currentWeek,
-      termStartDate: termStartDate,
-      exams: exams,
-    );
+    return copyWith(totalWeeks: effective);
   }
 
   /// The teaching week [date] falls into, clamped to 1..[weekLimit].
@@ -470,19 +730,28 @@ class TimetableData {
 
   Map<String, dynamic> toJson() => {
     'termName': termName,
+    if (termCode.trim().isNotEmpty) 'termCode': termCode.trim(),
     'totalWeeks': totalWeeks,
     'currentWeek': currentWeek,
     'isSample': isSample,
     if (termStartDate != null) 'termStartDate': _dateKey(termStartDate!),
     'sessions': sessions.map((session) => session.toJson()).toList(),
     'exams': exams.map((exam) => exam.toJson()).toList(),
+    if (availableTerms.isNotEmpty)
+      'availableTerms': availableTerms.map((term) => term.toJson()).toList(),
   };
 
   factory TimetableData.fromJson(Map<String, dynamic> json) {
+    final termName = json['termName'] as String? ?? '研究生课程表';
+    final rawCode = (json['termCode'] as String? ?? '').trim();
+    final inferredCode = AcademicTerm.isValidCode(rawCode)
+        ? rawCode
+        : (AcademicTerm.codeFromText(termName) ?? '');
     final data = TimetableData(
-      termName: json['termName'] as String? ?? '研究生课程表',
+      termName: termName,
+      termCode: inferredCode,
       totalWeeks: (json['totalWeeks'] as num?)?.toInt() ?? 18,
-      currentWeek: (json['currentWeek'] as num?)?.toInt() ?? 8,
+      currentWeek: (json['currentWeek'] as num?)?.toInt() ?? 1,
       isSample: json['isSample'] as bool? ?? false,
       termStartDate: ExamEntry.parseDate(json['termStartDate'] as String?),
       sessions: ((json['sessions'] as List?) ?? const [])
@@ -495,8 +764,15 @@ class TimetableData {
           .whereType<Map>()
           .map((value) => ExamEntry.fromJson(Map<String, dynamic>.from(value)))
           .toList(),
+      availableTerms: ((json['availableTerms'] as List?) ?? const [])
+          .whereType<Map>()
+          .map(
+            (value) => AcademicTerm.fromJson(Map<String, dynamic>.from(value)),
+          )
+          .where((term) => term.code.isNotEmpty)
+          .toList(),
     );
-    // 旧缓存可能把 totalWeeks 停在课程周次（如 18），加载时按考试日期自动补足。
+    // 旧缓存可能把 totalWeeks 停在课程周次（如 18），加载时按合理范围自动补足或封顶。
     return data.withExamWeeksCovered();
   }
 

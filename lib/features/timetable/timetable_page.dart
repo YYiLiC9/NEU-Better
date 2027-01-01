@@ -130,10 +130,19 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   bool get _active => mounted && _scope == AccountScope.scopedName('timetable');
 
-  /// 官方快照（只含同步结果，不含用户修改）。
+  /// 当前学期主官方快照（与 `timetableDataProvider` / 首页 / 桌面小部件同步）。
+  TimetableData _primaryData = TimetableData.empty;
+
+  /// 当前正在查看的官方快照（可能为历史/未来学期，也可能等于 [_primaryData]）。
   TimetableData _officialData = TimetableData.empty;
 
-  /// 本地覆盖层（用户新增 / 修改 / 删除）。
+  /// 非空表示正在手动浏览其他学期；为空表示跟随当前主学期。
+  String? _viewingTermCode;
+
+  /// 已知开放学期列表（按学期码降序）。
+  List<AcademicTerm> _knownTerms = const <AcademicTerm>[];
+
+  /// 本地覆盖层（用户新增 / 修改 / 删除，按学期隔离）。
   TimetableOverlay _overlay = TimetableOverlay.empty;
 
   /// 展示用数据 = applyOverlay(_officialData, _overlay)。
@@ -175,7 +184,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     );
     if (shared != null) {
       // 从 Provider 恢复（主题重挂载后仍保留课表、考试数据与正在查看的周）。
+      _primaryData = shared;
       _officialData = shared;
+      _mergeKnownTerms(shared);
       _overlay = sharedOverlay ?? TimetableOverlay.empty;
       _data = applyOverlay(_officialData, _overlay);
       _week =
@@ -260,16 +271,54 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     _reloadOverlay();
   }
 
+  CourseOverrideStore _overrideStoreFor(TimetableData data) {
+    final code = data.effectiveTermCode;
+    return CourseOverrideStore(
+      account: widget.account,
+      termCode: code.isEmpty ? null : code,
+      migrateLegacy: _viewingTermCode == null,
+    );
+  }
+
+  void _mergeKnownTerms(TimetableData data) {
+    final byCode = <String, AcademicTerm>{
+      for (final term in _knownTerms) term.code: term,
+    };
+    for (final term in data.availableTerms) {
+      if (!AcademicTerm.isValidCode(term.code)) continue;
+      final existing = byCode[term.code];
+      byCode[term.code] = AcademicTerm(
+        code: term.code,
+        name: term.name.isEmpty ? AcademicTerm.formatName(term.code) : term.name,
+        isCurrent: term.isCurrent || (existing?.isCurrent ?? false),
+      );
+    }
+    final code = data.effectiveTermCode;
+    if (AcademicTerm.isValidCode(code) && !byCode.containsKey(code)) {
+      byCode[code] = AcademicTerm(
+        code: code,
+        name: data.termName.trim().isEmpty
+            ? AcademicTerm.formatName(code)
+            : data.termName.trim(),
+        isCurrent: identical(data, _primaryData),
+      );
+    }
+    final list = byCode.values.toList()
+      ..sort((a, b) => b.code.compareTo(a.code));
+    _knownTerms = list;
+  }
+
   /// 冷启动 / 主题重挂载且 Provider 无缓存时：从磁盘读官方快照与覆盖层。
   Future<void> _bootstrap() async {
-    final loading = const TimetableStore().read(account: widget.account);
-    final overlay = await CourseOverrideStore(account: widget.account).read();
-    final cached = await loading;
+    final cached = await const TimetableStore().read(account: widget.account);
     if (!_active) return;
-    _overlay = overlay;
     if (cached != null && cached.sessions.isNotEmpty) {
+      _overlay = await _overrideStoreFor(cached).read();
+      if (!_active) return;
       _applyOfficial(cached, resetView: true);
     } else {
+      _overlay = await const CourseOverrideStore().read();
+      if (!_active) return;
       // 没有缓存：保持空课表（不显示示例课表），等 HomePage 自动同步后通过
       // timetableChanged 通知刷新；期间界面显示「正在同步」占位。
       _data = applyOverlay(_officialData, _overlay);
@@ -279,7 +328,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   /// 只补读覆盖层（Provider 已有官方数据但没有覆盖层时使用）。
   Future<void> _bootstrapOverlay() async {
-    final overlay = await CourseOverrideStore(account: widget.account).read();
+    final overlay = await _overrideStoreFor(_officialData).read();
     if (!_active) return;
     _overlay = overlay;
     _recomputeOverlay();
@@ -287,14 +336,22 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   Future<void> _loadCachedTimetable({bool force = false}) async {
     final cached = await const TimetableStore().read(account: widget.account);
-    if (!_active || cached == null || identical(cached, _officialData)) return;
+    if (!_active || cached == null || identical(cached, _primaryData)) return;
+    _primaryData = cached;
+    _mergeKnownTerms(cached);
+    if (_viewingTermCode != null) {
+      if (mounted) setState(() {});
+      return;
+    }
     if (!force && _officialData.sessions.isNotEmpty) return;
+    _overlay = await _overrideStoreFor(cached).read();
+    if (!_active) return;
     _applyOfficial(cached, resetView: true);
   }
 
   /// 从磁盘重新读取覆盖层（设置里清除修改后会触发）。
   Future<void> _reloadOverlay() async {
-    final overlay = await CourseOverrideStore(account: widget.account).read();
+    final overlay = await _overrideStoreFor(_officialData).read();
     if (!_active) return;
     _overlay = overlay;
     _recomputeOverlay();
@@ -302,43 +359,60 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   /// 落官方快照：更新官方数据并重算展示数据；[resetView] 时刷新到当前教学周。
   void _applyOfficial(TimetableData official, {bool resetView = false}) {
+    if (_viewingTermCode == null) {
+      _primaryData = official;
+    }
     _officialData = official;
+    _mergeKnownTerms(official);
     _data = applyOverlay(_officialData, _overlay);
-    ref.read(timetableAccountProvider.notifier).state = _scope;
-    ref.read(timetableDataProvider.notifier).state = _officialData;
-    ref.read(timetableOverlayProvider.notifier).state = _overlay;
+    if (_viewingTermCode == null) {
+      ref.read(timetableAccountProvider.notifier).state = _scope;
+      ref.read(timetableDataProvider.notifier).state = _officialData;
+      ref.read(timetableOverlayProvider.notifier).state = _overlay;
+    }
     final savedView = ref.read(timetableViewProvider);
     setState(() {
       if (resetView) {
-        _week =
-            savedView.week ??
-            TimetableSchedule(
-              _officialData,
-              weekStartSetting: ref.read(appSettingsProvider).weekStart,
-            ).displayWeekFor(DateTime.now());
-        _selectedDay = (savedView.day ?? _selectedDay).clamp(1, 7);
+        _week = _viewingTermCode != null
+            ? 1
+            : (savedView.week ??
+                  TimetableSchedule(
+                    _officialData,
+                    weekStartSetting: ref.read(appSettingsProvider).weekStart,
+                  ).displayWeekFor(DateTime.now()));
+        _selectedDay = _viewingTermCode != null
+            ? 1
+            : (savedView.day ?? _selectedDay).clamp(1, 7);
         _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
       }
     });
     unawaited(_migrateNoteKeys());
   }
 
-  /// 提交覆盖层改动：重算展示数据、写内存 Provider、落盘、刷小部件。
+  /// 提交覆盖层改动：重算展示数据、按学期落盘；仅当前学期更新 Provider 与小部件。
   void _commitOverlay(TimetableOverlay overlay) {
     _overlay = overlay;
     _data = applyOverlay(_officialData, _overlay);
-    ref.read(timetableOverlayProvider.notifier).state = _overlay;
-    ref.read(timetableDataProvider.notifier).state = _officialData;
+    if (_viewingTermCode == null) {
+      ref.read(timetableOverlayProvider.notifier).state = _overlay;
+      ref.read(timetableDataProvider.notifier).state = _officialData;
+    }
     setState(() {});
-    unawaited(CourseOverrideStore(account: widget.account).save(_overlay));
-    unawaited(TimetableWidgetService.sync(_data));
+    unawaited(_overrideStoreFor(_officialData).save(_overlay));
+    if (_viewingTermCode == null) {
+      unawaited(TimetableWidgetService.sync(_data));
+    }
   }
 
   void _recomputeOverlay() {
     _data = applyOverlay(_officialData, _overlay);
-    ref.read(timetableOverlayProvider.notifier).state = _overlay;
+    if (_viewingTermCode == null) {
+      ref.read(timetableOverlayProvider.notifier).state = _overlay;
+    }
     setState(() {});
-    unawaited(TimetableWidgetService.sync(_data));
+    if (_viewingTermCode == null) {
+      unawaited(TimetableWidgetService.sync(_data));
+    }
   }
 
   /// 记录当前视图状态，供主题重挂载后恢复。
@@ -791,8 +865,9 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
 
   List<ExamEntry> get _allExams => _schedule.allExams;
 
-  List<CourseSession> get _daySessions =>
-      _schedule.sessionsOnDate(_selectedDate);
+  List<CourseSession> get _daySessions => _weekStart == null
+      ? _data.forDay(_selectedDay, _week)
+      : _schedule.sessionsOnDate(_selectedDate);
 
   List<ExamEntry> get _dayExams => _schedule.examsOnDate(_selectedDate);
 
@@ -868,25 +943,341 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     _persistView();
   }
 
+  Future<void> _returnToCurrentTerm() async {
+    if (_viewingTermCode == null) return;
+    _viewingTermCode = null;
+    _overlay = await _overrideStoreFor(_primaryData).read();
+    if (!_active) return;
+    _officialData = _primaryData;
+    _data = applyOverlay(_officialData, _overlay);
+    ref.read(timetableAccountProvider.notifier).state = _scope;
+    ref.read(timetableDataProvider.notifier).state = _officialData;
+    ref.read(timetableOverlayProvider.notifier).state = _overlay;
+    final now = DateTime.now();
+    setState(() {
+      _week = TimetableSchedule(
+        _officialData,
+        weekStartSetting: ref.read(appSettingsProvider).weekStart,
+      ).displayWeekFor(now);
+      _selectedDay = now.weekday.clamp(1, 7);
+      _selectedDate = _resolveSelectedDateInPage(_week, _selectedDay);
+    });
+    _persistView();
+  }
+
+  Future<void> _switchToTerm(AcademicTerm target) async {
+    final primaryCode = _primaryData.effectiveTermCode;
+    final isPrimary =
+        target.code == primaryCode ||
+        (target.isCurrent && primaryCode.isEmpty);
+    if (isPrimary) {
+      await _returnToCurrentTerm();
+      return;
+    }
+    if (_viewingTermCode == target.code) return;
+
+    var loaded = await const TimetableStore().readTerm(
+      target.code,
+      account: widget.account,
+    );
+    if (loaded == null) {
+      if (!mounted) return;
+      loaded = await Navigator.of(context).push<TimetableData>(
+        MaterialPageRoute(
+          builder: (_) => YjsTimetablePage(
+            termCode: target.code,
+            termName: target.name,
+          ),
+        ),
+      );
+      if (loaded == null || !mounted) return;
+      await const TimetableStore().saveTerm(loaded, account: widget.account);
+    }
+    if (!_active) return;
+    _viewingTermCode = target.code;
+    _mergeKnownTerms(loaded);
+    _overlay = await _overrideStoreFor(loaded).read();
+    if (!_active) return;
+    _officialData = loaded;
+    _data = applyOverlay(loaded, _overlay);
+    setState(() {
+      _week = 1;
+      _selectedDay = 1;
+      _selectedDate = _resolveSelectedDateInPage(1, 1);
+    });
+  }
+
+  Future<void> _openTermPicker() async {
+    if (_knownTerms.length <= 1) return;
+    final activeCode = _viewingTermCode ?? _primaryData.effectiveTermCode;
+    AcademicTerm? picked;
+    if (!AppColors.isDesktop) {
+      picked = await showModalBottomSheet<AcademicTerm>(
+        context: context,
+        useRootNavigator: true,
+        backgroundColor: AppColors.canvas,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (sheetContext) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.line,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    '切换学期',
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final term in _knownTerms)
+                        ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  term.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: AppColors.ink,
+                                    fontSize: 14,
+                                    fontWeight: term.code == activeCode
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              if (term.isCurrent) ...[
+                                const SizedBox(width: 8),
+                                _termBadge('当前学期', AppColors.campusBlue),
+                              ],
+                            ],
+                          ),
+                          trailing: term.code == activeCode
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  color: AppColors.campusBlue,
+                                  size: 20,
+                                )
+                              : null,
+                          onTap: () => Navigator.of(sheetContext).pop(term),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } else {
+      picked = await showDialog<AcademicTerm>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Text('切换学期'),
+          content: SizedBox(
+            width: 340,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final term in _knownTerms)
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            term.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppColors.ink,
+                              fontSize: 13.5,
+                              fontWeight: term.code == activeCode
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (term.isCurrent) ...[
+                          const SizedBox(width: 8),
+                          _termBadge('当前学期', AppColors.campusBlue),
+                        ],
+                      ],
+                    ),
+                    trailing: term.code == activeCode
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: AppColors.campusBlue,
+                            size: 18,
+                          )
+                        : null,
+                    onTap: () => Navigator.of(dialogContext).pop(term),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (picked != null && mounted) {
+      await _switchToTerm(picked);
+    }
+  }
+
+  Widget _termBadge(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTermSelector({required double fontSize, int maxLines = 1}) {
+    final label = _data.termName.trim().isEmpty
+        ? '研究生课程表'
+        : _data.termName.trim();
+    final canSwitch = _knownTerms.length > 1;
+    final inVacation =
+        _viewingTermCode == null &&
+        _officialData.termStartDate != null &&
+        !_schedule.isDateInTerm(DateTime.now());
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        InkWell(
+          onTap: canSwitch ? _openTermPicker : null,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: maxLines,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                if (canSwitch) ...[
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: fontSize + 4,
+                    color: AppColors.muted,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (_viewingTermCode != null) ...[
+          _termBadge('其他学期', AppColors.muted),
+          GestureDetector(
+            onTap: _returnToCurrentTerm,
+            child: Text(
+              '返回当前',
+              style: TextStyle(
+                color: AppColors.campusBlue,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ] else if (inVacation)
+          _termBadge('假期中', AppColors.campusBlue),
+      ],
+    );
+  }
+
   Future<void> _syncTimetable() async {
     final result = await Navigator.of(context).push<TimetableData>(
-      MaterialPageRoute(builder: (_) => const YjsTimetablePage()),
+      MaterialPageRoute(
+        builder: (_) => YjsTimetablePage(
+          termCode: _viewingTermCode,
+          termName: _viewingTermCode != null ? _data.termName : null,
+        ),
+      ),
     );
     if (result == null || !mounted) return;
-    // 手动同步若本次没拿到考试（接口偶发失败），沿用页面已有考试，避免“考试消失”。
+    // 手动同步仅在同一学期下沿用已有考试，避免换学期后旧考试串台。
     var imported = result;
-    if (imported.exams.isEmpty && _data.exams.isNotEmpty) {
-      imported = TimetableData(
-        termName: imported.termName,
-        totalWeeks: imported.totalWeeks,
-        sessions: imported.sessions,
-        isSample: imported.isSample,
-        currentWeek: imported.currentWeek,
-        termStartDate: imported.termStartDate ?? _data.termStartDate,
-        exams: _data.exams,
-      ).withExamWeeksCovered();
+    if (imported.exams.isEmpty &&
+        _officialData.exams.isNotEmpty &&
+        imported.isSameTerm(_officialData)) {
+      imported = imported
+          .copyWith(
+            termStartDate: imported.termStartDate ?? _officialData.termStartDate,
+            exams: _officialData.exams,
+          )
+          .withExamWeeksCovered();
     }
-    await const TimetableStore().save(imported, account: widget.account);
+    if (_viewingTermCode == null) {
+      await const TimetableStore().save(imported, account: widget.account);
+    } else {
+      await const TimetableStore().saveTerm(imported, account: widget.account);
+      if (!_active) return;
+      _mergeKnownTerms(imported);
+      _overlay = await _overrideStoreFor(imported).read();
+      if (!_active) return;
+      _officialData = imported;
+      _data = applyOverlay(imported, _overlay);
+      setState(() {});
+    }
   }
 
   @override
@@ -1035,6 +1426,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
   }
 
   Widget _buildEmptyTimetable() {
+    final viewingOther = _viewingTermCode != null;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1042,7 +1434,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           Icon(Icons.calendar_month_outlined, size: 40, color: AppColors.faint),
           const SizedBox(height: 12),
           Text(
-            '暂无课表数据',
+            viewingOther ? '${_data.termName} 暂无排课记录' : '暂无课表数据',
             style: TextStyle(
               color: AppColors.muted,
               fontSize: 13,
@@ -1051,9 +1443,16 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           ),
           const SizedBox(height: 4),
           Text(
-            '正在同步，或点右上角「同步」获取你的课表',
+            viewingOther ? '可切换回当前学期，或点右上角「同步」刷新' : '正在同步，或点右上角「同步」获取你的课表',
             style: TextStyle(color: AppColors.faint, fontSize: 11),
           ),
+          if (viewingOther) ...[
+            const SizedBox(height: 12),
+            FilledButton.tonal(
+              onPressed: _returnToCurrentTerm,
+              child: const Text('返回当前学期'),
+            ),
+          ],
         ],
       ),
     );
@@ -1073,6 +1472,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
       pageBuilder: (week) => _WeekGrid(
         weekStart: _schedule.weekStartFor(week),
         sessionsForDate: _schedule.sessionsOnDate,
+        sessionsForDay: (day) => _data.forDay(day, week),
         examsForDate: _schedule.examsOnDate,
         onWeekDrag: _onWeekDrag,
         slotHeight: slotHeight,
@@ -1112,6 +1512,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
         child: _DayAgenda(
           weekStart: _weekStart,
           selectedDate: _selectedDate,
+          selectedDay: _selectedDay,
           sessions: _daySessions,
           exams: _dayExams,
           days: days,
@@ -1119,6 +1520,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
           onOpenExam: _openExam,
           onEditCourse: (session, date) => _editCourse(session, cellDate: date),
           notedCourseIds: _courseNotes.keys.toSet(),
+          onDayChanged: (day) {
+            setState(() => _selectedDay = day);
+            _persistView();
+          },
           onDateChanged: (date) {
             setState(() {
               _selectedDate = date;
@@ -1157,16 +1562,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
               ?.copyWith(fontSize: 24, height: 1.2, letterSpacing: -0.3),
         ),
         const SizedBox(height: 5),
-        Text(
-          _data.termName,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: AppColors.muted,
-            fontSize: 11,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
+        _buildTermSelector(fontSize: 11, maxLines: 2),
       ],
     );
 
@@ -1260,19 +1656,10 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (_data.termName.trim().isNotEmpty) ...[
+                    if (_data.termName.trim().isNotEmpty ||
+                        _knownTerms.length > 1) ...[
                       const SizedBox(height: 3),
-                      Text(
-                        _data.termName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
+                      _buildTermSelector(fontSize: 12),
                     ],
                   ],
                 ),
@@ -1376,16 +1763,7 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
         Row(
           children: [
             Expanded(
-              child: Text(
-                _data.termName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: AppColors.muted,
-                  fontSize: 11,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
+              child: _buildTermSelector(fontSize: 11),
             ),
             const SizedBox(width: 8),
             OutlinedButton.icon(
@@ -1464,12 +1842,16 @@ class _TimetablePageState extends ConsumerState<TimetablePage>
     final next = _nextSession;
     // 同一门课一周可能排多次（如周一、周五各一节），摘要按课程名去重。
     final courseCount = sessions.map((s) => s.name).toSet().length;
+    final inVacation =
+        _viewingTermCode == null &&
+        _officialData.termStartDate != null &&
+        !_schedule.isDateInTerm(DateTime.now());
     final items = [
       ('$courseCount', '门课程'),
       ('$periods', '节课时'),
       (
         next == null
-            ? '没有课'
+            ? (inVacation ? '假期中' : '没有课')
             : '${next.$2}${_weekdays[next.$1.day - 1]} '
                   '${PeriodTimes.startLabel(next.$1.startPeriod)}',
         '下一节',
