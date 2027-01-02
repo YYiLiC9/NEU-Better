@@ -8,6 +8,7 @@ import 'package:webview_flutter_windows/webview_flutter_windows.dart';
 
 import '../../features/timetable/timetable_models.dart';
 import '../auth/student_identity.dart';
+import 'headless_webview_lifecycle.dart';
 import 'portal_identity_client.dart';
 
 /// Reads the authenticated portal's `userInfo` from a real, headless WebView2
@@ -16,14 +17,21 @@ import 'portal_identity_client.dart';
 /// fields: a plain HTTP CAS login does not run the portal SPA's JavaScript.
 class WindowsPortalIdentityClient
     implements PortalIdentityClient, PortalLoginIdentityClient {
-  /// WebView2 has one shared environment per process and refuses to
-  /// initialize it while another controller is alive. The identity refresh
-  /// and the timetable sync can overlap, so all headless probes are serialized
-  /// and reuse one long-lived controller. Reinitializing the environment for
-  /// each probe is unreliable in release builds.
-  static Future<void> _webViewQueue = Future<void>.value();
-  static WebviewController? _headlessController;
-  static Directory? _headlessDataDir;
+  /// WebView2 shares one environment per process. Probes are serialized and
+  /// reuse one controller while active; after [_idleDisposeDelay] without tasks the
+  /// controller is disposed so its WebView2 processes do not idle in the
+  /// background. Each session uses its own temporary profile directory, which
+  /// is deleted once the controller has been disposed.
+  static const Duration _idleDisposeDelay = Duration(minutes: 5);
+  static final HeadlessWebViewLifecycle<WebviewController> _lifecycle =
+      HeadlessWebViewLifecycle<WebviewController>(
+        _createHeadlessController,
+        _disposeHeadlessController,
+        _cleanupHeadlessController,
+        idleDelay: _idleDisposeDelay,
+      );
+  static final Map<WebviewController, Directory> _headlessDataDirs = {};
+  static bool _staleTempCleanupDone = false;
 
   void _debugLog(String message) {
     try {
@@ -94,14 +102,11 @@ class WindowsPortalIdentityClient
         controller,
         username: username,
         password: password,
-        service:
-            'https://yjs.neu.edu.cn/gsapp/sys/yjsemaphome/portal/index.do',
+        service: 'https://yjs.neu.edu.cn/gsapp/sys/yjsemaphome/portal/index.do',
       );
       _debugLog('CAS login result=$logged');
       if (!logged) {
-        return jsonEncode({
-          'error': '无法打开学校登录页，请稍后重试',
-        });
+        return jsonEncode({'error': '无法打开学校登录页，请稍后重试'});
       }
       await controller.loadUrl(
         'https://yjs.neu.edu.cn/gsapp/sys/yjsemaphome/portal/index.do',
@@ -133,7 +138,9 @@ class WindowsPortalIdentityClient
       final selectedRole = roleId?.trim().isNotEmpty == true
           ? roleId!.trim()
           : _firstRoleId(userInfo);
-      _debugLog('role=$selectedRole userInfoLength=${userInfo?.toString().length}');
+      _debugLog(
+        'role=$selectedRole userInfoLength=${userInfo?.toString().length}',
+      );
       if (selectedRole == null || selectedRole.isEmpty) {
         return jsonEncode({
           'error': '该账号没有研究生系统身份（grouplist 为空）',
@@ -304,22 +311,17 @@ class WindowsPortalIdentityClient
   Future<T?> _withController<T>(
     Future<T?> Function(WebviewController) body,
   ) async {
-    final done = Completer<void>();
-    final previous = _webViewQueue;
-    _webViewQueue = previous.then((_) => done.future);
-    await previous;
-
     try {
-      final controller = await _ensureHeadlessController();
-      // The controller is intentionally long-lived: its WebView2 environment
-      // is process-wide. Clear cookies between probes so a previous account
-      // cannot leak into the next identity or timetable request.
-      try {
-        await controller.clearCookies();
-      } catch (error) {
-        debugPrint('[identity] clear cookies failed: $error');
-      }
-      return await body(controller);
+      return await _lifecycle.run<T>((controller) async {
+        // Clear cookies before each probe so a previous account cannot leak
+        // into the next identity or timetable request.
+        try {
+          await controller.clearCookies();
+        } catch (error) {
+          debugPrint('[identity] clear cookies failed: $error');
+        }
+        return await body(controller);
+      });
     } catch (error, stack) {
       _debugLog('probe failed: $error\n$stack');
       debugPrint('[identity] windows webview probe failed: $error');
@@ -335,34 +337,115 @@ class WindowsPortalIdentityClient
         );
       } catch (_) {}
       return null;
-    } finally {
-      if (!done.isCompleted) done.complete();
     }
   }
 
-  Future<WebviewController> _ensureHeadlessController() async {
-    final existing = _headlessController;
-    if (existing != null) return existing;
+  static Future<void> _cleanupHeadlessController(
+    WebviewController controller,
+  ) async {
+    const timeout = Duration(seconds: 5);
+    // Storage must be cleared while still on the origin; on about:blank the
+    // opaque origin rejects localStorage access.
+    final steps = <Future<void> Function()>[
+      () => controller.stop().timeout(timeout),
+      () => controller
+          .executeScript(
+            'try{localStorage.clear();sessionStorage.clear();}catch(e){}',
+          )
+          .timeout(timeout)
+          .then<void>((_) {}),
+      () => controller.clearCookies().timeout(timeout),
+      () => controller.loadUrl('about:blank').timeout(timeout),
+    ];
+    for (final step in steps) {
+      try {
+        await step();
+      } catch (error) {
+        debugPrint('[identity] headless cleanup step failed: $error');
+      }
+    }
+  }
+
+  static Future<WebviewController> _createHeadlessController() async {
+    if (!_staleTempCleanupDone) {
+      _staleTempCleanupDone = true;
+      _cleanupStaleTempDirs();
+    }
+
+    // One profile per controller instance: two app instances never share a
+    // WebView2 userDataFolder, and every rebuild starts with clean storage.
+    final dataDir = await Directory.systemTemp.createTemp(
+      'neu_better_headless_',
+    );
 
     try {
-      _headlessDataDir ??=
-          await Directory.systemTemp.createTemp('neu_better_headless_');
       await WebviewController.initializeEnvironment(
-        userDataPath: _headlessDataDir!.path,
+        userDataPath: dataDir.path,
         additionalArguments: '--disable-gpu',
       );
     } catch (error) {
-      // If the Flutter UI already created the process-wide environment, or a
-      // previous controller is still releasing it, controller.initialize()
-      // below can still use it. Do not abort the probe for this reason.
+      // If a previous controller is still releasing the environment, or it
+      // was just released, controller.initialize() can use it or recreate it.
       debugPrint('[identity] initializeEnvironment skipped: $error');
     }
 
     final controller = WebviewController();
-    await controller.initialize();
-    await controller.setSize(const Size(1280, 720));
-    _headlessController = controller;
-    return controller;
+    try {
+      await controller.initialize();
+      await controller.setSize(const Size(1280, 720));
+      _headlessDataDirs[controller] = dataDir;
+      return controller;
+    } catch (_) {
+      try {
+        await controller.dispose();
+      } catch (_) {}
+      unawaited(_deleteProfileDirBestEffort(dataDir));
+      rethrow;
+    }
+  }
+
+  static Future<void> _disposeHeadlessController(
+    WebviewController controller,
+  ) async {
+    final dataDir = _headlessDataDirs.remove(controller);
+    await controller.dispose();
+    // WebView2 child processes may keep profile files locked briefly after
+    // dispose; delete in the background without holding up the task queue.
+    if (dataDir != null) {
+      unawaited(_deleteProfileDirBestEffort(dataDir));
+    }
+  }
+
+  static Future<void> _deleteProfileDirBestEffort(Directory dataDir) async {
+    for (final delayMs in const [0, 1000, 3000]) {
+      if (delayMs > 0) {
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+      }
+      try {
+        if (await dataDir.exists()) {
+          await dataDir.delete(recursive: true);
+        }
+        return;
+      } catch (_) {}
+    }
+  }
+
+  static void _cleanupStaleTempDirs() {
+    try {
+      final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+      final prefix =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}'
+          'neu_better_headless_';
+      for (final entity in Directory.systemTemp.listSync()) {
+        if (entity is! Directory) continue;
+        if (!entity.path.startsWith(prefix)) continue;
+        try {
+          if (entity.statSync().modified.isBefore(cutoff)) {
+            entity.deleteSync(recursive: true);
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   Future<bool> _waitForCasForm(
